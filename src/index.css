@@ -1,0 +1,340 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Chakra Petch', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --bg-void: #06090f;
+    --hud-surface: rgba(9, 14, 23, 0.88);
+    --hud-surface-strong: rgba(11, 17, 29, 0.94);
+    --hud-border: rgba(138, 166, 198, 0.22);
+    --hud-border-bright: rgba(186, 210, 238, 0.42);
+    --thanaric-primary: #d14536;
+    --thanaric-gold: #e4b44f;
+    --vanati-primary: #38bdf8;
+    --vanati-white: #dce6f2;
+    --xyntaria-primary: #166534;
+    --xyntaria-accent: #34d399;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--bg-void);
+    font-family: var(--font-display);
+  }
+
+  .font-mono-hud {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.hud-panel {
+  background: var(--hud-surface);
+  border: 1px solid var(--hud-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.hud-panel-strong {
+  background: var(--hud-surface-strong);
+  border: 1px solid var(--hud-border-bright);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.hud-btn {
+  background: rgba(18, 26, 40, 0.85);
+  border: 1px solid rgba(138, 166, 198, 0.24);
+  color: #dbe5f1;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
+}
+
+.hud-btn:hover:not(:disabled) {
+  background: rgba(31, 44, 66, 0.92);
+  border-color: rgba(186, 210, 238, 0.5);
+  color: #ffffff;
+}
+
+.hud-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.hud-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.hud-btn-primary-thanaric {
+  background: rgba(164, 42, 32, 0.92);
+  border: 1px solid rgba(228, 180, 79, 0.65);
+  color: #fff6e6;
+}
+
+.hud-btn-primary-thanaric:hover:not(:disabled) {
+  background: rgba(196, 54, 42, 0.96);
+  border-color: rgba(242, 200, 106, 0.9);
+}
+
+.hud-btn-primary-vanati {
+  background: rgba(14, 116, 166, 0.92);
+  border: 1px solid rgba(125, 211, 252, 0.7);
+  color: #eff9ff;
+}
+
+.hud-btn-primary-vanati:hover:not(:disabled) {
+  background: rgba(18, 138, 196, 0.96);
+  border-color: rgba(186, 230, 253, 0.95);
+}
+
+.hud-btn-primary-xyntaria {
+  background: rgba(20, 83, 45, 0.94);
+  border: 1px solid rgba(52, 211, 153, 0.72);
+  color: #ecfdf5;
+}
+
+.hud-btn-primary-xyntaria:hover:not(:disabled) {
+  background: rgba(22, 101, 52, 0.98);
+  border-color: rgba(110, 231, 183, 0.95);
+}
+
+.hud-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.hud-scroll::-webkit-scrollbar-track {
+  background: rgba(8, 13, 22, 0.6);
+}
+
+.hud-scroll::-webkit-scrollbar-thumb {
+  background: rgba(138, 166, 198, 0.35);
+}
+
+.hud-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(138, 166, 198, 0.55);
+}
+
+/* ============================================================================
+   Scanner Sweep Effects & Corner Reticle Glow
+   ============================================================================ */
+@layer components {
+  .hud-scan-panel {
+    position: relative;
+    overflow: hidden;
+    --scan-rgb: 56, 189, 248;
+    --scan-delay: 0s;
+    --scan-duration: 6.5s;
+  }
+}
+
+.hud-scan-thanaric {
+  --scan-rgb: 245, 166, 75;
+}
+
+.hud-scan-vanati {
+  --scan-rgb: 56, 189, 248;
+}
+
+.hud-scan-xyntaria {
+  --scan-rgb: 52, 211, 153;
+}
+
+.hud-scan-hostile {
+  --scan-rgb: 248, 113, 113;
+}
+
+.hud-scan-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    112deg,
+    transparent 20%,
+    rgba(var(--scan-rgb), 0.0) 36%,
+    rgba(var(--scan-rgb), 0.14) 48%,
+    rgba(var(--scan-rgb), 0.28) 50%,
+    rgba(var(--scan-rgb), 0.08) 53%,
+    transparent 68%
+  );
+  transform: translateX(-130%);
+  animation: hud-scanner-sweep var(--scan-duration) cubic-bezier(0.35, 0, 0.25, 1) infinite;
+  animation-delay: var(--scan-delay);
+}
+
+.hud-scan-vertical::after {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(var(--scan-rgb), 0.0) 35%,
+    rgba(var(--scan-rgb), 0.18) 49%,
+    rgba(var(--scan-rgb), 0.34) 51%,
+    transparent 65%
+  );
+  transform: translateY(-130%);
+  animation: hud-scanner-sweep-y var(--scan-duration) cubic-bezier(0.35, 0, 0.25, 1) infinite;
+  animation-delay: var(--scan-delay);
+}
+
+.hud-scan-panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(var(--scan-rgb), 0.65) 22%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(var(--scan-rgb), 0.65) 78%,
+    transparent 100%
+  );
+  opacity: 0.65;
+}
+
+@keyframes hud-scanner-sweep {
+  0% { transform: translateX(-135%); opacity: 0; }
+  8% { opacity: 1; }
+  46% { transform: translateX(135%); opacity: 0.9; }
+  52% { opacity: 0; }
+  100% { transform: translateX(135%); opacity: 0; }
+}
+
+@keyframes hud-scanner-sweep-y {
+  0% { transform: translateY(-135%); opacity: 0; }
+  8% { opacity: 1; }
+  48% { transform: translateY(135%); opacity: 0.85; }
+  54% { opacity: 0; }
+  100% { transform: translateY(135%); opacity: 0; }
+}
+
+/* ============================================================================
+   Smooth Panel Entry & Exit Transitions
+   ============================================================================ */
+@keyframes panel-in-top {
+  from { opacity: 0; transform: translateY(-16px) scale(0.985); filter: blur(2px); }
+  to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+
+@keyframes panel-out-top {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-14px) scale(0.985); }
+}
+
+@keyframes panel-in-bottom {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); filter: blur(2px); }
+  to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+
+@keyframes panel-out-bottom {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(16px) scale(0.985); }
+}
+
+@keyframes panel-in-left {
+  from { opacity: 0; transform: translateX(-22px) scale(0.985); filter: blur(2px); }
+  to { opacity: 1; transform: translateX(0) scale(1); filter: blur(0); }
+}
+
+@keyframes panel-out-left {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(-20px) scale(0.985); }
+}
+
+@keyframes panel-in-right {
+  from { opacity: 0; transform: translateX(24px) scale(0.99); filter: blur(2px); }
+  to { opacity: 1; transform: translateX(0) scale(1); filter: blur(0); }
+}
+
+@keyframes panel-out-right {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(22px) scale(0.99); }
+}
+
+@keyframes panel-in-modal {
+  from { opacity: 0; transform: scale(0.95) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes panel-out-modal {
+  from { opacity: 1; transform: scale(1) translateY(0); }
+  to { opacity: 0; transform: scale(0.96) translateY(8px); }
+}
+
+.anim-enter-top {
+  animation: panel-in-top 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-exit-top {
+  animation: panel-out-top 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.anim-enter-bottom {
+  animation: panel-in-bottom 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-exit-bottom {
+  animation: panel-out-bottom 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.anim-enter-left {
+  animation: panel-in-left 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-exit-left {
+  animation: panel-out-left 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.anim-enter-right {
+  animation: panel-in-right 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-exit-right {
+  animation: panel-out-right 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.anim-enter-modal {
+  animation: panel-in-modal 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.anim-exit-modal {
+  animation: panel-out-modal 210ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes poster-drift {
+  0%, 100% { opacity: 0.48; transform: scale(1); }
+  50% { opacity: 0.72; transform: scale(1.03); }
+}
+
+.poster-divider-glow {
+  animation: poster-drift 4.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-scan-panel::after,
+  .poster-divider-glow {
+    animation: none;
+  }
+  .anim-enter-top,
+  .anim-exit-top,
+  .anim-enter-bottom,
+  .anim-exit-bottom,
+  .anim-enter-left,
+  .anim-exit-left,
+  .anim-enter-right,
+  .anim-exit-right,
+  .anim-enter-modal,
+  .anim-exit-modal {
+    animation-duration: 1ms;
+  }
+}
+

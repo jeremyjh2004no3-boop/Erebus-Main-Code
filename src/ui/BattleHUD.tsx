@@ -1,0 +1,901 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Flame,
+  Gauge,
+  Menu,
+  Pause,
+  Play,
+  RotateCcw,
+  Shield,
+  ShieldAlert,
+  ShieldOff,
+  SlidersHorizontal,
+  Zap,
+} from 'lucide-react';
+import type {
+  FactionId,
+  FormationParams,
+  FormationType,
+  KillFeedEntry,
+  OrderType,
+  SubsystemTargetPriority,
+} from '../data/types';
+import { BATTLE_CONFIG } from '../data/battleConfig';
+import type { KillCamHudState } from '../render3d/BattleRenderer3D';
+import { UNITS } from '../data/units';
+import { WEAPONS, getWeaponTag } from '../data/weapons';
+import { renderShipPreview } from '../render/shipSprites';
+import type { CommsMessage } from '../engine/comms';
+import { getAdmiralProfile } from '../engine/admirals';
+import { useAnimatedPresence } from './AnimatedPresence';
+import { CommsBanner } from './CommsBanner';
+import { FormationPresetMenu } from './FormationPresetMenu';
+import { audio } from '../engine/audio';
+
+export interface SelectedUnitSnapshot {
+  id: number;
+  unitId: string;
+  faction: FactionId;
+  shield: number;
+  maxShield: number;
+  armor: number;
+  maxArmor: number;
+  hull: number;
+  maxHull: number;
+  subsystemEngine: number;
+  subsystemWeapon: number;
+  order: OrderType;
+  cloaked: boolean;
+  marked: boolean;
+  slowed: boolean;
+  boarded: boolean;
+  commandBuffed: boolean;
+  fightersRecalled: boolean;
+  hasHangars: boolean;
+  activeFighters: number;
+  maxFighters: number;
+  dockedFighters: number;
+  ammo: number;
+  maxAmmo: number;
+  forwardBarrierHp?: number;
+  maxForwardBarrierHp?: number;
+  forwardBarrierCooldown?: number;
+}
+
+export interface BattleHUDSnapshot {
+  sectorName: string;
+  credits: number;
+  playerShipCount: number;
+  enemyShipCount: number;
+  playerFighterCount: number;
+  enemyFighterCount: number;
+  selectedCount: number;
+  primarySelected: SelectedUnitSnapshot | null;
+  paused: boolean;
+  speed: number;
+  revealAll: boolean;
+  activeOrderMode: OrderType | null;
+  assignedGroups: number[];
+  elapsed: number;
+  activeFormation: FormationType;
+  activeFormationParams: FormationParams;
+  crossingTActive: boolean;
+  targetPriority: SubsystemTargetPriority;
+  killFeed: KillFeedEntry[];
+  damageDealtByFaction: Record<FactionId, number>;
+  enemyFaction: FactionId;
+  playerAdmiralId?: string | null;
+  canAutoResolve?: boolean;
+  autoResolveFavored?: FactionId | null;
+  autoResolveRatio?: number;
+  killCam?: KillCamHudState | null;
+}
+
+interface BattleHUDProps {
+  snap: BattleHUDSnapshot;
+  playerFaction: FactionId;
+  minimapRef: React.RefObject<HTMLCanvasElement | null>;
+  onMinimapInteract: (normX: number, normY: number, isRightClick: boolean) => void;
+  onSetOrderMode: (mode: OrderType) => void;
+  onQuickOrder: (order: OrderType) => void;
+  onSetFormation: (formation: FormationType) => void;
+  onSetFormationPreset: (params: FormationParams) => void;
+  onSetTargetPriority: (priority: SubsystemTargetPriority) => void;
+  formationMenuOpen: boolean;
+  onToggleFormationMenu: () => void;
+  onCloseFormationMenu: () => void;
+  onToggleFighters: () => void;
+  onTogglePause: () => void;
+  onSetSpeed: (s: number) => void;
+  onCancelKillCam: () => void;
+  commsMessage: CommsMessage | null;
+  commsEnabled: boolean;
+  onDismissComms: () => void;
+  onAutoResolve?: () => void;
+  onRecallGroup: (num: number) => void;
+  onOpenPauseMenu: () => void;
+}
+
+function UnitInfoPortrait({ unitId }: { unitId: string }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const c = ref.current;
+    const def = UNITS[unitId];
+    if (!c || !def) return;
+    renderShipPreview(c, def, -0.35, 1.05);
+  }, [unitId]);
+  return <canvas ref={ref} style={{ width: '100%', height: '66px' }} className="block" />;
+}
+
+function formatDamageNum(val: number): string {
+  if (val >= 10000) return `${(val / 1000).toFixed(1)}k`;
+  return Math.round(val).toLocaleString();
+}
+
+function factionTextClass(f: FactionId): string {
+  if (f === 'thanaric') return 'text-amber-300';
+  if (f === 'xyntaria') return 'text-emerald-300';
+  return 'text-sky-300';
+}
+
+function factionBarClass(f: FactionId): string {
+  if (f === 'thanaric') return 'bg-amber-400';
+  if (f === 'xyntaria') return 'bg-emerald-400';
+  return 'bg-sky-400';
+}
+
+export function BattleHUD({
+  snap,
+  playerFaction,
+  minimapRef,
+  onMinimapInteract,
+  onSetOrderMode,
+  onQuickOrder,
+  onSetFormation,
+  onSetFormationPreset,
+  onSetTargetPriority,
+  formationMenuOpen,
+  onToggleFormationMenu,
+  onCloseFormationMenu,
+  onToggleFighters,
+  onTogglePause,
+  onSetSpeed,
+  onCancelKillCam,
+  commsMessage,
+  commsEnabled,
+  onDismissComms,
+  onAutoResolve,
+  onRecallGroup,
+  onOpenPauseMenu,
+}: BattleHUDProps) {
+  const [feedExpanded, setFeedExpanded] = useState(true);
+  const primary = snap.primarySelected;
+  const primaryDef = primary ? UNITS[primary.unitId] : null;
+  const mins = Math.floor(snap.elapsed / 60);
+  const secs = Math.floor(snap.elapsed % 60).toString().padStart(2, '0');
+
+  const handleMinimapMouse = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    onMinimapInteract(nx, ny, e.button === 2);
+  };
+
+  const killCamActive = Boolean(snap.killCam?.active);
+  const scanClass =
+    playerFaction === 'thanaric'
+      ? 'hud-scan-thanaric'
+      : playerFaction === 'xyntaria'
+        ? 'hud-scan-xyntaria'
+        : 'hud-scan-vanati';
+  const commsAnim = useAnimatedPresence(commsEnabled ? commsMessage : null, 220);
+  const killCamAnim = useAnimatedPresence(killCamActive && snap.killCam ? snap.killCam : null, 240);
+  const admiral = getAdmiralProfile(snap.playerAdmiralId);
+  const alliedDmg = snap.damageDealtByFaction?.[playerFaction] ?? 0;
+  const hostileDmg = snap.damageDealtByFaction?.[snap.enemyFaction] ?? 0;
+  const totalDmg = Math.max(1, alliedDmg + hostileDmg);
+  const alliedSharePct = alliedDmg + hostileDmg > 0 ? Math.round((alliedDmg / totalDmg) * 100) : 50;
+
+  return (
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3">
+      {/* Contextual Portrait Comms Transmission */}
+      {commsAnim.rendered && (
+        <div
+          className={`fixed top-[72px] left-3 z-30 pointer-events-none ${
+            commsAnim.exiting ? 'anim-exit-left' : ''
+          }`}
+        >
+          <CommsBanner message={commsAnim.rendered} onDismiss={onDismissComms} />
+        </div>
+      )}
+
+      {/* Cinematic Letterbox Bars & Kill Camera Banner */}
+      {killCamAnim.rendered && (
+        <>
+          <div
+            className={`fixed top-0 inset-x-0 h-[10vh] max-h-20 bg-gradient-to-b from-black/95 via-black/85 to-transparent pointer-events-none z-30 ${
+              killCamAnim.exiting ? 'anim-exit-top' : 'anim-enter-top'
+            }`}
+          />
+          <div
+            className={`fixed bottom-0 inset-x-0 h-[12vh] max-h-24 bg-gradient-to-t from-black/95 via-black/85 to-transparent pointer-events-none z-30 ${
+              killCamAnim.exiting ? 'anim-exit-bottom' : 'anim-enter-bottom'
+            }`}
+          />
+          <div
+            data-testid="kill-cam-banner"
+            className={`fixed bottom-7 left-1/2 -translate-x-1/2 z-40 pointer-events-auto flex items-center gap-4 border border-slate-600/80 bg-[#050911]/92 px-5 py-2.5 shadow-2xl hud-scan-panel ${
+              killCamAnim.rendered.faction === 'thanaric'
+                ? 'hud-scan-thanaric'
+                : killCamAnim.rendered.faction === 'xyntaria'
+                  ? 'hud-scan-xyntaria'
+                  : 'hud-scan-vanati'
+            } ${killCamAnim.exiting ? 'anim-exit-bottom' : 'anim-enter-bottom'}`}
+          >
+            <div
+              className={`w-1 h-9 shrink-0 ${
+                killCamAnim.rendered.faction === 'thanaric'
+                  ? 'bg-amber-400'
+                  : killCamAnim.rendered.faction === 'xyntaria'
+                    ? 'bg-emerald-400'
+                    : 'bg-sky-400'
+              }`}
+            />
+            <div>
+              <div
+                className={`text-[10px] font-mono-hud uppercase tracking-[0.26em] font-semibold ${
+                  killCamAnim.rendered.faction === 'thanaric'
+                    ? 'text-amber-300'
+                    : killCamAnim.rendered.faction === 'xyntaria'
+                      ? 'text-emerald-300'
+                      : 'text-sky-300'
+                }`}
+              >
+                {killCamAnim.rendered.label}
+              </div>
+              <div className="text-base font-bold uppercase tracking-[0.08em] text-slate-50 leading-tight">
+                {killCamAnim.rendered.unitName}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                audio.playUiClick();
+                onCancelKillCam();
+              }}
+              className="ml-2 px-2.5 py-1 text-[10px] font-mono-hud uppercase tracking-wider border border-slate-600 text-slate-200 hover:border-slate-300 hover:text-white cursor-pointer"
+            >
+              [ESC] Return
+            </button>
+            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-slate-800">
+              <div
+                className={`h-full ${
+                  killCamAnim.rendered.faction === 'thanaric'
+                    ? 'bg-amber-400'
+                    : killCamAnim.rendered.faction === 'xyntaria'
+                      ? 'bg-emerald-400'
+                      : 'bg-sky-400'
+                }`}
+                style={{ width: `${Math.round(killCamAnim.rendered.progress * 100)}%` }}
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* TOP BAR */}
+      <div className={`flex items-start justify-between gap-3 transition-opacity duration-300 ${killCamActive ? 'opacity-25' : 'opacity-100'}`}>
+        {/* Top-left fleet & resource readout */}
+        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-4 py-2 flex items-center gap-5 pointer-events-auto`}>
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.18em] text-slate-400">
+              {snap.sectorName}
+            </div>
+            <div className="text-sm font-semibold text-slate-100 font-mono-hud">
+              {mins}:{secs}
+            </div>
+          </div>
+          <div className="h-6 w-px bg-slate-700/70" />
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.16em] text-slate-400">Credits</div>
+            <div className="text-sm font-semibold text-amber-300 font-mono-hud">
+              {Math.floor(snap.credits)}
+            </div>
+          </div>
+          <div className="h-6 w-px bg-slate-700/70" />
+          <div className="flex items-center gap-4 text-xs font-mono-hud">
+            <div>
+              <span className="text-slate-400 mr-1.5">Allied</span>
+              <span
+                className={
+                  playerFaction === 'thanaric'
+                    ? 'text-amber-300 font-semibold'
+                    : playerFaction === 'xyntaria'
+                      ? 'text-emerald-300 font-semibold'
+                      : 'text-sky-300 font-semibold'
+                }
+              >
+                {snap.playerShipCount}
+              </span>
+              <span className="text-slate-500 text-[11px] ml-1">+{snap.playerFighterCount}</span>
+            </div>
+            <div>
+              <span className="text-slate-400 mr-1.5">Hostile</span>
+              <span className={playerFaction === 'thanaric' ? 'text-sky-300 font-semibold' : 'text-red-400 font-semibold'}>
+                {snap.enemyShipCount}
+              </span>
+              <span className="text-slate-500 text-[11px] ml-1">+{snap.enemyFighterCount}</span>
+            </div>
+          </div>
+          {snap.crossingTActive && (
+            <>
+              <div className="h-6 w-px bg-slate-700/70" />
+              <div className="text-[11px] font-mono-hud uppercase tracking-wider text-amber-300 font-bold">
+                Crossing the T
+              </div>
+            </>
+          )}
+          {admiral && (
+            <>
+              <div className="h-6 w-px bg-slate-700/70" />
+              <div
+                className="flex items-center gap-2"
+                title={`${admiral.name} (${admiral.archetype}): ${admiral.perkLabels.join(', ')}`}
+              >
+                <img
+                  src={admiral.src}
+                  alt={admiral.name}
+                  className="w-7 h-7 object-cover object-top border border-slate-600 shrink-0 bg-slate-900"
+                />
+                <div className="leading-tight">
+                  <div className="text-[10px] font-semibold text-slate-100 max-w-[110px] truncate">{admiral.name}</div>
+                  <div className="text-[9px] font-mono-hud text-emerald-300/90 max-w-[110px] truncate">
+                    {admiral.perkLabels[0]}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Top-right utility, speed controls, & Live Combat Feed */}
+        <div className="flex flex-col items-end gap-2">
+          <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-1.5 py-1 flex items-center gap-1 pointer-events-auto`} style={{ animationDelay: '70ms' }}>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={snap.paused ? 'Resume battle' : 'Pause battle'}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onTogglePause();
+              }}
+              className={`p-1.5 cursor-pointer border ${
+                snap.paused ? 'bg-amber-500/20 border-amber-400/70 text-amber-200' : 'border-transparent text-slate-300 hover:bg-slate-800'
+              }`}
+              title="Pause (Space)"
+            >
+              {snap.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+            </button>
+            {BATTLE_CONFIG.speeds.map((spd) => (
+              <button
+                key={spd}
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  audio.playUiClick(580 + spd * 60);
+                  onSetSpeed(spd);
+                }}
+                className={`px-2 py-1 text-[11px] font-mono-hud cursor-pointer border ${
+                  !snap.paused && snap.speed === spd
+                    ? 'bg-slate-200 text-slate-950 border-white font-semibold'
+                    : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                {spd}x
+              </button>
+            ))}
+            {snap.canAutoResolve && onAutoResolve && (
+              <>
+                <div className="h-4 w-px bg-slate-700/70 mx-0.5" />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    audio.playUiClick(720);
+                    onAutoResolve();
+                  }}
+                  className="px-2 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer border border-amber-400/70 bg-amber-950/60 text-amber-200 hover:bg-amber-900/70"
+                  title={`Auto-resolve one-sided battle (${(snap.autoResolveRatio ?? 1).toFixed(2)}x power advantage)`}
+                >
+                  <Zap className="w-3 h-3" />
+                  Auto-Resolve
+                </button>
+              </>
+            )}
+            <div className="h-4 w-px bg-slate-700/70 mx-0.5" />
+            <span className="hidden md:inline px-1.5 text-[10px] font-mono-hud text-slate-400">
+              F Screen · G All · T Target
+            </span>
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="open-pause-menu-btn"
+              aria-label="Open pause menu"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                audio.playUiClick();
+                onOpenPauseMenu();
+              }}
+              className="px-2.5 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1.5 text-slate-100 hover:text-white bg-slate-800/80 hover:bg-slate-700 border border-slate-600/80 cursor-pointer whitespace-nowrap"
+            >
+              <Menu className="w-3.5 h-3.5" />
+              Pause
+            </button>
+          </div>
+
+          {/* Live Fleet Damage & Combat Kill Feed */}
+          <div
+            data-testid="combat-telemetry-panel"
+            className={`hud-panel hud-scan-panel ${scanClass} w-[264px] px-2.5 py-2 pointer-events-auto`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 font-mono-hud text-[10px]">
+                <span className="uppercase tracking-[0.14em] text-slate-400">Dmg</span>
+                <span className={`${factionTextClass(playerFaction)} font-semibold`} data-testid="allied-damage-readout">
+                  {formatDamageNum(alliedDmg)}
+                </span>
+                <span className="text-slate-600">/</span>
+                <span className={`${factionTextClass(snap.enemyFaction)} font-semibold`} data-testid="hostile-damage-readout">
+                  {formatDamageNum(hostileDmg)}
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Toggle kill feed"
+                onClick={() => {
+                  audio.playUiClick();
+                  setFeedExpanded((v) => !v);
+                }}
+                className="text-slate-400 hover:text-slate-100 cursor-pointer p-0.5 flex items-center gap-1 text-[10px] uppercase tracking-wider"
+              >
+                <span>Feed</span>
+                {feedExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+              </button>
+            </div>
+            <div className="mt-1.5 h-1.5 bg-slate-900 border border-slate-800 flex overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${factionBarClass(playerFaction)}`}
+                style={{ width: `${alliedSharePct}%` }}
+              />
+              <div
+                className={`h-full transition-all duration-300 ${factionBarClass(snap.enemyFaction)} opacity-75`}
+                style={{ width: `${100 - alliedSharePct}%` }}
+              />
+            </div>
+
+            {feedExpanded && (
+              <div className="mt-2 pt-1.5 border-t border-slate-800/90 space-y-1" data-testid="live-kill-feed">
+                {snap.killFeed && snap.killFeed.length > 0 ? (
+                  snap.killFeed.slice(0, 4).map((kf) => {
+                    const kDef = UNITS[kf.killerUnitId];
+                    const vDef = UNITS[kf.victimUnitId];
+                    const km = Math.floor(kf.timestamp / 60);
+                    const ks = Math.floor(kf.timestamp % 60).toString().padStart(2, '0');
+                    return (
+                      <div key={kf.id} className="flex items-center justify-between gap-1.5 text-[10px] leading-tight">
+                        <div className="min-w-0 truncate">
+                          <span className={`${factionTextClass(kf.killerFaction)} font-medium`}>
+                            {kDef?.name ?? kf.killerUnitId}
+                          </span>
+                          <span className="text-slate-500 mx-1">destroyed</span>
+                          <span className={`${factionTextClass(kf.victimFaction)} font-medium`}>
+                            {vDef?.name ?? kf.victimUnitId}
+                          </span>
+                        </div>
+                        <span className="font-mono-hud text-[9px] text-slate-500 shrink-0">{km}:{ks}</span>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="text-[10px] text-slate-500 italic">Awaiting first warship kill...</div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* BOTTOM DOCK */}
+      <div className={`flex items-end justify-between gap-2.5 transition-opacity duration-300 ${killCamActive ? 'opacity-15 pointer-events-none' : 'opacity-100'}`}>
+        {/* Bottom-left Minimap */}
+        <div className={`hud-panel hud-scan-panel hud-scan-vertical ${scanClass} anim-enter-left p-1.5 pointer-events-auto shrink-0`} style={{ animationDelay: '110ms' }}>
+          <canvas
+            ref={minimapRef}
+            width={176}
+            height={112}
+            onMouseDown={handleMinimapMouse}
+            onContextMenu={(e) => e.preventDefault()}
+            className="block cursor-crosshair border border-slate-800"
+            aria-label="Tactical minimap"
+          />
+          <div className="flex items-center justify-between mt-1 px-0.5 text-[10px] text-slate-400">
+            <span>Map</span>
+            <span>Groups:</span>
+            <div className="flex gap-0.5">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => onRecallGroup(n)}
+                  className={`w-4 h-4 text-[9px] font-mono-hud cursor-pointer border ${
+                    snap.assignedGroups.includes(n)
+                      ? 'bg-slate-700 border-slate-400 text-white'
+                      : 'bg-slate-900 border-slate-800 text-slate-500'
+                  }`}
+                  title={`Group ${n} (Ctrl+${n} to assign, Shift+${n} to recall)`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom-center Orders & Formations (compact 2-row dock + preset popover) */}
+        <div className="relative flex flex-col items-center gap-2 pointer-events-none">
+          {formationMenuOpen && (
+            <div className="absolute bottom-full mb-2.5 left-1/2 -translate-x-1/2 z-30">
+              <FormationPresetMenu
+                open={formationMenuOpen}
+                playerFaction={playerFaction}
+                activeParams={snap.activeFormationParams}
+                selectedCount={snap.selectedCount}
+                onApply={(params) => {
+                  onSetFormationPreset(params);
+                  onCloseFormationMenu();
+                }}
+                onClose={onCloseFormationMenu}
+              />
+            </div>
+          )}
+        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-bottom px-2 py-1.5 flex flex-col items-center gap-1 pointer-events-auto`} style={{ animationDelay: '140ms' }}>
+          <div className="flex items-center gap-1">
+            <OrderBtn
+              label="Move"
+              hotkey="1"
+              active={snap.activeOrderMode === 'move'}
+              onClick={() => onSetOrderMode('move')}
+            />
+            <OrderBtn
+              label="Attack"
+              hotkey="2"
+              icon={<Crosshair className="w-3 h-3" />}
+              active={snap.activeOrderMode === 'attack'}
+              onClick={() => onSetOrderMode('attack')}
+            />
+            <OrderBtn
+              label="Defend"
+              hotkey="3"
+              icon={<Shield className="w-3 h-3" />}
+              active={snap.activeOrderMode === 'defend'}
+              onClick={() => onQuickOrder('defend')}
+            />
+            <OrderBtn
+              label="Escort"
+              hotkey="4"
+              active={snap.activeOrderMode === 'escort'}
+              onClick={() => onSetOrderMode('escort')}
+            />
+            <OrderBtn
+              label="Retreat"
+              hotkey="5"
+              icon={<RotateCcw className="w-3 h-3" />}
+              onClick={() => onQuickOrder('retreat')}
+            />
+          </div>
+          <div className="flex items-center gap-1">
+            {primary?.hasHangars && (
+              <>
+                <button
+                  type="button"
+                  onClick={onToggleFighters}
+                  className="hud-btn px-2 py-1 text-[10px] uppercase tracking-wider cursor-pointer whitespace-nowrap"
+                >
+                  {primary.fightersRecalled ? 'Launch Wings' : 'Recall Wings'}{' '}
+                  <span className="text-slate-400 font-mono-hud">[6]</span>
+                </button>
+                <div className="h-4 w-px bg-slate-700/80 mx-0.5" />
+              </>
+            )}
+            <div className="flex items-center gap-1" role="group" aria-label="Fleet formation">
+              {([
+                ['line_of_battle', 'Line', '7'],
+                ['wedge', 'Wedge', '8'],
+                ['screen', 'Screen', '9'],
+              ] as const).map(([fmt, label, key]) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => {
+                    audio.playUiClick();
+                    onSetFormation(fmt);
+                  }}
+                  className={`px-2 py-1 text-[10px] uppercase tracking-wider border cursor-pointer whitespace-nowrap ${
+                    snap.activeFormation === fmt
+                      ? 'bg-amber-900/60 border-amber-400 text-amber-100 font-semibold'
+                      : 'hud-btn'
+                  }`}
+                  title={`Formation: ${label} [${key}]`}
+                >
+                  {label} <span className="text-slate-400 font-mono-hud">[{key}]</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="open-formation-presets-btn"
+                onClick={() => {
+                  audio.playUiClick();
+                  onToggleFormationMenu();
+                }}
+                className={`px-2 py-1 text-[10px] uppercase tracking-wider border cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+                  formationMenuOpen ||
+                  snap.activeFormation === 'echelon' ||
+                  snap.activeFormation === 'pincer'
+                    ? 'bg-sky-900/70 border-sky-400 text-sky-100 font-semibold'
+                    : 'hud-btn'
+                }`}
+                title="Customize formation spacing, stagger depth, and attack vectors [0]"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                Presets <span className="text-slate-400 font-mono-hud">[0]</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Subsystem Target Priority Row */}
+          <div
+            className="flex items-center gap-1 pt-1 border-t border-slate-800/80"
+            role="group"
+            aria-label="Subsystem target priority"
+          >
+            <span className="text-[10px] font-mono-hud uppercase tracking-wider text-slate-400 mr-1">
+              Target <span className="text-slate-500">[T]</span>
+            </span>
+            {([
+              ['balanced', 'Balanced', null, 'Standard mixed fire across shields, armor, and hull'],
+              ['engines', 'Engines', <Gauge className="w-3 h-3" />, 'Focus propulsion (+85% engine drain, -10% hull/armor dmg)'],
+              ['shields', 'Shields', <ShieldOff className="w-3 h-3" />, 'Overload deflectors (+25% shield dmg, -15% hull/armor dmg)'],
+              ['weapons', 'Weapons', <Flame className="w-3 h-3" />, 'Disable enemy batteries (+85% weapon drain, -10% hull/armor dmg)'],
+            ] as const).map(([key, label, icon, tip]) => (
+              <button
+                key={key}
+                type="button"
+                data-testid={`target-priority-${key}`}
+                title={tip}
+                onClick={() => {
+                  audio.playUiClick();
+                  onSetTargetPriority(key);
+                }}
+                className={`px-2 py-0.5 text-[10px] uppercase tracking-wider border cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                  snap.targetPriority === key
+                    ? 'bg-amber-900/65 border-amber-400 text-amber-100 font-semibold'
+                    : 'hud-btn text-slate-300'
+                }`}
+              >
+                {icon}
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        </div>
+
+        {/* Bottom-right Unit Info Panel */}
+        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-right w-[264px] p-2.5 pointer-events-auto shrink-0`} style={{ animationDelay: '120ms' }}>
+          {primary && primaryDef ? (
+            <div className="space-y-2.5">
+              <div className="flex gap-2.5 items-center">
+                <div className="w-[92px] shrink-0 bg-[#070c14] border border-slate-800">
+                  <UnitInfoPortrait unitId={primary.unitId} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    {primaryDef.shipClass}
+                    {snap.selectedCount > 1 ? ` · +${snap.selectedCount - 1} more` : ''}
+                  </div>
+                  <div className="text-sm font-bold text-slate-50 truncate">{primaryDef.name}</div>
+                  <div className="text-[11px] text-slate-400 truncate">{primaryDef.role}</div>
+                  <div className="text-[10px] uppercase tracking-wider text-sky-300/90 mt-0.5">
+                    Order: {primary.order}
+                  </div>
+                </div>
+              </div>
+
+              {/* Shield / Armor / Hull / Forward Barrier bars */}
+              <div className="space-y-1 font-mono-hud text-[11px]">
+                {primary.maxShield > 0 && (
+                  <StatBar
+                    label="SHD"
+                    value={primary.shield}
+                    max={primary.maxShield}
+                    barColor={
+                      playerFaction === 'thanaric'
+                        ? 'bg-amber-400'
+                        : playerFaction === 'xyntaria'
+                          ? 'bg-emerald-400'
+                          : 'bg-sky-400'
+                    }
+                  />
+                )}
+                {primary.maxForwardBarrierHp && primary.maxForwardBarrierHp > 0 ? (
+                  <StatBar
+                    label={primary.forwardBarrierCooldown && primary.forwardBarrierCooldown > 0 ? 'REBT' : 'FWD'}
+                    value={primary.forwardBarrierHp ?? 0}
+                    max={primary.maxForwardBarrierHp}
+                    barColor={
+                      primary.forwardBarrierCooldown && primary.forwardBarrierCooldown > 0
+                        ? 'bg-slate-600'
+                        : 'bg-teal-300'
+                    }
+                  />
+                ) : null}
+                <StatBar label="ARM" value={primary.armor} max={primary.maxArmor} barColor="bg-yellow-500" />
+                <StatBar label="HUL" value={primary.hull} max={primary.maxHull} barColor="bg-emerald-400" />
+              </div>
+
+              {/* Subsystems & Ammo */}
+              {!primaryDef.isStarfighter && (
+                <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-slate-800/80 text-[10px] font-mono-hud">
+                  <div>
+                    <span className="text-slate-500 uppercase">Eng </span>
+                    <span className={primary.subsystemEngine < 50 ? 'text-red-400 font-semibold' : 'text-slate-200'}>
+                      {Math.round(primary.subsystemEngine)}%
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 uppercase">Wpn </span>
+                    <span className={primary.subsystemWeapon < 50 ? 'text-red-400 font-semibold' : 'text-slate-200'}>
+                      {Math.round(primary.subsystemWeapon)}%
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 uppercase">Ammo </span>
+                    <span className={primary.ammo < 1 ? 'text-red-400 font-semibold' : 'text-cyan-200'}>
+                      {Math.floor(primary.ammo)}/{primary.maxAmmo}
+                    </span>
+                  </div>
+                </div>
+              )}
+              {(primary.subsystemEngine <= 0 || primary.subsystemWeapon <= 0) && (
+                <div className="flex gap-2 text-[10px] uppercase tracking-wider font-bold text-red-400">
+                  {primary.subsystemEngine <= 0 && <span>Engines Disabled</span>}
+                  {primary.subsystemWeapon <= 0 && <span>Weapons Disabled</span>}
+                </div>
+              )}
+
+              {primary.hasHangars && (
+                <div className="text-[11px] flex justify-between text-slate-300 border-t border-slate-800/80 pt-1.5 font-mono-hud">
+                  <span className="text-slate-400">Squadrons</span>
+                  <span>
+                    {primary.activeFighters} active · {primary.dockedFighters} docked / {primary.maxFighters}
+                  </span>
+                </div>
+              )}
+
+              {/* Active Statuses */}
+              {(primary.cloaked || primary.marked || primary.slowed || primary.boarded || primary.commandBuffed) && (
+                <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] uppercase tracking-wider border-t border-slate-800/80 pt-1.5">
+                  {primary.cloaked && <span className="text-indigo-300">Cloaked</span>}
+                  {primary.commandBuffed && <span className="text-amber-300">Command Buff</span>}
+                  {primary.marked && <span className="text-red-400">Marked +25%</span>}
+                  {primary.slowed && <span className="text-orange-300">Slowed</span>}
+                  {primary.boarded && (
+                    <span className="text-red-300 flex items-center gap-0.5">
+                      <ShieldAlert className="w-3 h-3" /> Boarded
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Compact Weapon & Ability Summary */}
+              {primaryDef.abilities.length > 0 && (
+                <div className="text-[11px] text-slate-300 border-t border-slate-800/80 pt-1.5 leading-snug">
+                  <span className="text-amber-300 font-medium">{primaryDef.abilities[0].name}:</span>{' '}
+                  <span className="text-slate-400">{primaryDef.abilities[0].description}</span>
+                </div>
+              )}
+              {primaryDef.hardpoints.length > 0 && (
+                <div className="border-t border-slate-800/80 pt-1.5 space-y-1">
+                  <div className="flex flex-wrap gap-1">
+                    {Array.from(new Set(primaryDef.hardpoints.map((h) => h.weaponId))).map((wid) => {
+                      const w = WEAPONS[wid];
+                      if (!w) return null;
+                      const tag = getWeaponTag(w);
+                      return (
+                        <span
+                          key={wid}
+                          title={`${w.name} — DMG ${w.damage}${w.burstCount > 1 ? `×${w.burstCount}` : ''}, RNG ${w.range}`}
+                          className={`px-1 py-0.5 text-[9px] font-mono-hud uppercase tracking-wider border ${tag.className}`}
+                        >
+                          {tag.label}{w.chargeTime ? '⚡' : ''}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {Array.from(new Set(primaryDef.hardpoints.map((h) => WEAPONS[h.weaponId]?.name))).join(' · ')}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="py-5 text-center text-xs text-slate-500">
+              Select a warship or drag a fleet to view telemetry and issue orders.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OrderBtn({
+  label,
+  hotkey,
+  icon,
+  active,
+  onClick,
+}: {
+  label: string;
+  hotkey?: string;
+  icon?: React.ReactNode;
+  active?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        audio.playUiClick();
+        onClick();
+      }}
+      className={`px-2 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1 border cursor-pointer whitespace-nowrap transition-colors ${
+        active
+          ? 'bg-sky-900/70 border-sky-400 text-sky-100 font-semibold'
+          : 'hud-btn'
+      }`}
+    >
+      {icon}
+      <span>{label}</span>
+      {hotkey && <span className="text-[10px] text-slate-400 font-mono-hud">[{hotkey}]</span>}
+    </button>
+  );
+}
+
+function StatBar({
+  label,
+  value,
+  max,
+  barColor,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  barColor: string;
+}) {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-7 text-[10px] text-slate-400">{label}</span>
+      <div className="flex-1 h-1.5 bg-slate-900 border border-slate-800 overflow-hidden">
+        <div className={`h-full ${barColor}`} style={{ width: `${pct}%` }} />
+      </div>
+      <span className="w-10 text-right text-[10px] text-slate-300">{Math.round(value)}</span>
+    </div>
+  );
+}

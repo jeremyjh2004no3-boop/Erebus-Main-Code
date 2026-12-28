@@ -1,0 +1,466 @@
+import type { FactionId, TechNodeDef } from './types';
+
+/**
+ * 52 additional faction technologies (26 Thanaric + 26 Vanati) expanding the doctrine tree
+ * across 5 branches: hull, ordnance, command, logistics (storage caps/upkeep/fleet cap), and systems (shields/sensors/repairs).
+ * Also unlocks all 16 new concept-sheet warships!
+ */
+export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
+  thanaric: [
+    // --- LOGISTICS (Storage Caps, Upkeep, Supply) ---
+    {
+      id: 'th_vault_protocols_1', faction: 'thanaric', name: 'Imperial Treasury Vaults I',
+      description: '+2,400 Credit cap & +800 Alloy cap across Empire depots.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 160, alloyCost: 30, researchTime: 14,
+      unlocksUnits: [], effect: { creditCapBonus: 2400, alloyCapBonus: 800 },
+    },
+    {
+      id: 'th_ration_logistics', faction: 'thanaric', name: 'Standardized Munition Depots',
+      description: '-6% ship upkeep & +1,200 Credit cap.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 180, alloyCost: 35, researchTime: 15,
+      unlocksUnits: [], effect: { upkeepReduction: 0.06, creditCapBonus: 1200 },
+    },
+    {
+      id: 'th_bulk_ore_silos', faction: 'thanaric', name: 'Orbital Ore Silos I',
+      description: '+1,400 Alloy cap & +8% build speed.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 190, alloyCost: 40, researchTime: 16,
+      unlocksUnits: [], effect: { alloyCapBonus: 1400, buildSpeedBonus: 0.08 },
+    },
+    {
+      id: 'th_vault_protocols_2', faction: 'thanaric', name: 'Imperial Treasury Vaults II',
+      description: '+4,500 Credit cap & +1,800 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['th_vault_protocols_1'], creditCost: 320, alloyCost: 70, researchTime: 22,
+      unlocksUnits: [], effect: { creditCapBonus: 4500, alloyCapBonus: 1800 },
+    },
+    {
+      id: 'th_fleet_tender_corps', faction: 'thanaric', name: 'Armored Fleet Tenders',
+      description: '+20% dock repair speed. Unlocks Morgath Armored Tender.',
+      tier: 2, branch: 'logistics', prereqs: ['th_ration_logistics'], creditCost: 340, alloyCost: 85, researchTime: 24,
+      unlocksUnits: ['morgath'], effect: { repairBonus: 0.2, alloyCapBonus: 900 },
+    },
+    {
+      id: 'th_convoy_routing', faction: 'thanaric', name: 'Conscript Convoy Lanes',
+      description: '+12 Fleet supply cap & -7% fleet upkeep.',
+      tier: 2, branch: 'logistics', prereqs: ['th_bulk_ore_silos'], creditCost: 330, alloyCost: 80, researchTime: 22,
+      unlocksUnits: [], effect: { fleetCapBonus: 12, upkeepReduction: 0.07 },
+    },
+    {
+      id: 'th_deep_reserve_grid', faction: 'thanaric', name: 'Deep Reserve Stockpiles',
+      description: '+8,000 Credit cap, +3,000 Alloy cap, & +10% build speed.',
+      tier: 3, branch: 'logistics', prereqs: ['th_vault_protocols_2'], creditCost: 540, alloyCost: 140, researchTime: 30,
+      unlocksUnits: [], effect: { creditCapBonus: 8000, alloyCapBonus: 3000, buildSpeedBonus: 0.1 },
+    },
+    {
+      id: 'th_imperial_quartermaster', faction: 'thanaric', name: 'Grand Quartermaster Office',
+      description: '+20 Fleet supply cap & -10% upkeep.',
+      tier: 3, branch: 'logistics', prereqs: ['th_fleet_tender_corps', 'th_convoy_routing'], creditCost: 580, alloyCost: 155, researchTime: 32,
+      unlocksUnits: [], effect: { fleetCapBonus: 20, upkeepReduction: 0.1 },
+    },
+    {
+      id: 'th_eternal_war_chest', faction: 'thanaric', name: 'Sovereign War Chest',
+      description: '+14,000 Credit cap, +5,500 Alloy cap, & +25% repair rate.',
+      tier: 4, branch: 'logistics', prereqs: ['th_deep_reserve_grid', 'th_imperial_quartermaster'], creditCost: 860, alloyCost: 260, researchTime: 42,
+      unlocksUnits: [], effect: { creditCapBonus: 14000, alloyCapBonus: 5500, repairBonus: 0.25 },
+    },
+
+    // --- SYSTEMS (Sensors, Shields, Propulsion) ---
+    {
+      id: 'th_auspex_relays', faction: 'thanaric', name: 'Deep Auspex Relays',
+      description: '+12% Sensor detection range across all Imperial ships.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 170, alloyCost: 30, researchTime: 14,
+      unlocksUnits: [], effect: { sensorBonus: 0.12 },
+    },
+    {
+      id: 'th_shield_coils_1', faction: 'thanaric', name: 'Reinforced Shield Coils I',
+      description: '+10% Shield capacity on all shielded hulls.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 200, alloyCost: 45, researchTime: 16,
+      unlocksUnits: [], effect: { shieldBonus: 0.1 },
+    },
+    {
+      id: 'th_thruster_overdrive', faction: 'thanaric', name: 'Afterburner Injector Trim',
+      description: '+12% Starfighter speed across Imperial squadrons.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 185, alloyCost: 35, researchTime: 15,
+      unlocksUnits: [], effect: { fighterSpeedBonus: 0.12 },
+    },
+    {
+      id: 'th_fire_control_grid', faction: 'thanaric', name: 'Centralized Fire-Control',
+      description: '+8% Weapon damage & +10% sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['th_auspex_relays'], creditCost: 340, alloyCost: 85, researchTime: 22,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.08, sensorBonus: 0.1 },
+    },
+    {
+      id: 'th_shield_coils_2', faction: 'thanaric', name: 'Reinforced Shield Coils II',
+      description: '+15% Shield capacity & +10% dock repair rate.',
+      tier: 2, branch: 'systems', prereqs: ['th_shield_coils_1'], creditCost: 370, alloyCost: 95, researchTime: 24,
+      unlocksUnits: [], effect: { shieldBonus: 0.15, repairBonus: 0.1 },
+    },
+    {
+      id: 'th_ecm_baffles', faction: 'thanaric', name: 'Counter-Jamming Baffles',
+      description: '+18% Sensor clarity & +8% fighter speed.',
+      tier: 3, branch: 'systems', prereqs: ['th_fire_control_grid', 'th_thruster_overdrive'], creditCost: 520, alloyCost: 135, researchTime: 28,
+      unlocksUnits: [], effect: { sensorBonus: 0.18, fighterSpeedBonus: 0.08 },
+    },
+
+    // --- HULL EXPANSIONS (Armor & Concept Cruisers/Capitals) ---
+    {
+      id: 'th_reactive_bulkheads', faction: 'thanaric', name: 'Reactive Bulkhead Bracing',
+      description: '+10% Armor across all warships.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 210, alloyCost: 50, researchTime: 16,
+      unlocksUnits: [], effect: { armorBonus: 0.1 },
+    },
+    {
+      id: 'th_drydock_cranes', faction: 'thanaric', name: 'Gantry Slipway Expansion',
+      description: '+12% Build speed & +8 Fleet supply cap.',
+      tier: 2, branch: 'hull', prereqs: ['th_reactive_bulkheads'], creditCost: 350, alloyCost: 90, researchTime: 22,
+      unlocksUnits: [], effect: { buildSpeedBonus: 0.12, fleetCapBonus: 8 },
+    },
+    {
+      id: 'th_thorax_program', faction: 'thanaric', name: 'Jaw-Cannon Siege Hulls',
+      description: 'Unlocks the Thorax Siege Destroyer & +12% Armor.',
+      tier: 3, branch: 'hull', prereqs: ['th_heavy_armor'], creditCost: 620, alloyCost: 185, researchTime: 36,
+      unlocksUnits: ['thorax'], effect: { armorBonus: 0.12 },
+    },
+    {
+      id: 'th_battlecruiser_wings', faction: 'thanaric', name: 'Heavy Battlecruiser Line',
+      description: 'Authorizes Gorath & Krell Heavy Battlecruisers.',
+      tier: 3, branch: 'hull', prereqs: ['th_battleship_frame'], creditCost: 780, alloyCost: 235, researchTime: 42,
+      unlocksUnits: ['gorath', 'krell'], effect: { armorBonus: 0.1 },
+    },
+    {
+      id: 'th_skaar_juggernaut', faction: 'thanaric', name: 'Layered Citadel Plating',
+      description: '+18% Armor & unlocks the Skaar Heavy Dreadnought.',
+      tier: 4, branch: 'hull', prereqs: ['th_battlecruiser_wings', 'th_thorax_program'], creditCost: 1020, alloyCost: 320, researchTime: 50,
+      unlocksUnits: ['skaar'], effect: { armorBonus: 0.18 },
+    },
+
+    // --- ORDNANCE EXPANSIONS (Weapons, Missiles, VLS) ---
+    {
+      id: 'th_vls_silos', faction: 'thanaric', name: 'Armored VLS Silo Doctrine',
+      description: 'Unlocks Valk Heavy Missile Cruiser & +8% weapon damage.',
+      tier: 2, branch: 'ordnance', prereqs: ['th_interdiction'], creditCost: 360, alloyCost: 85, researchTime: 24,
+      unlocksUnits: ['valk'], effect: { weaponDamageBonus: 0.08 },
+    },
+    {
+      id: 'th_high_explosive_shells', faction: 'thanaric', name: 'Thermobaric Charge Mix',
+      description: '+12% Weapon damage across all batteries.',
+      tier: 2, branch: 'ordnance', prereqs: ['th_strike_wings'], creditCost: 410, alloyCost: 105, researchTime: 26,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.12 },
+    },
+    {
+      id: 'th_rail_penetrators', faction: 'thanaric', name: 'Depleted-Core Penetrators',
+      description: '+10% Weapon damage & +10% armor.',
+      tier: 3, branch: 'ordnance', prereqs: ['th_vls_silos', 'th_high_explosive_shells'], creditCost: 610, alloyCost: 175, researchTime: 34,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.1, armorBonus: 0.1 },
+    },
+
+    // --- COMMAND EXPANSIONS (Supercarrier & Sovereign Flagship) ---
+    {
+      id: 'th_tarkan_carrier', faction: 'thanaric', name: 'Catamaran Flight Decks',
+      description: 'Unlocks Tarkan Heavy Fleet Carrier & +14% wing speed.',
+      tier: 3, branch: 'command', prereqs: ['th_carrier_ops'], creditCost: 790, alloyCost: 240, researchTime: 44,
+      unlocksUnits: ['tarkan'], effect: { fighterSpeedBonus: 0.14, fleetCapBonus: 10 },
+    },
+    {
+      id: 'th_imperial_staff', faction: 'thanaric', name: 'High Admiralty War College',
+      description: '+16 Fleet supply cap & +12% weapon damage.',
+      tier: 3, branch: 'command', prereqs: ['th_battleship_frame'], creditCost: 640, alloyCost: 165, researchTime: 34,
+      unlocksUnits: [], effect: { fleetCapBonus: 16, weaponDamageBonus: 0.12 },
+    },
+    {
+      id: 'th_voran_project', faction: 'thanaric', name: 'Project Sovereign Voran',
+      description: 'Commission the Voran Super-Dreadnought Imperial flagship.',
+      tier: 4, branch: 'command', prereqs: ['th_dreadnoughts', 'th_tarkan_carrier'], creditCost: 1280, alloyCost: 420, researchTime: 60,
+      unlocksUnits: ['voran'], effect: { weaponDamageBonus: 0.12, shieldBonus: 0.15 },
+    },
+  ],
+
+  vanati: [
+    // --- LOGISTICS (Storage Caps, Upkeep, Supply) ---
+    {
+      id: 'vx_treasury_net_1', faction: 'vanati', name: 'Automated Credit Vaults I',
+      description: '+2,600 Credit cap & +900 Alloy cap across Republic hubs.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 160, alloyCost: 30, researchTime: 14,
+      unlocksUnits: [], effect: { creditCapBonus: 2600, alloyCapBonus: 900 },
+    },
+    {
+      id: 'vx_lean_upkeep', faction: 'vanati', name: 'Autonomous Maintenance Bots',
+      description: '-7% fleet upkeep & +1,200 Credit cap.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 175, alloyCost: 35, researchTime: 15,
+      unlocksUnits: [], effect: { upkeepReduction: 0.07, creditCapBonus: 1200 },
+    },
+    {
+      id: 'vx_alloy_bunkers', faction: 'vanati', name: 'Cryo-Alloy Storage Bays I',
+      description: '+1,500 Alloy cap & +8% production speed.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 190, alloyCost: 40, researchTime: 15,
+      unlocksUnits: [], effect: { alloyCapBonus: 1500, buildSpeedBonus: 0.08 },
+    },
+    {
+      id: 'vx_treasury_net_2', faction: 'vanati', name: 'Automated Credit Vaults II',
+      description: '+4,800 Credit cap & +1,900 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['vx_treasury_net_1'], creditCost: 310, alloyCost: 70, researchTime: 22,
+      unlocksUnits: [], effect: { creditCapBonus: 4800, alloyCapBonus: 1900 },
+    },
+    {
+      id: 'vx_orbital_tenders', faction: 'vanati', name: 'Rapid Drydock Corridors',
+      description: '+22% ship repair speed & +1,000 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['vx_lean_upkeep'], creditCost: 325, alloyCost: 80, researchTime: 22,
+      unlocksUnits: [], effect: { repairBonus: 0.22, alloyCapBonus: 1000 },
+    },
+    {
+      id: 'vx_supply_mesh', faction: 'vanati', name: 'Modular Fleet Allocation',
+      description: '+14 Fleet supply cap & -7% fleet upkeep.',
+      tier: 2, branch: 'logistics', prereqs: ['vx_alloy_bunkers'], creditCost: 330, alloyCost: 75, researchTime: 22,
+      unlocksUnits: [], effect: { fleetCapBonus: 14, upkeepReduction: 0.07 },
+    },
+    {
+      id: 'vx_deep_vault_mesh', faction: 'vanati', name: 'Sub-Orbital Reserve Grid',
+      description: '+8,500 Credit cap, +3,200 Alloy cap, & +12% build speed.',
+      tier: 3, branch: 'logistics', prereqs: ['vx_treasury_net_2'], creditCost: 530, alloyCost: 135, researchTime: 30,
+      unlocksUnits: [], effect: { creditCapBonus: 8500, alloyCapBonus: 3200, buildSpeedBonus: 0.12 },
+    },
+    {
+      id: 'vx_republic_logistics', faction: 'vanati', name: 'Republic Strategic Logistics',
+      description: '+22 Fleet supply cap & -10% upkeep.',
+      tier: 3, branch: 'logistics', prereqs: ['vx_orbital_tenders', 'vx_supply_mesh'], creditCost: 570, alloyCost: 150, researchTime: 32,
+      unlocksUnits: [], effect: { fleetCapBonus: 22, upkeepReduction: 0.1 },
+    },
+    {
+      id: 'vx_quantum_clearing', faction: 'vanati', name: 'Quantum Reserve Network',
+      description: '+15,000 Credit cap, +6,000 Alloy cap, & +25% repair rate.',
+      tier: 4, branch: 'logistics', prereqs: ['vx_deep_vault_mesh', 'vx_republic_logistics'], creditCost: 850, alloyCost: 250, researchTime: 40,
+      unlocksUnits: [], effect: { creditCapBonus: 15000, alloyCapBonus: 6000, repairBonus: 0.25 },
+    },
+
+    // --- SYSTEMS (Sensors, Shields, Propulsion) ---
+    {
+      id: 'vx_telemetry_grid', faction: 'vanati', name: 'Wide-Band Telemetry Grid',
+      description: '+15% Sensor detection range across Vanati fleets.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 165, alloyCost: 28, researchTime: 14,
+      unlocksUnits: [], effect: { sensorBonus: 0.15 },
+    },
+    {
+      id: 'vx_phase_capacitors', faction: 'vanati', name: 'Phase-Lock Capacitors I',
+      description: '+12% Shield capacity across all vessels.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 195, alloyCost: 42, researchTime: 15,
+      unlocksUnits: [], effect: { shieldBonus: 0.12 },
+    },
+    {
+      id: 'vx_vector_nozzles', faction: 'vanati', name: 'Vectored Ion Thrusters',
+      description: '+14% Starfighter speed across carrier wings.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 185, alloyCost: 35, researchTime: 14,
+      unlocksUnits: [], effect: { fighterSpeedBonus: 0.14 },
+    },
+    {
+      id: 'vx_targeting_sync', faction: 'vanati', name: 'Neural Fire Synchronization',
+      description: '+9% Weapon damage & +12% sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['vx_telemetry_grid'], creditCost: 340, alloyCost: 82, researchTime: 22,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.09, sensorBonus: 0.12 },
+    },
+    {
+      id: 'vx_phase_capacitors_2', faction: 'vanati', name: 'Phase-Lock Capacitors II',
+      description: '+18% Shield capacity & +10% repair speed.',
+      tier: 2, branch: 'systems', prereqs: ['vx_phase_capacitors'], creditCost: 375, alloyCost: 92, researchTime: 24,
+      unlocksUnits: [], effect: { shieldBonus: 0.18, repairBonus: 0.1 },
+    },
+    {
+      id: 'vx_stealth_optics', faction: 'vanati', name: 'Ghost-Spectrum Optics',
+      description: '+20% Sensor range & +10% fighter speed.',
+      tier: 3, branch: 'systems', prereqs: ['vx_targeting_sync', 'vx_vector_nozzles'], creditCost: 520, alloyCost: 130, researchTime: 28,
+      unlocksUnits: [], effect: { sensorBonus: 0.2, fighterSpeedBonus: 0.1 },
+    },
+
+    // --- HULL EXPANSIONS (Concept Cruisers & Dreadnoughts) ---
+    {
+      id: 'vx_ceramic_composites', faction: 'vanati', name: 'Ceramite Composite Hulls',
+      description: '+12% Armor across all Vanati warships.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 205, alloyCost: 48, researchTime: 16,
+      unlocksUnits: [], effect: { armorBonus: 0.12 },
+    },
+    {
+      id: 'vx_cyrus_solaria_line', faction: 'vanati', name: 'Escort & Rail Cruiser Line',
+      description: 'Unlocks Cyrus Heavy Cruiser & Solaria Artillery Cruiser.',
+      tier: 2, branch: 'hull', prereqs: ['vx_cruiser_chassis', 'vx_ceramic_composites'], creditCost: 410, alloyCost: 100, researchTime: 26,
+      unlocksUnits: ['cyrus', 'solaria'], effect: { armorBonus: 0.08 },
+    },
+    {
+      id: 'vx_halcyon_nacelles', faction: 'vanati', name: 'Twin-Nacelle Battlecruisers',
+      description: 'Unlocks Halcyon Heavy Battlecruiser & +10% shield.',
+      tier: 3, branch: 'hull', prereqs: ['vx_capital_foundry', 'vx_cyrus_solaria_line'], creditCost: 690, alloyCost: 210, researchTime: 38,
+      unlocksUnits: ['halcyon'], effect: { shieldBonus: 0.1 },
+    },
+    {
+      id: 'vx_altair_frame', faction: 'vanati', name: 'Broad-Sponson Dreadnoughts',
+      description: 'Unlocks Altair Dreadnought & +14% armor.',
+      tier: 3, branch: 'hull', prereqs: ['vx_capital_foundry'], creditCost: 720, alloyCost: 225, researchTime: 40,
+      unlocksUnits: ['altair'], effect: { armorBonus: 0.14 },
+    },
+    {
+      id: 'vx_automated_gantries', faction: 'vanati', name: 'Self-Replicating Gantries',
+      description: '+16% Production speed & +10 Fleet supply cap.',
+      tier: 3, branch: 'hull', prereqs: ['vx_cyrus_solaria_line'], creditCost: 540, alloyCost: 145, researchTime: 30,
+      unlocksUnits: [], effect: { buildSpeedBonus: 0.16, fleetCapBonus: 10 },
+    },
+
+    // --- ORDNANCE EXPANSIONS ---
+    {
+      id: 'vx_hyper_rails', faction: 'vanati', name: 'Hyper-Velocity Rail Coils',
+      description: '+11% Weapon damage across all ships.',
+      tier: 2, branch: 'ordnance', prereqs: ['vx_swarm_avionics'], creditCost: 350, alloyCost: 82, researchTime: 24,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.11 },
+    },
+    {
+      id: 'vx_ion_harmonizers', faction: 'vanati', name: 'Focused Ion Harmonizers',
+      description: '+12% Weapon damage & +8% shield capacity.',
+      tier: 2, branch: 'ordnance', prereqs: ['vx_missile_salvo'], creditCost: 405, alloyCost: 100, researchTime: 25,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.12, shieldBonus: 0.08 },
+    },
+    {
+      id: 'vx_swarm_warheads', faction: 'vanati', name: 'Micro-Torpedo Payload Packs',
+      description: '+10% Weapon damage & +12% starfighter speed.',
+      tier: 3, branch: 'ordnance', prereqs: ['vx_hyper_rails', 'vx_black_projects'], creditCost: 590, alloyCost: 165, researchTime: 32,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.1, fighterSpeedBonus: 0.12 },
+    },
+
+    // --- COMMAND EXPANSIONS (Carriers & Super-Dreadnought) ---
+    {
+      id: 'vx_astra_deck', faction: 'vanati', name: 'Angled Strike Flight Decks',
+      description: 'Unlocks Astra Strike Carrier & +12% wing speed.',
+      tier: 3, branch: 'command', prereqs: ['vx_carrier_command'], creditCost: 690, alloyCost: 210, researchTime: 38,
+      unlocksUnits: ['astra'], effect: { fighterSpeedBonus: 0.12 },
+    },
+    {
+      id: 'vx_zephyr_orion', faction: 'vanati', name: 'Fleet Supercarrier & Command',
+      description: 'Unlocks Zephyr Fleet Carrier & Orion Command Battleship.',
+      tier: 4, branch: 'command', prereqs: ['vx_astra_deck', 'vx_altair_frame'], creditCost: 1050, alloyCost: 340, researchTime: 52,
+      unlocksUnits: ['zephyr', 'orion'], effect: { fleetCapBonus: 16, shieldBonus: 0.12 },
+    },
+    {
+      id: 'vx_meridian_apex', faction: 'vanati', name: 'Project Meridian',
+      description: 'Authorizes the Meridian Super-Dreadnought apex flagship.',
+      tier: 4, branch: 'command', prereqs: ['vx_zanshin_apex', 'vx_zephyr_orion'], creditCost: 1260, alloyCost: 410, researchTime: 58,
+      unlocksUnits: ['meridian'], effect: { weaponDamageBonus: 0.14, armorBonus: 0.12 },
+    },
+  ],
+
+  xyntaria: [
+    // --- LOGISTICS (Storage Caps, Upkeep, Supply) ---
+    {
+      id: 'xy_reserve_depots_1', faction: 'xyntaria', name: 'Federation Reserve Depots I',
+      description: '+2,500 Credit cap & +850 Alloy cap across Federation worlds.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 160, alloyCost: 30, researchTime: 14,
+      unlocksUnits: [], effect: { creditCapBonus: 2500, alloyCapBonus: 850 },
+    },
+    {
+      id: 'xy_standardized_spares', faction: 'xyntaria', name: 'Standardized Fleet Spares',
+      description: '-6% ship upkeep & +1,200 Credit cap.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 175, alloyCost: 35, researchTime: 15,
+      unlocksUnits: [], effect: { upkeepReduction: 0.06, creditCapBonus: 1200 },
+    },
+    {
+      id: 'xy_orbital_silos', faction: 'xyntaria', name: 'Orbital Alloy Silos I',
+      description: '+1,450 Alloy cap & +8% build speed.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 190, alloyCost: 40, researchTime: 15,
+      unlocksUnits: [], effect: { alloyCapBonus: 1450, buildSpeedBonus: 0.08 },
+    },
+    {
+      id: 'xy_reserve_depots_2', faction: 'xyntaria', name: 'Federation Reserve Depots II',
+      description: '+4,600 Credit cap & +1,850 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['xy_reserve_depots_1'], creditCost: 315, alloyCost: 70, researchTime: 22,
+      unlocksUnits: [], effect: { creditCapBonus: 4600, alloyCapBonus: 1850 },
+    },
+    {
+      id: 'xy_field_repair_bays', faction: 'xyntaria', name: 'Mobile Drydock Berths',
+      description: '+22% ship repair speed & +950 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['xy_standardized_spares'], creditCost: 330, alloyCost: 80, researchTime: 22,
+      unlocksUnits: [], effect: { repairBonus: 0.22, alloyCapBonus: 950 },
+    },
+    {
+      id: 'xy_convoy_charter', faction: 'xyntaria', name: 'Federation Supply Charter',
+      description: '+13 Fleet supply cap & -7% fleet upkeep.',
+      tier: 2, branch: 'logistics', prereqs: ['xy_orbital_silos'], creditCost: 330, alloyCost: 75, researchTime: 22,
+      unlocksUnits: [], effect: { fleetCapBonus: 13, upkeepReduction: 0.07 },
+    },
+    {
+      id: 'xy_sector_treasury', faction: 'xyntaria', name: 'Deep-Sector Reserve Vaults',
+      description: '+8,200 Credit cap, +3,100 Alloy cap, & +10% build speed.',
+      tier: 3, branch: 'logistics', prereqs: ['xy_reserve_depots_2'], creditCost: 535, alloyCost: 135, researchTime: 30,
+      unlocksUnits: [], effect: { creditCapBonus: 8200, alloyCapBonus: 3100, buildSpeedBonus: 0.1 },
+    },
+    {
+      id: 'xy_fleet_command_corps', faction: 'xyntaria', name: 'Federation Quartermaster Corps',
+      description: '+21 Fleet supply cap & -10% upkeep.',
+      tier: 3, branch: 'logistics', prereqs: ['xy_field_repair_bays', 'xy_convoy_charter'], creditCost: 575, alloyCost: 150, researchTime: 32,
+      unlocksUnits: [], effect: { fleetCapBonus: 21, upkeepReduction: 0.1 },
+    },
+    {
+      id: 'xy_emerald_bulwark_chest', faction: 'xyntaria', name: 'Federation Strategic Reserve',
+      description: '+14,500 Credit cap, +5,800 Alloy cap, & +25% repair rate.',
+      tier: 4, branch: 'logistics', prereqs: ['xy_sector_treasury', 'xy_fleet_command_corps'], creditCost: 855, alloyCost: 255, researchTime: 41,
+      unlocksUnits: [], effect: { creditCapBonus: 14500, alloyCapBonus: 5800, repairBonus: 0.25 },
+    },
+
+    // --- SYSTEMS (Sensors, Shields, Propulsion) ---
+    {
+      id: 'xy_longscan_optics', faction: 'xyntaria', name: 'Federation Long-Scan Arrays',
+      description: '+14% Sensor detection range across Federation fleets.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 170, alloyCost: 28, researchTime: 14,
+      unlocksUnits: [], effect: { sensorBonus: 0.14 },
+    },
+    {
+      id: 'xy_barrier_capacitors_1', faction: 'xyntaria', name: 'Aegis Shield Harmonics I',
+      description: '+12% Shield capacity across all Federation vessels.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 200, alloyCost: 44, researchTime: 15,
+      unlocksUnits: [], effect: { shieldBonus: 0.12 },
+    },
+    {
+      id: 'xy_wing_propulsion', faction: 'xyntaria', name: 'Vectored Strike Thrusters',
+      description: '+13% Starfighter & gunship speed across squadrons.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 185, alloyCost: 35, researchTime: 14,
+      unlocksUnits: [], effect: { fighterSpeedBonus: 0.13 },
+    },
+    {
+      id: 'xy_fleet_datalink', faction: 'xyntaria', name: 'Tactical Fleet Datalink',
+      description: '+9% Weapon damage & +12% sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['xy_longscan_optics'], creditCost: 340, alloyCost: 82, researchTime: 22,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.09, sensorBonus: 0.12 },
+    },
+    {
+      id: 'xy_barrier_capacitors_2', faction: 'xyntaria', name: 'Aegis Shield Harmonics II',
+      description: '+18% Shield capacity & +12% dock repair speed.',
+      tier: 2, branch: 'systems', prereqs: ['xy_barrier_capacitors_1'], creditCost: 375, alloyCost: 92, researchTime: 24,
+      unlocksUnits: [], effect: { shieldBonus: 0.18, repairBonus: 0.12 },
+    },
+    {
+      id: 'xy_coordinated_ecm', faction: 'xyntaria', name: 'Coordinated Sensor Mesh',
+      description: '+20% Sensor range & +10% starfighter speed.',
+      tier: 3, branch: 'systems', prereqs: ['xy_fleet_datalink', 'xy_wing_propulsion'], creditCost: 520, alloyCost: 132, researchTime: 28,
+      unlocksUnits: [], effect: { sensorBonus: 0.2, fighterSpeedBonus: 0.1 },
+    },
+
+    // --- HULL & SUPPORT CRUISERS ---
+    {
+      id: 'xy_composite_bulkheads', faction: 'xyntaria', name: 'Emerald Alloy Bulkheads',
+      description: '+12% Armor across all Federation warships.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 205, alloyCost: 48, researchTime: 16,
+      unlocksUnits: [], effect: { armorBonus: 0.12 },
+    },
+    {
+      id: 'xy_modular_gantries', faction: 'xyntaria', name: 'Modular Shipyard Slipways',
+      description: '+14% Build speed & +10 Fleet supply cap.',
+      tier: 2, branch: 'hull', prereqs: ['xy_composite_bulkheads'], creditCost: 360, alloyCost: 90, researchTime: 22,
+      unlocksUnits: [], effect: { buildSpeedBonus: 0.14, fleetCapBonus: 10 },
+    },
+    {
+      id: 'xy_providence_barriers', faction: 'xyntaria', name: 'Directional Barrier Projectors',
+      description: 'Unlocks Providence Fleet Support Cruiser & +14% shield capacity.',
+      tier: 3, branch: 'hull', prereqs: ['xy_barrier_capacitors_2'], creditCost: 560, alloyCost: 155, researchTime: 34,
+      unlocksUnits: ['providence'], effect: { shieldBonus: 0.14 },
+    },
+    {
+      id: 'xy_combined_doctrine', faction: 'xyntaria', name: 'Combined-Arms Fleet Integration',
+      description: '+12% Weapon damage & +12% armor across capital formations.',
+      tier: 3, branch: 'ordnance', prereqs: ['xy_strike_doctrine'], creditCost: 580, alloyCost: 160, researchTime: 32,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.12, armorBonus: 0.12 },
+    },
+  ],
+};

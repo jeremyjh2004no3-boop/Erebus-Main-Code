@@ -1,0 +1,1800 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  CampaignState,
+  Difficulty,
+  FactionId,
+  GameScreen,
+  OrderType,
+  SubsystemTargetPriority,
+} from './data/types';
+import { FACTION_IDS } from './data/factions';
+import { UNITS } from './data/units';
+import {
+  createDefaultMultiSkirmishConfig,
+  getDefaultOpponentFaction,
+  type MultiSkirmishConfig,
+} from './data/skirmishPresets';
+import { SECTOR_BY_ID } from './data/galaxy';
+import { MOON_BY_ID } from './data/moons';
+import { STRUCTURES } from './data/structures';
+import { getTechNodeById } from './data/techTree';
+import { audio } from './engine/audio';
+import {
+  CommsManager,
+  type CommsEventType,
+  type CommsMessage,
+  type CommsTokens,
+} from './engine/comms';
+import {
+  applyBattleResultToCampaign,
+  buildBattleForSector,
+  buildDeepSpaceBattle,
+  createInitialCampaign,
+  loadCampaignFromStorage,
+  saveCampaignToStorage,
+  stepCampaign,
+} from './engine/campaign';
+import { calculateFactionStorageCaps } from './engine/rules';
+import { BattleSimulation, WORLD_H, WORLD_W } from './engine/simulation';
+import { StrategicAI } from './ai/strategicAI';
+import { TacticalAI } from './ai/tacticalAI';
+import { BattleRenderer } from './render/battleRenderer';
+import { BattleRenderer3D } from './render3d/BattleRenderer3D';
+import {
+  afterDraw,
+  loadSavedQuality,
+  readMemoryMB,
+  saveQuality,
+  type GraphicsQuality,
+} from './render3d/threeCore';
+import {
+  GRAPHICS_PRESETS,
+  loadGraphicsSettings,
+  saveGraphicsSettings,
+  type GraphicsPresetId,
+} from './render3d/graphicsSettings';
+import { TitleScreen } from './ui/TitleScreen';
+import { ShipGallery } from './ui/ShipGallery';
+import { GalaxyView } from './ui/GalaxyView';
+import { BattleHUD, type BattleHUDSnapshot } from './ui/BattleHUD';
+import { PauseMenuModal, type PauseTab } from './ui/PauseMenuModal';
+import { GameOverModal } from './ui/GameOverModal';
+import { LoadingOverlay } from './ui/LoadingOverlay';
+import { DebugOverlay } from './ui/DebugOverlay';
+import { getDefaultFormationParams } from './engine/formationPresets';
+
+const EMPTY_HUD: BattleHUDSnapshot = {
+  sectorName: 'Erebus Skirmish Zone',
+  credits: 0,
+  playerShipCount: 0,
+  enemyShipCount: 0,
+  playerFighterCount: 0,
+  enemyFighterCount: 0,
+  selectedCount: 0,
+  primarySelected: null,
+  paused: false,
+  speed: 1,
+  revealAll: false,
+  activeOrderMode: null,
+  assignedGroups: [],
+  elapsed: 0,
+  activeFormation: 'line_of_battle',
+  activeFormationParams: getDefaultFormationParams('line_of_battle'),
+  crossingTActive: false,
+  targetPriority: 'balanced',
+  killFeed: [],
+  damageDealtByFaction: { thanaric: 0, vanati: 0, xyntaria: 0 },
+  enemyFaction: 'vanati',
+  playerAdmiralId: null,
+  killCam: null,
+};
+
+export default function App() {
+  const [screen, setScreen] = useState<GameScreen>('title');
+  const [prevScreenBeforeGallery, setPrevScreenBeforeGallery] = useState<GameScreen>('title');
+  const [faction, setFaction] = useState<FactionId>('thanaric');
+  const [difficulty, setDifficulty] = useState<Difficulty>('normal');
+  const [hasSave, setHasSave] = useState<boolean>(() => Boolean(loadCampaignFromStorage()));
+  const [muted, setMuted] = useState<boolean>(false);
+  const [pauseMenuOpen, setPauseMenuOpen] = useState<boolean>(false);
+  const [pauseMenuTab, setPauseMenuTab] = useState<PauseTab>('menu');
+  const [formationMenuOpen, setFormationMenuOpen] = useState<boolean>(false);
+  const formationMenuOpenRef = useRef<boolean>(false);
+  formationMenuOpenRef.current = formationMenuOpen;
+  const [activeOrderMode, setActiveOrderMode] = useState<OrderType | null>(null);
+  const [campaignPaused, setCampaignPaused] = useState<boolean>(false);
+  const [, setCampaignTick] = useState<number>(0);
+  const [hudSnap, setHudSnap] = useState<BattleHUDSnapshot>(EMPTY_HUD);
+  const [battleOver, setBattleOver] = useState<boolean>(false);
+  const [campaignWinner, setCampaignWinner] = useState<FactionId | null>(null);
+  const [isTopDown, setIsTopDown] = useState<boolean>(false);
+  const [killCamEnabled, setKillCamEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('erebus_kill_cam_v1') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [commsEnabled, setCommsEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('erebus_comms_v1') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [sensorsEnabled, setSensorsEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('erebus_sensors_v1') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [devModeEnabled, setDevModeEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('erebus_dev_mode_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [commsMessage, setCommsMessage] = useState<CommsMessage | null>(null);
+  const [quality, setQuality] = useState<GraphicsQuality>(() => loadSavedQuality());
+  const [graphicsPreset, setGraphicsPreset] = useState<GraphicsPresetId>(() => loadGraphicsSettings().preset);
+  const [loading, setLoading] = useState<{ visible: boolean; progress: number; label: string; tipIndex: number }>({
+    visible: false,
+    progress: 0,
+    label: '',
+    tipIndex: 0,
+  });
+  const [showTelemetry, setShowTelemetry] = useState<boolean>(false);
+  const [fps, setFps] = useState<number>(60);
+  const [memoryMb, setMemoryMb] = useState<number | null>(null);
+  const [sceneSwitches, setSceneSwitches] = useState<number>(0);
+  const fpsFramesRef = useRef<number>(0);
+  const fpsLastSampleRef = useRef<number>(performance.now());
+  const tipCounterRef = useRef<number>(0);
+
+  const battleMountRef = useRef<HTMLDivElement | null>(null);
+  const minimapRef = useRef<HTMLCanvasElement | null>(null);
+
+  const screenRef = useRef<GameScreen>('title');
+  const simRef = useRef<BattleSimulation | null>(null);
+  const renderer3dRef = useRef<BattleRenderer3D | null>(null);
+  const minimapRendererRef = useRef<BattleRenderer | null>(null);
+  const tacticalAIRef = useRef<TacticalAI>(new TacticalAI());
+  const strategicAIRef = useRef<StrategicAI>(new StrategicAI());
+  const strategicAI2Ref = useRef<StrategicAI>(new StrategicAI());
+  const campaignRef = useRef<CampaignState | null>(null);
+  const keysRef = useRef<Set<string>>(new Set());
+  const dragRef = useRef<{ active: boolean; x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const rightDragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+  } | null>(null);
+  const activeOrderModeRef = useRef<OrderType | null>(null);
+  const campaignPausedRef = useRef<boolean>(false);
+  const pauseMenuOpenRef = useRef<boolean>(false);
+  const devModeEnabledRef = useRef<boolean>(false);
+  const dirtyRef = useRef<boolean>(true);
+  const qualityRef = useRef<GraphicsQuality>(quality);
+  const commsEnabledRef = useRef<boolean>(commsEnabled);
+  const commsManagerRef = useRef<CommsManager>(new CommsManager());
+  const skirmishAvatarsRef = useRef<Record<FactionId, string> | null>(null);
+  const lastSkirmishConfigRef = useRef<MultiSkirmishConfig | null>(null);
+
+  const battleTrackerRef = useRef<{
+    simId: BattleSimulation | null;
+    initPlayerHp: number;
+    initEnemyHp: number;
+    aliveCapitals: Map<number, { faction: FactionId; name: string }>;
+    crossingT: boolean;
+    baseCriticalSent: boolean;
+    firstTauntSent: boolean;
+    nextTauntAtElapsed: number;
+    winnerSent: boolean;
+  }>({
+    simId: null,
+    initPlayerHp: 1,
+    initEnemyHp: 1,
+    aliveCapitals: new Map(),
+    crossingT: false,
+    baseCriticalSent: false,
+    firstTauntSent: false,
+    nextTauntAtElapsed: 6.5,
+    winnerSent: false,
+  });
+
+  const campaignTrackerRef = useRef<{
+    campaignObj: CampaignState | null;
+    sectorOwners: Record<string, FactionId | null>;
+    sectorStructures: Record<string, number>;
+    moonOwners: Record<string, FactionId | null>;
+    queueUnitItems: Map<string, string>;
+    completedResearchCount: number;
+    seenAlertIds: Set<string>;
+    upkeepPaused: boolean;
+    winnerSent: boolean;
+    nextTauntAt: number;
+  }>({
+    campaignObj: null,
+    sectorOwners: {},
+    sectorStructures: {},
+    moonOwners: {},
+    queueUnitItems: new Map(),
+    completedResearchCount: 0,
+    seenAlertIds: new Set(),
+    upkeepPaused: false,
+    winnerSent: false,
+    nextTauntAt: 42,
+  });
+
+  screenRef.current = screen;
+  activeOrderModeRef.current = activeOrderMode;
+  campaignPausedRef.current = campaignPaused;
+  pauseMenuOpenRef.current = pauseMenuOpen;
+  devModeEnabledRef.current = devModeEnabled;
+  qualityRef.current = quality;
+  commsEnabledRef.current = commsEnabled;
+
+  const emitComms = useCallback(
+    (
+      eventType: CommsEventType,
+      playerFaction: FactionId,
+      tokens?: CommsTokens,
+      enemyFactionArg?: FactionId,
+    ) => {
+      if (!commsEnabledRef.current) return;
+      const customAvatars = skirmishAvatarsRef.current;
+      const resolvedEnemyFaction: FactionId =
+        enemyFactionArg ?? getDefaultOpponentFaction(playerFaction);
+      let forcedPortraitId: string | null = null;
+      if (customAvatars) {
+        if (eventType === 'battle_start' || eventType === 'battle_victory' || eventType === 'battle_defeat') {
+          forcedPortraitId = customAvatars[playerFaction] ?? null;
+        } else if (eventType === 'enemy_taunt') {
+          forcedPortraitId = customAvatars[resolvedEnemyFaction] ?? null;
+        }
+      }
+      const msg = commsManagerRef.current.trigger(
+        eventType,
+        playerFaction,
+        tokens,
+        Date.now(),
+        undefined,
+        forcedPortraitId,
+        resolvedEnemyFaction,
+      );
+      if (msg) setCommsMessage(msg);
+    },
+    [],
+  );
+
+  const dismissComms = useCallback(() => {
+    commsManagerRef.current.dismiss();
+    setCommsMessage(null);
+  }, []);
+
+  const toggleComms = useCallback(() => {
+    setCommsEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('erebus_comms_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      if (!next) {
+        commsManagerRef.current.dismiss();
+        setCommsMessage(null);
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleSensors = useCallback(() => {
+    setSensorsEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('erebus_sensors_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleDevMode = useCallback(() => {
+    setDevModeEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('erebus_dev_mode_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      if (!next) setShowTelemetry(false);
+      return next;
+    });
+  }, []);
+
+  const handleChangeGraphicsPreset = useCallback((p: GraphicsPresetId) => {
+    saveGraphicsSettings(GRAPHICS_PRESETS[p]);
+    setGraphicsPreset(p);
+    const q: GraphicsQuality = p === 'cinematic' ? 'high' : p;
+    setQuality(q);
+    saveQuality(q);
+    renderer3dRef.current?.setQuality(q);
+    dirtyRef.current = true;
+  }, []);
+
+  const seedBattleTracker = useCallback((sim: BattleSimulation) => {
+    const capitals = new Map<number, { faction: FactionId; name: string }>();
+    let initPlayerHp = 0;
+    let initEnemyHp = 0;
+    for (const s of sim.ships) {
+      const def = UNITS[s.unitId];
+      if (!def) continue;
+      if (def.shipClass === 'capital') {
+        capitals.set(s.id, { faction: s.faction, name: def.name });
+      }
+      if (!def.isStarfighter && def.shipClass !== 'base') {
+        const hp = s.maxHull + s.maxArmor + s.maxShield;
+        if (s.faction === sim.playerFaction) initPlayerHp += hp;
+        else initEnemyHp += hp;
+      }
+    }
+    battleTrackerRef.current = {
+      simId: sim,
+      initPlayerHp: Math.max(1, initPlayerHp),
+      initEnemyHp: Math.max(1, initEnemyHp),
+      aliveCapitals: capitals,
+      crossingT: sim.crossingTActive,
+      baseCriticalSent: false,
+      firstTauntSent: false,
+      nextTauntAtElapsed: 6.5,
+      winnerSent: false,
+    };
+  }, []);
+
+  const seedCampaignTracker = useCallback((c: CampaignState) => {
+    const pf = c.playerFaction;
+    const sectorOwners: Record<string, FactionId | null> = {};
+    const sectorStructures: Record<string, number> = {};
+    for (const [id, sec] of Object.entries(c.sectors)) {
+      sectorOwners[id] = sec.owner;
+      sectorStructures[id] = sec.structures.length;
+    }
+    const moonOwners: Record<string, FactionId | null> = {};
+    for (const [id, m] of Object.entries(c.moons ?? {})) {
+      moonOwners[id] = m.owner;
+    }
+    const queueUnitItems = new Map<string, string>();
+    for (const item of c.buildQueues[pf] ?? []) {
+      if (item.kind === 'unit') queueUnitItems.set(item.id, item.label);
+    }
+    const seenAlertIds = new Set<string>((c.alerts ?? []).map((a) => a.id));
+    campaignTrackerRef.current = {
+      campaignObj: c,
+      sectorOwners,
+      sectorStructures,
+      moonOwners,
+      queueUnitItems,
+      completedResearchCount: c.completedResearch[pf]?.length ?? 0,
+      seenAlertIds,
+      upkeepPaused: Boolean(c.constructionPaused?.[pf]),
+      winnerSent: Boolean(c.winner),
+      nextTauntAt: (c.elapsedTime ?? 0) + 42,
+    };
+  }, []);
+
+  const pushHudSnapshot = useCallback((sim: BattleSimulation) => {
+    const selected = sim.getSelectedShips();
+    const p = selected[0] ?? null;
+    const pShips = sim.ships.filter((s) => s.faction === sim.playerFaction && s.dyingTimer <= 0);
+    const eShips = sim.ships.filter((s) => s.faction === sim.enemyFaction && s.dyingTimer <= 0);
+    const activeF = p ? p.hangars.reduce((a, h) => a + h.activeIds.length, 0) : 0;
+    const dockedF = p ? p.hangars.reduce((a, h) => a + h.dockedCount, 0) : 0;
+    const maxF = p ? p.hangars.reduce((a, h) => a + h.maxCount, 0) : 0;
+
+    setHudSnap({
+      sectorName: sim.sectorName,
+      credits: sim.credits[sim.playerFaction],
+      playerShipCount: pShips.filter((s) => !UNITS[s.unitId].isStarfighter).length,
+      enemyShipCount: eShips.filter((s) => !UNITS[s.unitId].isStarfighter).length,
+      playerFighterCount: pShips.filter((s) => UNITS[s.unitId].isStarfighter).length,
+      enemyFighterCount: eShips.filter((s) => UNITS[s.unitId].isStarfighter).length,
+      selectedCount: selected.length,
+      primarySelected: p
+        ? {
+            id: p.id,
+            unitId: p.unitId,
+            faction: p.faction,
+            shield: p.shield,
+            maxShield: p.maxShield,
+            armor: p.armor,
+            maxArmor: p.maxArmor,
+            hull: p.hull,
+            maxHull: p.maxHull,
+            subsystemEngine: p.subsystemEngine,
+            subsystemWeapon: p.subsystemWeapon,
+            order: p.order,
+            cloaked: p.cloaked,
+            marked: p.markedTimer > 0,
+            slowed: p.slowTimer > 0,
+            boarded: p.boardedTimer > 0,
+            commandBuffed: p.commandBuffTimer > 0,
+            fightersRecalled: p.fightersRecalled,
+            hasHangars: p.hangars.length > 0,
+            activeFighters: activeF,
+            maxFighters: maxF,
+            dockedFighters: dockedF,
+            ammo: p.ammo,
+            maxAmmo: p.maxAmmo,
+            forwardBarrierHp: p.forwardBarrierHp,
+            maxForwardBarrierHp: p.maxForwardBarrierHp,
+            forwardBarrierCooldown: p.forwardBarrierCooldown,
+          }
+        : null,
+      paused: sim.paused,
+      speed: sim.speed,
+      revealAll: sim.revealAll,
+      activeOrderMode: activeOrderModeRef.current,
+      assignedGroups: Object.keys(sim.controlGroups).map(Number),
+      elapsed: sim.elapsed,
+      activeFormation: sim.activeFormation,
+      activeFormationParams: { ...sim.activeFormationParams },
+      crossingTActive: sim.crossingTActive,
+      targetPriority: sim.getActiveTargetPriority(),
+      killFeed: sim.killFeed.slice(0, 6),
+      damageDealtByFaction: { ...sim.damageDealtByFaction },
+      enemyFaction: sim.enemyFaction,
+      playerAdmiralId: sim.playerAdmiralId,
+      killCam: renderer3dRef.current?.getKillCamHudState() ?? null,
+      ...(() => {
+        const ar = sim.canAutoResolve();
+        return {
+          canAutoResolve: ar.available && !sim.winner,
+          autoResolveFavored: ar.favored,
+          autoResolveRatio: ar.ratio,
+        };
+      })(),
+    });
+  }, []);
+
+  const syncBodyState = useCallback((scr: GameScreen, paused: boolean, over: boolean) => {
+    if (scr === 'title') document.body.dataset.state = 'title';
+    else if (over) document.body.dataset.state = 'gameover';
+    else if (paused) document.body.dataset.state = 'paused';
+    else document.body.dataset.state = 'playing';
+  }, []);
+
+  const initDemoBattle = useCallback((f: FactionId) => {
+    const sim = new BattleSimulation({
+      playerFaction: f,
+      enemyFaction: getDefaultOpponentFaction(f),
+      difficulty: 'normal',
+      isDemo: true,
+      planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : 202,
+      nebulaTint:
+        f === 'thanaric'
+          ? 'rgba(182, 56, 38, 0.16)'
+          : f === 'xyntaria'
+            ? 'rgba(22, 163, 74, 0.16)'
+            : 'rgba(56, 152, 212, 0.16)',
+    });
+    sim.setupSkirmish();
+    // Bring ships closer so live title skirmish looks cinematic immediately
+    for (const s of sim.ships) {
+      if (UNITS[s.unitId].shipClass === 'base') continue;
+      s.x = WORLD_W / 2 + (s.x - WORLD_W / 2) * 0.26;
+      s.y = WORLD_H / 2 + (s.y - WORLD_H / 2) * 0.55;
+      s.order = 'attack';
+      s.orderX = WORLD_W / 2;
+      s.orderY = WORLD_H / 2;
+    }
+    simRef.current = sim;
+    renderer3dRef.current?.clearDynamicShips();
+    renderer3dRef.current?.setCameraPose(WORLD_W / 2 - 240, WORLD_H / 2, 1280, 0.72, -0.35);
+    setIsTopDown(false);
+  }, []);
+
+  const runSceneTransition = useCallback(
+    (label: string, nextScreen: GameScreen, work: (report: (pct: number) => void) => void) => {
+      const tipIdx = tipCounterRef.current++;
+      setLoading({ visible: true, progress: 12, label, tipIndex: tipIdx });
+      setSceneSwitches((n) => n + 1);
+      // Use a single animation frame boundary so React paints the real loading screen while GPU teardown/build executes (no artificial delay)
+      requestAnimationFrame(() => {
+        setLoading({ visible: true, progress: 42, label, tipIndex: tipIdx });
+        work((pct) => setLoading({ visible: true, progress: pct, label, tipIndex: tipIdx }));
+        setLoading({ visible: true, progress: 88, label, tipIndex: tipIdx });
+        setScreen(nextScreen);
+        requestAnimationFrame(() => {
+          setLoading({ visible: false, progress: 100, label, tipIndex: tipIdx });
+        });
+      });
+    },
+    []
+  );
+
+  const startSkirmish = useCallback(
+    (
+      f = faction,
+      d = difficulty,
+      config?: MultiSkirmishConfig,
+    ) => {
+      const cfg = config ?? createDefaultMultiSkirmishConfig(f, 1);
+      lastSkirmishConfigRef.current = cfg;
+      const enemyFaction: FactionId =
+        cfg.enemies[0]?.faction && cfg.enemies[0].faction !== f
+          ? cfg.enemies[0].faction
+          : getDefaultOpponentFaction(f);
+      const defaultAvatar = (fac: FactionId) =>
+        fac === 'thanaric'
+          ? 'thanaric_command_0'
+          : fac === 'xyntaria'
+            ? 'xyntaria_command_0'
+            : 'vanati_command_2';
+      skirmishAvatarsRef.current = {
+        [f]: cfg.allies[0]?.avatarId ?? defaultAvatar(f),
+        [enemyFaction]: cfg.enemies[0]?.avatarId ?? defaultAvatar(enemyFaction),
+      } as Record<FactionId, string>;
+      const sectorLabel =
+        cfg.teamSize > 1 ? `Erebus ${cfg.teamSize}v${cfg.teamSize} Fleet Engagement` : 'Erebus Skirmish Zone';
+      runSceneTransition(sectorLabel, 'battle', (report) => {
+        const sim = new BattleSimulation({
+          playerFaction: f,
+          enemyFaction,
+          difficulty: d,
+          sectorName: sectorLabel,
+          isDeepSpace: true,
+          planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : 204,
+          nebulaTint:
+            f === 'thanaric'
+              ? 'rgba(182, 56, 38, 0.16)'
+              : f === 'xyntaria'
+                ? 'rgba(22, 163, 74, 0.16)'
+                : 'rgba(56, 138, 198, 0.16)',
+        });
+        sim.setupMultiSkirmish(cfg);
+        report(68);
+        simRef.current = sim;
+        setFaction(f);
+        setDifficulty(d);
+        tacticalAIRef.current.setPersonality(Math.random() < 0.5 ? 'aggressive' : 'cautious');
+        renderer3dRef.current?.clearDynamicShips();
+        const extraDist = (cfg.teamSize - 1) * 260;
+        renderer3dRef.current?.setCameraPose(1420 + (cfg.teamSize - 1) * 80, WORLD_H / 2, 1650 + extraDist, 0.88, -0.2);
+        setIsTopDown(false);
+        setBattleOver(false);
+        setPauseMenuOpen(false);
+        setActiveOrderMode(null);
+        activeOrderModeRef.current = null;
+        dirtyRef.current = true;
+        commsManagerRef.current.reset();
+        seedBattleTracker(sim);
+        emitComms('battle_start', f, undefined, enemyFaction);
+        pushHudSnapshot(sim);
+        syncBodyState('battle', false, false);
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+    },
+    [emitComms, faction, difficulty, pushHudSnapshot, runSceneTransition, seedBattleTracker, syncBodyState],
+  );
+
+  const startCampaign = useCallback((existing?: CampaignState, fOverride?: FactionId, dOverride?: Difficulty) => {
+    skirmishAvatarsRef.current = null;
+    const chosenFaction = existing?.playerFaction ?? fOverride ?? faction;
+    const chosenDifficulty = existing?.difficulty ?? dOverride ?? difficulty;
+    runSceneTransition('Erebus Star System', 'galaxy', (report) => {
+      const c = existing ?? createInitialCampaign(chosenFaction, chosenDifficulty);
+      campaignRef.current = c;
+      report(65);
+      setFaction(c.playerFaction);
+      setDifficulty(c.difficulty);
+      setCampaignWinner(c.winner);
+      setCampaignPaused(false);
+      setBattleOver(false);
+      saveCampaignToStorage(c);
+      setHasSave(true);
+      commsManagerRef.current.reset();
+      seedCampaignTracker(c);
+      emitComms('campaign_started', c.playerFaction);
+      syncBodyState('galaxy', false, false);
+      setCampaignTick((t) => t + 1);
+    });
+  }, [emitComms, faction, difficulty, runSceneTransition, seedCampaignTracker, syncBodyState]);
+
+  const launchCampaignBattle = useCallback((sectorId: string) => {
+    const c = campaignRef.current;
+    if (!c) return;
+    const isDeepSpace = c.pendingBattleKind === 'deep_space' && Boolean(c.pendingBattleFleetIds);
+    const label = isDeepSpace
+      ? (c.pendingBattleName ?? 'Deep Space Intercept')
+      : `Orbiting ${SECTOR_BY_ID[sectorId]?.name ?? sectorId.replace(/_/g, ' ')}`;
+    runSceneTransition(label, 'battle', (report) => {
+      const sim = isDeepSpace && c.pendingBattleFleetIds
+        ? buildDeepSpaceBattle(
+            c,
+            c.pendingBattleFleetIds[0],
+            c.pendingBattleFleetIds[1],
+            c.pendingBattleName ?? 'Deep Space Intercept',
+          )
+        : buildBattleForSector(c, sectorId);
+      report(68);
+      simRef.current = sim;
+      tacticalAIRef.current.setPersonality(c.aiPersonality ?? 'cautious');
+      renderer3dRef.current?.clearDynamicShips();
+      renderer3dRef.current?.setCameraPose(1420, WORLD_H / 2, 1650, 0.88, -0.2);
+      setIsTopDown(false);
+      setBattleOver(false);
+      setPauseMenuOpen(false);
+      setActiveOrderMode(null);
+      activeOrderModeRef.current = null;
+      dirtyRef.current = true;
+      commsManagerRef.current.reset();
+      seedBattleTracker(sim);
+      emitComms(
+        'battle_start',
+        sim.playerFaction,
+        {
+          planet: isDeepSpace ? (c.pendingBattleName ?? 'Deep Space') : SECTOR_BY_ID[sectorId]?.name,
+        },
+        sim.enemyFaction,
+      );
+      pushHudSnapshot(sim);
+      syncBodyState('battle', false, false);
+    });
+  }, [emitComms, pushHudSnapshot, runSceneTransition, seedBattleTracker, syncBodyState]);
+
+  const screenToWorld = useCallback((clientX: number, clientY: number) => {
+    if (!renderer3dRef.current) return { x: WORLD_W / 2, y: WORLD_H / 2 };
+    return renderer3dRef.current.screenToWorld(clientX, clientY);
+  }, []);
+
+  // Boot 3D battlefield renderer + demo battle + handle ?autostart=1
+  useEffect(() => {
+    minimapRendererRef.current = new BattleRenderer();
+    initDemoBattle(faction);
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      startSkirmish(faction, difficulty);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Mount / dispose BattleRenderer3D when visible on title or battle screen (saves WebGL contexts!)
+  useEffect(() => {
+    const needs3d = screen === 'title' || screen === 'battle';
+    if (!needs3d) {
+      if (renderer3dRef.current) {
+        renderer3dRef.current.dispose();
+        renderer3dRef.current = null;
+      }
+      return;
+    }
+    const el = battleMountRef.current;
+    if (!el || renderer3dRef.current) return;
+    const r3d = new BattleRenderer3D(el, qualityRef.current);
+    renderer3dRef.current = r3d;
+    const sim = simRef.current;
+    if (sim && screen === 'battle') {
+      r3d.setCameraPose(1420, WORLD_H / 2, 1650, 0.88, -0.2);
+    } else if (sim) {
+      r3d.setCameraPose(WORLD_W / 2 - 240, WORLD_H / 2, 1280, 0.72, -0.35);
+    }
+    dirtyRef.current = true;
+  }, [screen]);
+
+  useEffect(() => {
+    return () => {
+      renderer3dRef.current?.dispose();
+      renderer3dRef.current = null;
+    };
+  }, []);
+
+  // Main 60Hz requestAnimationFrame loop outside React state (with afterDraw pacing on software GL)
+  useEffect(() => {
+    let raf = 0;
+    let disposed = false;
+    let lastTime = performance.now();
+    let hudTimer = 0;
+    let campaignUiTimer = 0;
+    const timers: number[] = [];
+
+    const scheduleNext = (didDraw3d: boolean) => {
+      if (disposed) return;
+      const r3d = renderer3dRef.current;
+      if (didDraw3d && r3d?.isSoftwareGl) {
+        afterDraw(
+          (r3d as unknown as { renderer: import('three').WebGLRenderer }).renderer,
+          () => {
+            if (!disposed) raf = requestAnimationFrame(frame);
+          },
+          (id) => timers.push(id)
+        );
+      } else {
+        raf = requestAnimationFrame(frame);
+      }
+    };
+
+    const frame = (now: number) => {
+      if (disposed) return;
+      const rawDt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
+      lastTime = now;
+
+      // Lightweight FPS & JS heap sampling (~2 Hz)
+      fpsFramesRef.current++;
+      const sinceSample = now - fpsLastSampleRef.current;
+      if (sinceSample >= 500) {
+        const sampledFps = (fpsFramesRef.current * 1000) / Math.max(1, sinceSample);
+        fpsFramesRef.current = 0;
+        fpsLastSampleRef.current = now;
+        setFps(sampledFps);
+        setMemoryMb(readMemoryMB());
+      }
+
+      const curScreen = screenRef.current;
+      let drew3d = false;
+
+      // Strategic campaign ticking when on Galaxy Map (paused during battles/gallery/title/menu!)
+      if (curScreen === 'galaxy' && campaignRef.current && !campaignPausedRef.current && !pauseMenuOpenRef.current) {
+        const c = campaignRef.current;
+        const scaledDt = rawDt * (c.speed ?? 1);
+        const rivals = FACTION_IDS.filter((fid) => fid !== c.playerFaction);
+        if (rivals[0]) strategicAIRef.current.update(c, scaledDt, rivals[0]);
+        if (rivals[1]) strategicAI2Ref.current.update(c, scaledDt, rivals[1]);
+        const res = stepCampaign(c, scaledDt);
+        if (c.pendingBattleSectorId) {
+          launchCampaignBattle(c.pendingBattleSectorId);
+        } else if (c.winner) {
+          if (!campaignTrackerRef.current.winnerSent) {
+            campaignTrackerRef.current.winnerSent = true;
+            emitComms(
+              c.winner === c.playerFaction ? 'campaign_victory' : 'campaign_defeat',
+              c.playerFaction,
+            );
+          }
+          setCampaignWinner(c.winner);
+          setCampaignTick((t) => t + 1);
+          syncBodyState('galaxy', false, true);
+        } else {
+          // Contextual campaign comms checks
+          const tr = campaignTrackerRef.current;
+          const pf = c.playerFaction;
+          if (tr.campaignObj !== c) {
+            seedCampaignTracker(c);
+          } else {
+            for (const [id, sec] of Object.entries(c.sectors)) {
+              const prevOwner = tr.sectorOwners[id];
+              if (prevOwner !== sec.owner) {
+                const planet = SECTOR_BY_ID[id]?.name ?? id;
+                if (sec.owner === pf) {
+                  emitComms('sector_captured', pf, { planet });
+                } else if (prevOwner === pf && sec.owner !== pf) {
+                  emitComms('sector_lost', pf, { planet });
+                }
+                tr.sectorOwners[id] = sec.owner;
+              }
+              const prevStructCount = tr.sectorStructures[id] ?? 0;
+              if (sec.structures.length > prevStructCount && sec.owner === pf) {
+                const lastStruct = sec.structures[sec.structures.length - 1];
+                emitComms('structure_built', pf, {
+                  planet: SECTOR_BY_ID[id]?.name ?? id,
+                  structure: STRUCTURES[lastStruct]?.name ?? 'orbital facility',
+                });
+              }
+              tr.sectorStructures[id] = sec.structures.length;
+            }
+
+            for (const [id, m] of Object.entries(c.moons ?? {})) {
+              const prevOwner = tr.moonOwners[id];
+              if (prevOwner !== m.owner) {
+                if (m.owner === pf && prevOwner !== undefined) {
+                  emitComms('moon_captured', pf, { moon: MOON_BY_ID[id]?.name ?? id });
+                }
+                tr.moonOwners[id] = m.owner;
+              }
+            }
+
+            const curQueueUnits = new Map<string, string>();
+            for (const item of c.buildQueues[pf] ?? []) {
+              if (item.kind === 'unit') curQueueUnits.set(item.id, item.label);
+            }
+            for (const [itemId, label] of tr.queueUnitItems.entries()) {
+              if (!curQueueUnits.has(itemId)) {
+                emitComms('ship_built', pf, { unit: label });
+                break;
+              }
+            }
+            tr.queueUnitItems = curQueueUnits;
+
+            const curResearchCount = c.completedResearch[pf]?.length ?? 0;
+            if (curResearchCount > tr.completedResearchCount) {
+              const lastTechId = c.completedResearch[pf][curResearchCount - 1];
+              const techNode = getTechNodeById(pf, lastTechId);
+              emitComms('research_complete', pf, { tech: techNode?.name ?? 'fleet doctrine' });
+            }
+            tr.completedResearchCount = curResearchCount;
+
+            for (const al of c.alerts ?? []) {
+              if (tr.seenAlertIds.has(al.id)) continue;
+              tr.seenAlertIds.add(al.id);
+              const planet = al.sectorId ? SECTOR_BY_ID[al.sectorId]?.name : undefined;
+              const moon = al.moonId ? MOON_BY_ID[al.moonId]?.name : undefined;
+              if (al.kind === 'moon_attacked') emitComms('moon_raided', pf, { moon, planet });
+              else if (al.kind === 'incoming_fleet') emitComms('incoming_enemy_fleet', pf, { planet });
+              else if (al.kind === 'siege_started') emitComms('siege_started', pf, { planet });
+              else if (al.kind === 'siege_relieved') emitComms('siege_relieved', pf, { planet });
+            }
+
+            const pausedByUpkeep = Boolean(c.constructionPaused?.[pf]);
+            if (pausedByUpkeep && !tr.upkeepPaused) {
+              emitComms('upkeep_deficit', pf);
+            }
+            tr.upkeepPaused = pausedByUpkeep;
+
+            if ((c.elapsedTime ?? 0) >= tr.nextTauntAt) {
+              tr.nextTauntAt = (c.elapsedTime ?? 0) + 46 + Math.random() * 24;
+              const liveRivals = FACTION_IDS.filter(
+                (fid) => fid !== pf && Object.values(c.sectors).some((s) => s.owner === fid),
+              );
+              const tauntRival =
+                liveRivals[Math.floor(Math.random() * Math.max(1, liveRivals.length))] ??
+                getDefaultOpponentFaction(pf);
+              emitComms('enemy_campaign_taunt', pf, undefined, tauntRival);
+            }
+          }
+
+          campaignUiTimer += rawDt;
+          if (campaignUiTimer >= 0.25 || res.autoSaved) {
+            campaignUiTimer = 0;
+            setCampaignTick((t) => t + 1);
+          }
+        }
+      }
+
+      // Battlefield / Title demo 3D simulation
+      const sim = simRef.current;
+      const r3d = renderer3dRef.current;
+      if (sim && r3d && (curScreen === 'title' || curScreen === 'battle')) {
+        // Camera keyboard pan in active battle
+        let cameraMoved = false;
+        if (curScreen === 'battle' && !pauseMenuOpenRef.current) {
+          const prevX = r3d.targetX;
+          const prevZ = r3d.targetZ;
+          const panSpd = Math.max(580, r3d.distance * 0.85) * rawDt;
+          let rDelta = 0;
+          let fDelta = 0;
+          if (keysRef.current.has('KeyW') || keysRef.current.has('ArrowUp')) fDelta += panSpd;
+          if (keysRef.current.has('KeyS') || keysRef.current.has('ArrowDown')) fDelta -= panSpd;
+          if (keysRef.current.has('ArrowLeft') || keysRef.current.has('KeyA')) rDelta -= panSpd;
+          if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) rDelta += panSpd;
+          if (rDelta !== 0 || fDelta !== 0) {
+            if (r3d.isKillCamActive()) r3d.cancelKillCam();
+            r3d.panByScreenAxes(rDelta, fDelta);
+          }
+          cameraMoved = r3d.targetX !== prevX || r3d.targetZ !== prevZ;
+        }
+
+        // Slow cinematic 3D orbit drift on title screen
+        if (curScreen === 'title') {
+          r3d.setCameraPose(
+            WORLD_W / 2 - 240 + Math.sin(now * 0.00018) * 140,
+            WORLD_H / 2 + Math.cos(now * 0.00014) * 70,
+            1280,
+            0.66,
+            -0.35 + Math.sin(now * 0.0001) * 0.45
+          );
+          if (sim.ships.filter((s) => !UNITS[s.unitId].isStarfighter).length < 5) {
+            initDemoBattle(sim.playerFaction);
+          }
+        }
+
+        const killCamActive = curScreen === 'battle' && r3d.isKillCamActive();
+        const simDt = rawDt * (killCamActive ? r3d.getKillCamTimeScale() : 1);
+        if (curScreen === 'battle') {
+          tacticalAIRef.current.update(sim, simDt);
+        }
+        sim.step(simDt);
+
+        const shouldDraw =
+          curScreen === 'title' ||
+          !sim.paused ||
+          killCamActive ||
+          dirtyRef.current ||
+          cameraMoved ||
+          Boolean(dragRef.current?.active) ||
+          Boolean(rightDragRef.current?.active);
+
+        if (shouldDraw) {
+          dirtyRef.current = false;
+          const drag = dragRef.current?.active
+            ? { x1: dragRef.current.x1, y1: dragRef.current.y1, x2: dragRef.current.x2, y2: dragRef.current.y2 }
+            : null;
+          r3d.render(sim, rawDt, drag);
+          drew3d = true;
+
+          // Minimap render in battle
+          if (curScreen === 'battle' && minimapRef.current && minimapRendererRef.current) {
+            const mctx = minimapRef.current.getContext('2d');
+            if (mctx) {
+              const vp = r3d.getMinimapViewport();
+              const approxZoom = (minimapRef.current.width > 0 ? window.innerWidth / Math.max(1, vp.vw) : 0.72);
+              minimapRendererRef.current.renderMinimap(
+                mctx,
+                minimapRef.current.width,
+                minimapRef.current.height,
+                sim,
+                { x: vp.cx, y: vp.cy, zoom: approxZoom },
+                window.innerWidth,
+                window.innerHeight
+              );
+            }
+          }
+        }
+
+        // Throttled HUD snapshot push (~7 Hz)
+        if (curScreen === 'battle') {
+          hudTimer += rawDt;
+          if (hudTimer >= 0.14) {
+            hudTimer = 0;
+            pushHudSnapshot(sim);
+
+            // Contextual battle comms & enemy taunts
+            const bt = battleTrackerRef.current;
+            if (bt.simId !== sim) {
+              seedBattleTracker(sim);
+            } else if (!sim.winner) {
+              const curCapitals = new Map<number, { faction: FactionId; name: string }>();
+              let pHp = 0;
+              let eHp = 0;
+              let baseHpRatio = 1;
+              for (const s of sim.ships) {
+                if (s.dyingTimer > 0) continue;
+                const def = UNITS[s.unitId];
+                if (!def) continue;
+                if (def.shipClass === 'capital') {
+                  curCapitals.set(s.id, { faction: s.faction, name: def.name });
+                }
+                if (def.shipClass === 'base' && s.faction === sim.playerFaction) {
+                  baseHpRatio = (s.hull + s.armor + s.shield) / Math.max(1, s.maxHull + s.maxArmor + s.maxShield);
+                } else if (!def.isStarfighter && def.shipClass !== 'base') {
+                  const hp = s.hull + s.armor + s.shield;
+                  if (s.faction === sim.playerFaction) pHp += hp;
+                  else eHp += hp;
+                }
+              }
+
+              // Capital ship destruction reactions
+              for (const [id, info] of bt.aliveCapitals.entries()) {
+                if (!curCapitals.has(id)) {
+                  if (info.faction === sim.playerFaction) {
+                    emitComms('player_capital_destroyed', sim.playerFaction, { unit: info.name }, sim.enemyFaction);
+                  } else {
+                    emitComms('enemy_capital_destroyed', sim.playerFaction, { unit: info.name }, sim.enemyFaction);
+                  }
+                }
+              }
+              bt.aliveCapitals = curCapitals;
+
+              // Crossing the T
+              if (sim.crossingTActive && !bt.crossingT) {
+                emitComms('crossing_the_t', sim.playerFaction, undefined, sim.enemyFaction);
+              }
+              bt.crossingT = sim.crossingTActive;
+
+              // Base critical warning
+              if (!bt.baseCriticalSent && baseHpRatio < 0.4) {
+                bt.baseCriticalSent = true;
+                emitComms('base_critical', sim.playerFaction, undefined, sim.enemyFaction);
+              }
+
+              // Enemy taunts early in battle + periodically thereafter
+              if (sim.elapsed >= bt.nextTauntAtElapsed) {
+                bt.firstTauntSent = true;
+                bt.nextTauntAtElapsed = sim.elapsed + 24 + Math.random() * 14;
+                emitComms('enemy_taunt', sim.playerFaction, undefined, sim.enemyFaction);
+              }
+
+              // Contextual battle morale chatter from pilots / soldiers
+              if (sim.elapsed > 11) {
+                const pRatio = pHp / bt.initPlayerHp;
+                const eRatio = eHp / bt.initEnemyHp;
+                if (pRatio < 0.72 || pRatio < eRatio * 0.72) {
+                  emitComms('player_heavy_losses', sim.playerFaction, undefined, sim.enemyFaction);
+                } else if (eRatio < 0.68 || pRatio > eRatio * 1.32) {
+                  emitComms('player_winning', sim.playerFaction, undefined, sim.enemyFaction);
+                }
+              }
+            }
+
+            if (sim.winner) {
+              if (!bt.winnerSent) {
+                bt.winnerSent = true;
+                emitComms(
+                  sim.winner === sim.playerFaction ? 'battle_victory' : 'battle_defeat',
+                  sim.playerFaction,
+                  undefined,
+                  sim.enemyFaction,
+                );
+              }
+              setBattleOver(true);
+              syncBodyState('battle', false, true);
+            }
+          }
+        }
+      }
+
+      scheduleNext(drew3d);
+    };
+
+    raf = requestAnimationFrame(frame);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [emitComms, initDemoBattle, launchCampaignBattle, pushHudSnapshot, seedBattleTracker, syncBodyState]);
+
+  // Global keyboard bindings
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTextInput =
+        Boolean(target) &&
+        (target!.tagName === 'INPUT' ||
+          target!.tagName === 'TEXTAREA' ||
+          target!.tagName === 'SELECT' ||
+          target!.isContentEditable);
+      if (isTextInput && e.code !== 'Escape') return;
+      keysRef.current.add(e.code);
+
+      if (e.code === 'F3') {
+        if (!devModeEnabledRef.current) return;
+        e.preventDefault();
+        setShowTelemetry((v) => !v);
+        return;
+      }
+
+      if (e.code === 'Escape') {
+        if (pauseMenuOpenRef.current) {
+          e.preventDefault();
+          setPauseMenuOpen(false);
+          return;
+        }
+        if (screenRef.current === 'galaxy') {
+          // GalaxyView capture listener handles Tech Tree, targeting, and Planet/Fleet deselection first.
+          // If Escape reached here, nothing was open to dismiss — open Pause Menu.
+          e.preventDefault();
+          setPauseMenuTab('menu');
+          setPauseMenuOpen(true);
+          return;
+        }
+      }
+
+      if (screenRef.current === 'title' && !pauseMenuOpenRef.current && (e.code === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        audio.unlock();
+        startCampaign();
+        return;
+      }
+
+      if (screenRef.current !== 'battle') return;
+      const sim = simRef.current;
+      if (!sim) return;
+
+      if (e.code === 'Space') {
+        if (pauseMenuOpenRef.current) return;
+        e.preventDefault();
+        sim.paused = !sim.paused;
+        dirtyRef.current = true;
+        pushHudSnapshot(sim);
+        syncBodyState('battle', sim.paused, Boolean(sim.winner));
+      } else if (e.code === 'KeyF') {
+        // Select all player units currently visible on screen
+        if (renderer3dRef.current) {
+          const ids = renderer3dRef.current.getOnScreenShipIds(sim.ships, sim.playerFaction);
+          sim.selectUnitsByIds(new Set(ids));
+          dirtyRef.current = true;
+          pushHudSnapshot(sim);
+        }
+      } else if (e.code === 'KeyG') {
+        // Select all player units across the battlefield
+        sim.selectAllPlayerUnits();
+        dirtyRef.current = true;
+        pushHudSnapshot(sim);
+      } else if (e.code === 'KeyK') {
+        if (renderer3dRef.current) {
+          const next = !renderer3dRef.current.isKillCamEnabled();
+          renderer3dRef.current.setKillCamEnabled(next);
+          setKillCamEnabled(next);
+          dirtyRef.current = true;
+          pushHudSnapshot(sim);
+        }
+      } else if (e.code === 'KeyT') {
+        const order: SubsystemTargetPriority[] = ['balanced', 'engines', 'shields', 'weapons'];
+        const cur = sim.getActiveTargetPriority();
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        sim.setTargetPriority(next);
+        dirtyRef.current = true;
+        pushHudSnapshot(sim);
+      } else if (e.code === 'Escape') {
+        if (formationMenuOpenRef.current) {
+          setFormationMenuOpen(false);
+          return;
+        }
+        if (renderer3dRef.current?.isKillCamActive()) {
+          renderer3dRef.current.cancelKillCam();
+          dirtyRef.current = true;
+          pushHudSnapshot(sim);
+          return;
+        }
+        if (activeOrderModeRef.current) {
+          setActiveOrderMode(null);
+          return;
+        }
+        if (sim.getSelectedShips().length > 0) {
+          sim.deselectAll();
+          dirtyRef.current = true;
+          pushHudSnapshot(sim);
+          return;
+        }
+        setPauseMenuTab('menu');
+        setPauseMenuOpen(true);
+      } else if (e.code.startsWith('Digit')) {
+        const num = Number(e.code.replace('Digit', ''));
+        if (num === 0) {
+          setFormationMenuOpen((v) => !v);
+          return;
+        }
+        if (num >= 1 && num <= 9) {
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            sim.saveControlGroup(num);
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          } else if (e.shiftKey) {
+            e.preventDefault();
+            sim.recallControlGroup(num);
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          } else {
+            // 1-9 tactical commands (keeps WASD strictly for camera panning)
+            if (num === 1) {
+              if (sim.getSelectedShips().length > 0) setActiveOrderMode('move');
+            } else if (num === 2) {
+              if (sim.getSelectedShips().length > 0) setActiveOrderMode('attack');
+            } else if (num === 3) {
+              const sel = sim.getSelectedShips();
+              if (sel.length > 0) {
+                const avgX = sel.reduce((a, s) => a + s.x, 0) / sel.length;
+                const avgY = sel.reduce((a, s) => a + s.y, 0) / sel.length;
+                sim.issueOrder('defend', avgX, avgY);
+                setActiveOrderMode(null);
+              }
+            } else if (num === 4) {
+              if (sim.getSelectedShips().length > 0) setActiveOrderMode('escort');
+            } else if (num === 5) {
+              const base = sim.ships.find((s) => s.faction === sim.playerFaction && UNITS[s.unitId].shipClass === 'base');
+              sim.issueOrder('retreat', base?.x ?? 260, base?.y ?? WORLD_H / 2);
+              setActiveOrderMode(null);
+            } else if (num === 6) {
+              for (const s of sim.getSelectedShips()) {
+                if (s.hangars.length === 0) continue;
+                if (s.fightersRecalled) sim.launchAllWings(s);
+                else sim.recallAllWings(s);
+              }
+            } else if (num === 7) {
+              const sel = sim.getSelectedShips();
+              sim.setFormation('line_of_battle', sel.length > 0 ? sel : undefined);
+            } else if (num === 8) {
+              const sel = sim.getSelectedShips();
+              sim.setFormation('wedge', sel.length > 0 ? sel : undefined);
+            } else if (num === 9) {
+              const sel = sim.getSelectedShips();
+              sim.setFormation('screen', sel.length > 0 ? sel : undefined);
+            }
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current.delete(e.code);
+    };
+
+    const clearHeld = () => {
+      keysRef.current.clear();
+      dragRef.current = null;
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearHeld);
+    document.addEventListener('visibilitychange', clearHeld);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearHeld);
+      document.removeEventListener('visibilitychange', clearHeld);
+    };
+  }, [pushHudSnapshot, startCampaign, syncBodyState]);
+
+  // 3D Viewport pointer handlers (Left-drag select; Right-drag rotates camera; Quick right-click orders!)
+  const handleViewportMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (screen !== 'battle') return;
+    audio.unlock();
+    const sim = simRef.current;
+    if (!sim) return;
+
+    const world = screenToWorld(e.clientX, e.clientY);
+
+    if (e.button === 0) {
+      if (activeOrderMode === 'attack' || activeOrderMode === 'escort' || activeOrderMode === 'move') {
+        const target = sim.ships.find(
+          (s) => s.dyingTimer <= 0 && Math.hypot(s.x - world.x, s.y - world.y) <= UNITS[s.unitId].radius + 18
+        );
+        if (activeOrderMode === 'attack' && target && target.faction !== sim.playerFaction) {
+          sim.issueOrder('attack', target.x, target.y, target.id);
+        } else if (activeOrderMode === 'escort' && target && target.faction === sim.playerFaction) {
+          sim.issueOrder('escort', target.x, target.y, target.id);
+        } else {
+          sim.issueOrder(activeOrderMode === 'attack' ? 'attack' : 'move', world.x, world.y);
+        }
+        setActiveOrderMode(null);
+        dirtyRef.current = true;
+        return;
+      }
+
+      dragRef.current = {
+        active: true,
+        x1: e.clientX,
+        y1: e.clientY,
+        x2: e.clientX,
+        y2: e.clientY,
+      };
+    } else if (e.button === 2) {
+      rightDragRef.current = {
+        active: true,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        moved: false,
+      };
+    }
+  };
+
+  const handleViewportMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (dragRef.current?.active) {
+      dragRef.current.x2 = e.clientX;
+      dragRef.current.y2 = e.clientY;
+    }
+    if (rightDragRef.current?.active && renderer3dRef.current) {
+      const rd = rightDragRef.current;
+      const dx = e.clientX - rd.lastX;
+      const dy = e.clientY - rd.lastY;
+      rd.lastX = e.clientX;
+      rd.lastY = e.clientY;
+      if (Math.hypot(e.clientX - rd.startX, e.clientY - rd.startY) > 6) {
+        rd.moved = true;
+        renderer3dRef.current.cancelKillCam();
+        renderer3dRef.current.rotateBy(dx * 0.006, dy * 0.005);
+        setIsTopDown(false);
+        dirtyRef.current = true;
+      }
+    }
+  };
+
+  const handleViewportMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (screen !== 'battle') return;
+    const sim = simRef.current;
+
+    if (e.button === 2 && rightDragRef.current?.active) {
+      const rd = rightDragRef.current;
+      rightDragRef.current = null;
+      if (!rd.moved && sim) {
+        const world = screenToWorld(e.clientX, e.clientY);
+        const target = sim.ships.find(
+          (s) =>
+            s.dyingTimer <= 0 &&
+            (s.detected || sim.revealAll) &&
+            Math.hypot(s.x - world.x, s.y - world.y) <= UNITS[s.unitId].radius + 18
+        );
+        if (target && target.faction !== sim.playerFaction) {
+          sim.issueOrder('attack', target.x, target.y, target.id);
+        } else {
+          sim.issueOrder('move', world.x, world.y);
+        }
+        setActiveOrderMode(null);
+        dirtyRef.current = true;
+      }
+      return;
+    }
+
+    if (!dragRef.current?.active || !sim) return;
+    const d = dragRef.current;
+    dragRef.current = null;
+
+    const dist = Math.hypot(d.x2 - d.x1, d.y2 - d.y1);
+    if (dist < 6) {
+      const w = screenToWorld(e.clientX, e.clientY);
+      sim.selectAtPoint(w.x, w.y, e.shiftKey);
+    } else {
+      const p1 = screenToWorld(d.x1, d.y1);
+      const p2 = screenToWorld(d.x2, d.y2);
+      sim.selectInRect(p1.x, p1.y, p2.x, p2.y, e.shiftKey);
+    }
+    dirtyRef.current = true;
+    pushHudSnapshot(sim);
+  };
+
+  const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (screen !== 'battle' || !renderer3dRef.current) return;
+    renderer3dRef.current.cancelKillCam();
+    const factor = e.deltaY > 0 ? 1.1 : 0.9;
+    renderer3dRef.current.zoomBy(factor);
+    dirtyRef.current = true;
+  };
+
+  const handleMinimapInteract = (nx: number, ny: number, isRightClick: boolean) => {
+    const wx = nx * WORLD_W;
+    const wy = ny * WORLD_H;
+    if (isRightClick && simRef.current) {
+      simRef.current.issueOrder('move', wx, wy);
+    } else if (renderer3dRef.current) {
+      renderer3dRef.current.setCameraPose(wx, wy);
+    }
+    dirtyRef.current = true;
+  };
+
+  const handleSpawnUnit = (unitId: string, spawnFaction: FactionId) => {
+    const sim = simRef.current;
+    if (!sim) return;
+    const offset = spawnFaction === sim.playerFaction ? -140 : 140;
+    const cx = renderer3dRef.current?.targetX ?? WORLD_W / 2;
+    const cz = renderer3dRef.current?.targetZ ?? WORLD_H / 2;
+    const sx = Math.max(100, Math.min(WORLD_W - 100, cx + offset + (Math.random() - 0.5) * 90));
+    const sy = Math.max(100, Math.min(WORLD_H - 100, cz + (Math.random() - 0.5) * 90));
+    sim.spawnShip(unitId, spawnFaction, sx, sy, spawnFaction === sim.playerFaction ? 0 : Math.PI);
+    dirtyRef.current = true;
+    pushHudSnapshot(sim);
+  };
+
+  const handleExitBattle = () => {
+    const sim = simRef.current;
+    const c = campaignRef.current;
+    setPauseMenuOpen(false);
+    if (sim?.sectorId && c) {
+      // Retreating mid-battle returns to exact galaxy map & camera state
+      c.pendingBattleSectorId = null;
+      c.pendingBattleKind = null;
+      c.pendingBattleFleetIds = null;
+      c.pendingBattleName = null;
+      runSceneTransition('Erebus Star System', 'galaxy', () => {
+        syncBodyState('galaxy', false, false);
+        setCampaignTick((t) => t + 1);
+      });
+    } else {
+      runSceneTransition('Main Menu', 'title', () => {
+        syncBodyState('title', false, false);
+        initDemoBattle(faction);
+      });
+    }
+  };
+
+  const handleBattleEndPrimary = () => {
+    const sim = simRef.current;
+    const c = campaignRef.current;
+    if (sim?.sectorId && c) {
+      const summary = sim.getSummary();
+      if (summary) {
+        applyBattleResultToCampaign(c, sim.sectorId, summary);
+      }
+      setBattleOver(false);
+      setHasSave(true);
+      setScreen('galaxy');
+      syncBodyState('galaxy', false, Boolean(c.winner));
+      setCampaignWinner(c.winner);
+      setCampaignTick((t) => t + 1);
+      if (summary && summary.winner === c.playerFaction) {
+        emitComms('sector_captured', c.playerFaction, {
+          planet: SECTOR_BY_ID[sim.sectorId]?.name ?? sim.sectorName,
+        });
+      } else if (summary) {
+        emitComms('enemy_campaign_taunt', c.playerFaction, undefined, sim.enemyFaction);
+      }
+    } else {
+      startSkirmish(faction, difficulty, lastSkirmishConfigRef.current ?? undefined);
+    }
+  };
+
+  const simSummary = battleOver ? simRef.current?.getSummary() : null;
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#06090f]">
+      {/* Isolated 3D Battlefield Viewport */}
+      <div
+        ref={battleMountRef}
+        className="fixed inset-0 w-full h-full block"
+        onMouseDown={handleViewportMouseDown}
+        onMouseMove={handleViewportMouseMove}
+        onMouseUp={handleViewportMouseUp}
+        onWheel={handleViewportWheel}
+        onContextMenu={(e) => e.preventDefault()}
+      />
+
+      {/* Title Screen */}
+      {screen === 'title' && (
+        <TitleScreen
+          faction={faction}
+          difficulty={difficulty}
+          hasSave={hasSave}
+          onFactionChange={(f) => {
+            setFaction(f);
+            initDemoBattle(f);
+          }}
+          onDifficultyChange={setDifficulty}
+          onStartSkirmish={(f, d, config) => startSkirmish(f, d, config)}
+          onStartCampaign={(f, d) => startCampaign(undefined, f, d)}
+          onContinueCampaign={() => {
+            const loaded = loadCampaignFromStorage();
+            if (loaded) startCampaign(loaded);
+          }}
+          onOpenGallery={() => {
+            setPrevScreenBeforeGallery('title');
+            runSceneTransition('Fleet Archive', 'gallery', () => {});
+          }}
+          onOpenSettings={() => {
+            setPauseMenuTab('settings');
+            setPauseMenuOpen(true);
+          }}
+        />
+      )}
+
+      {/* Galaxy Strategic Campaign Map */}
+      {screen === 'galaxy' && campaignRef.current && (
+        <GalaxyView
+          campaign={campaignRef.current}
+          paused={campaignPaused}
+          commsMessage={commsMessage}
+          commsEnabled={commsEnabled}
+          sensorsEnabled={sensorsEnabled}
+          onDismissComms={dismissComms}
+          onTogglePause={() => setCampaignPaused((p) => !p)}
+          onSetSpeed={(spd) => {
+            if (campaignRef.current) {
+              campaignRef.current.speed = spd;
+              setCampaignPaused(false);
+              setCampaignTick((t) => t + 1);
+            }
+          }}
+          onOpenPauseMenu={() => {
+            setPauseMenuTab('menu');
+            setPauseMenuOpen(true);
+          }}
+          onCampaignChange={() => setCampaignTick((t) => t + 1)}
+        />
+      )}
+
+      {/* Active Tactical Battle HUD */}
+      {screen === 'battle' && (
+        <BattleHUD
+          snap={hudSnap}
+          playerFaction={faction}
+          commsMessage={commsMessage}
+          commsEnabled={commsEnabled}
+          onDismissComms={dismissComms}
+          minimapRef={minimapRef}
+          onMinimapInteract={handleMinimapInteract}
+          onSetOrderMode={(m) => setActiveOrderMode((cur) => (cur === m ? null : m))}
+          onQuickOrder={(o) => {
+            const sim = simRef.current;
+            if (!sim) return;
+            if (o === 'retreat') {
+              const base = sim.ships.find((s) => s.faction === sim.playerFaction && UNITS[s.unitId].shipClass === 'base');
+              sim.issueOrder('retreat', base?.x ?? 260, base?.y ?? WORLD_H / 2);
+            } else {
+              const sel = sim.getSelectedShips();
+              if (sel.length > 0) {
+                const avgX = sel.reduce((a, s) => a + s.x, 0) / sel.length;
+                const avgY = sel.reduce((a, s) => a + s.y, 0) / sel.length;
+                sim.issueOrder(o, avgX, avgY);
+              }
+            }
+            setActiveOrderMode(null);
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          onSetFormation={(fmt) => {
+            const sim = simRef.current;
+            if (!sim) return;
+            const sel = sim.getSelectedShips();
+            sim.setFormation(fmt, sel.length > 0 ? sel : undefined);
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          onSetFormationPreset={(params) => {
+            const sim = simRef.current;
+            if (!sim) return;
+            const sel = sim.getSelectedShips();
+            sim.setFormationPreset(params, sel.length > 0 ? sel : undefined);
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          onSetTargetPriority={(priority) => {
+            const sim = simRef.current;
+            if (!sim) return;
+            sim.setTargetPriority(priority);
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          formationMenuOpen={formationMenuOpen}
+          onToggleFormationMenu={() => setFormationMenuOpen((v) => !v)}
+          onCloseFormationMenu={() => setFormationMenuOpen(false)}
+          onToggleFighters={() => {
+            const sim = simRef.current;
+            if (!sim) return;
+            for (const s of sim.getSelectedShips()) {
+              if (s.hangars.length === 0) continue;
+              if (s.fightersRecalled) sim.launchAllWings(s);
+              else sim.recallAllWings(s);
+            }
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          onTogglePause={() => {
+            if (!simRef.current) return;
+            simRef.current.paused = !simRef.current.paused;
+            dirtyRef.current = true;
+            pushHudSnapshot(simRef.current);
+            syncBodyState('battle', simRef.current.paused, Boolean(simRef.current.winner));
+          }}
+          onSetSpeed={(spd) => {
+            if (!simRef.current) return;
+            simRef.current.speed = spd;
+            simRef.current.paused = false;
+            dirtyRef.current = true;
+            pushHudSnapshot(simRef.current);
+            syncBodyState('battle', false, Boolean(simRef.current.winner));
+          }}
+          onCancelKillCam={() => {
+            if (!renderer3dRef.current) return;
+            renderer3dRef.current.cancelKillCam();
+            dirtyRef.current = true;
+            if (simRef.current) pushHudSnapshot(simRef.current);
+          }}
+          onAutoResolve={() => {
+            const sim = simRef.current;
+            if (!sim) return;
+            const win = sim.autoResolve();
+            if (win) {
+              setBattleOver(true);
+              pushHudSnapshot(sim);
+              syncBodyState('battle', false, true);
+            }
+          }}
+          onRecallGroup={(n) => {
+            if (!simRef.current) return;
+            simRef.current.recallControlGroup(n);
+            dirtyRef.current = true;
+            pushHudSnapshot(simRef.current);
+          }}
+          onOpenPauseMenu={() => {
+            setPauseMenuTab('menu');
+            setPauseMenuOpen(true);
+          }}
+        />
+      )}
+
+      {/* Ship Gallery */}
+      {screen === 'gallery' && (
+        <ShipGallery
+          onBack={() =>
+            runSceneTransition(
+              prevScreenBeforeGallery === 'galaxy' ? 'Erebus Star System' : 'Main Menu',
+              prevScreenBeforeGallery,
+              () => {}
+            )
+          }
+        />
+      )}
+
+      {/* Real-progress Scene Loading Overlay */}
+      <LoadingOverlay
+        visible={loading.visible}
+        progress={loading.progress}
+        label={loading.label}
+        tipIndex={loading.tipIndex}
+      />
+
+      {/* Debug Telemetry & AI Plans Overlay (Dev Mode) */}
+      <DebugOverlay
+        visible={devModeEnabled && showTelemetry}
+        fps={fps}
+        memoryMb={memoryMb}
+        activeScene={screen}
+        sceneSwitches={sceneSwitches}
+        strategicAI={screen === 'galaxy' || campaignRef.current ? strategicAIRef.current.getDebugInfo() : null}
+        tacticalAI={screen === 'battle' ? tacticalAIRef.current.getDebugInfo() : null}
+        align={screen === 'galaxy' ? 'left' : 'right'}
+        onClose={() => setShowTelemetry(false)}
+      />
+
+      {/* Unified Pause Menu / Settings / Help / Dev Mode Modal */}
+      <PauseMenuModal
+        open={pauseMenuOpen}
+        context={screen === 'battle' ? 'battle' : screen === 'galaxy' ? 'galaxy' : 'title'}
+        initialTab={pauseMenuTab}
+        onClose={() => setPauseMenuOpen(false)}
+        onReturnToTitle={
+          screen === 'battle'
+            ? handleExitBattle
+            : screen === 'galaxy'
+              ? () => {
+                  setPauseMenuOpen(false);
+                  runSceneTransition('Main Menu', 'title', () => {
+                    syncBodyState('title', false, false);
+                    initDemoBattle(faction);
+                  });
+                }
+              : undefined
+        }
+        settings={{
+          muted,
+          onToggleMute: () => setMuted(audio.toggleMute()),
+          graphicsPreset,
+          onChangeGraphicsPreset: handleChangeGraphicsPreset,
+          cameraMode: isTopDown ? 'topdown' : '3d',
+          onToggleCameraMode:
+            screen === 'battle'
+              ? () => {
+                  if (!renderer3dRef.current) return;
+                  renderer3dRef.current.cancelKillCam();
+                  const next = renderer3dRef.current.toggleTopDown();
+                  setIsTopDown(next);
+                  dirtyRef.current = true;
+                }
+              : undefined,
+          killCamEnabled,
+          onToggleKillCam:
+            screen === 'battle'
+              ? () => {
+                  if (!renderer3dRef.current) return;
+                  const next = !renderer3dRef.current.isKillCamEnabled();
+                  renderer3dRef.current.setKillCamEnabled(next);
+                  setKillCamEnabled(next);
+                  try {
+                    localStorage.setItem('erebus_kill_cam_v1', next ? '1' : '0');
+                  } catch {
+                    // ignore storage errors
+                  }
+                  dirtyRef.current = true;
+                  if (simRef.current) pushHudSnapshot(simRef.current);
+                }
+              : undefined,
+          commsEnabled,
+          onToggleComms: toggleComms,
+          sensorsEnabled,
+          onToggleSensors: toggleSensors,
+          devModeEnabled,
+          onToggleDevMode: toggleDevMode,
+        }}
+        sim={screen === 'battle' ? simRef.current : null}
+        playerFaction={faction}
+        onForceRefresh={() => {
+          dirtyRef.current = true;
+          if (simRef.current) pushHudSnapshot(simRef.current);
+        }}
+        onSpawnUnit={handleSpawnUnit}
+        onRechargeShields={() => {
+          if (!simRef.current) return;
+          for (const s of simRef.current.ships) {
+            if (s.faction === simRef.current.playerFaction) s.shield = s.maxShield;
+          }
+          dirtyRef.current = true;
+          pushHudSnapshot(simRef.current);
+        }}
+        onInstantBattleWin={() => {
+          const sim = simRef.current;
+          if (!sim) return;
+          for (const s of sim.ships) {
+            if (s.faction !== sim.playerFaction) {
+              s.shield = 0;
+              s.armor = 0;
+              s.hull = 0;
+              s.dyingTimer = 0.01;
+            }
+          }
+          sim.winner = sim.playerFaction;
+          setBattleOver(true);
+          dirtyRef.current = true;
+          pushHudSnapshot(sim);
+          syncBodyState('battle', false, true);
+        }}
+        onTriggerKillCamReset={() => {
+          renderer3dRef.current?.cancelKillCam();
+          dirtyRef.current = true;
+          if (simRef.current) pushHudSnapshot(simRef.current);
+        }}
+        debugOverlayOpen={showTelemetry}
+        onToggleDebugOverlay={() => setShowTelemetry((v) => !v)}
+        campaign={screen === 'galaxy' ? campaignRef.current : null}
+        onGrantResources={() => {
+          const c = campaignRef.current;
+          if (!c) return;
+          const pf = c.playerFaction;
+          const caps = calculateFactionStorageCaps(c, pf);
+          c.credits[pf] = Math.min(caps.creditCap, c.credits[pf] + 5000);
+          c.alloys[pf] = Math.min(caps.alloyCap, c.alloys[pf] + 2000);
+          setCampaignTick((t) => t + 1);
+        }}
+        onRevealAllFog={() => {
+          const c = campaignRef.current;
+          if (!c) return;
+          const pf = c.playerFaction;
+          for (const sec of Object.values(c.sectors)) {
+            sec.exploredBy[pf] = true;
+          }
+          setCampaignTick((t) => t + 1);
+        }}
+        onForceSaveCampaign={() => {
+          const c = campaignRef.current;
+          if (!c) return;
+          saveCampaignToStorage(c);
+          setHasSave(true);
+        }}
+      />
+
+      {/* Battle Over Modal */}
+      {screen === 'battle' && simSummary && (
+        <GameOverModal
+          winner={simSummary.winner}
+          playerFaction={faction}
+          duration={simSummary.duration}
+          destroyed={simSummary.shipsDestroyed[faction]}
+          lost={simSummary.shipsLost[faction]}
+          summary={simSummary}
+          isCampaignBattle={Boolean(simRef.current?.sectorId)}
+          onPrimaryAction={handleBattleEndPrimary}
+          onReturnTitle={() => {
+            setBattleOver(false);
+            setScreen('title');
+            syncBodyState('title', false, false);
+            initDemoBattle(faction);
+          }}
+        />
+      )}
+
+      {/* Campaign Victory/Defeat Modal */}
+      {screen === 'galaxy' && campaignWinner && campaignRef.current && (
+        <GameOverModal
+          winner={campaignWinner}
+          playerFaction={campaignRef.current.playerFaction}
+          duration={campaignRef.current.elapsedTime}
+          destroyed={campaignRef.current.enemiesDestroyed}
+          lost={campaignRef.current.shipsLost}
+          isCampaignEnd={true}
+          onPrimaryAction={() => startCampaign()}
+          onReturnTitle={() => {
+            setCampaignWinner(null);
+            setScreen('title');
+            syncBodyState('title', false, false);
+            initDemoBattle(faction);
+          }}
+        />
+      )}
+    </div>
+  );
+}
