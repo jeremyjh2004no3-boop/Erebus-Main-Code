@@ -326,8 +326,10 @@ function buildVanatiCommandShip(
   mast.position.set(-hl * 0.12, 10.6, 0);
   body.add(mast);
 
-  // Twin side bridge observation slits
-  kit.addWindowStrip(body, hl * 0.08, 4.8, 0, 4.6, 4, 0.65);
+  // Twin side bridge observation slits flush on plinth flanks
+  for (const s of [-1, 1] as const) {
+    kit.addWindowStrip(body, -hl * 0.12, 4.7, s * 6.5, 4.8, 4, 0.65);
+  }
 
   // Sleek cyan-blue Republic Mach engines
   kit.addEngine(body, -hl * 0.95, 0.8, 0, 3.1, 7.0);
@@ -346,6 +348,10 @@ function buildXyntariaCommandShip(
   const hl = L * 0.5;
   const hw = W * 0.5;
 
+  // makeExtrudedPolyXZ rotates (x, y) -> (x, 0, -y), so negate Z to align with +Z attachments
+  const toXZ = (pts: [number, number][]): [number, number][] =>
+    pts.map(([x, z]): [number, number] => [x, -z]).reverse();
+
   // Asymmetric beveled obsidian & emerald neural command hub hull
   const mainPts: [number, number][] = [
     [hl * 0.90, -hw * 0.06],
@@ -357,7 +363,7 @@ function buildXyntariaCommandShip(
     [-hl * 0.24, -hw * 0.52],
     [hl * 0.46, -hw * 0.38],
   ];
-  const mainHull = new THREE.Mesh(kit.makeExtrudedPolyXZ(mainPts, 5.8, 0.95), mats.hull);
+  const mainHull = new THREE.Mesh(kit.makeExtrudedPolyXZ(toXZ(mainPts), 5.8, 0.95), mats.hull);
   mainHull.castShadow = true;
   mainHull.receiveShadow = true;
   body.add(mainHull);
@@ -371,7 +377,7 @@ function buildXyntariaCommandShip(
     [-hl * 0.92, hw * 0.52],
     [-hl * 0.18, hw * 0.38],
   ];
-  const portArm = new THREE.Mesh(kit.makeExtrudedPolyXZ(portPts, 3.8, 0.65), mats.hullDark);
+  const portArm = new THREE.Mesh(kit.makeExtrudedPolyXZ(toXZ(portPts), 3.8, 0.65), mats.hullDark);
   portArm.position.y = 0.2;
   body.add(portArm);
 
@@ -382,7 +388,7 @@ function buildXyntariaCommandShip(
     [-hl * 0.68, -hw * 0.88],
     [-hl * 0.78, -hw * 0.46],
   ];
-  const stbdVane = new THREE.Mesh(kit.makeExtrudedPolyXZ(stbdPts, 2.5, 0.45), mats.accent);
+  const stbdVane = new THREE.Mesh(kit.makeExtrudedPolyXZ(toXZ(stbdPts), 2.5, 0.45), mats.accent);
   stbdVane.position.y = 0.4;
   body.add(stbdVane);
 
@@ -397,7 +403,7 @@ function buildXyntariaCommandShip(
     [-hl * 0.80, hw * 0.56],
     [-hl * 0.14, hw * 0.44],
   ];
-  const portDeck = new THREE.Mesh(kit.makeExtrudedPolyXZ(portDeckPts, 1.4, 0.35), mats.accent);
+  const portDeck = new THREE.Mesh(kit.makeExtrudedPolyXZ(toXZ(portDeckPts), 1.4, 0.35), mats.accent);
   portDeck.position.y = 2.15;
   body.add(portDeck);
 
@@ -410,7 +416,7 @@ function buildXyntariaCommandShip(
     [-hl * 0.18, -hw * 0.38],
     [hl * 0.36, -hw * 0.26],
   ];
-  const dorsalPlinth = new THREE.Mesh(kit.makeExtrudedPolyXZ(dorsalPlinthPts, 2.2, 0.45), mats.hullDark);
+  const dorsalPlinth = new THREE.Mesh(kit.makeExtrudedPolyXZ(toXZ(dorsalPlinthPts), 2.2, 0.45), mats.hullDark);
   dorsalPlinth.position.y = 3.2;
   body.add(dorsalPlinth);
 

@@ -7,19 +7,344 @@
  * Supports optional stereo panning (-1..1) and strict per-category throttling so
  * large fleet battles remain crisp, clear, and accessible without clipping.
  */
+export type MusicMode = 'menu' | 'galaxy' | 'battle';
+
+const MENU_TRACK = '/assets/aistudio/A_Throne_in_Exile_d2808712.mp3';
+const GAMEPLAY_TRACKS = [
+  '/assets/aistudio/The_Longest_Quiet_9dfa9a66.mp3',
+  '/assets/aistudio/Crown_of_the_Fallen_Suns_1085d8b3.mp3',
+  '/assets/aistudio/Beneath_an_Ancient_Sun_bc35b399.mp3',
+  '/assets/aistudio/Weight_Of_A_Star_System_f676ae37.mp3',
+  '/assets/aistudio/Weight_of_Empires_1b9a86c7.mp3',
+] as const;
+
+const TRACK_TITLES: Record<string, string> = {
+  [MENU_TRACK]: 'A Throne in Exile',
+  '/assets/aistudio/The_Longest_Quiet_9dfa9a66.mp3': 'The Longest Quiet',
+  '/assets/aistudio/Crown_of_the_Fallen_Suns_1085d8b3.mp3': 'Crown of the Fallen Suns',
+  '/assets/aistudio/Beneath_an_Ancient_Sun_bc35b399.mp3': 'Beneath an Ancient Sun',
+  '/assets/aistudio/Weight_Of_A_Star_System_f676ae37.mp3': 'Weight of a Star System',
+  '/assets/aistudio/Weight_of_Empires_1b9a86c7.mp3': 'Weight of Empires',
+};
+
 class SpaceAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+  private alertGain: GainNode | null = null;
+  private uiGain: GainNode | null = null;
   private muted = false;
+  private musicMuted = false;
+  private blurMuted = false;
+  private battleSfxSuppressed = false;
+  private spatialAudio = true;
   private volume = 0.85;
+  private sfxVolume = 0.85;
+  private alertVolume = 0.9;
+  private uiVolume = 0.75;
   private lastPlayed: Record<string, number> = {};
   private activeVoices = 0;
   private readonly maxVoices = 18;
 
+  // Background soundtrack state (HTMLAudioElement dual-deck crossfade)
+  private musicMode: MusicMode | null = null;
+  private currentMusicUrl: string | null = null;
+  private activeMusicEl: HTMLAudioElement | null = null;
+  private fadingMusicEl: HTMLAudioElement | null = null;
+  private fadeTimer: number | null = null;
+  private musicVolume = 0.42;
+  private musicUnlocked = false;
+  private musicPlayInFlight = false;
+  private gameplayTrackIndex = 0;
+  private lastBattleStartIndex = 0;
+  private gestureListenerAttached = false;
+  private boundGestureHandler: (() => void) | null = null;
+
+  private get effectivelyMuted(): boolean {
+    return this.muted || this.blurMuted;
+  }
+
+  private get targetMusicGain(): number {
+    return this.effectivelyMuted || this.musicMuted
+      ? 0
+      : Math.max(0, Math.min(1, this.musicVolume * this.volume));
+  }
+
+  private detachGestureUnlock(): void {
+    if (!this.gestureListenerAttached || !this.boundGestureHandler || typeof window === 'undefined') return;
+    window.removeEventListener('pointerdown', this.boundGestureHandler, true);
+    window.removeEventListener('click', this.boundGestureHandler, true);
+    window.removeEventListener('keydown', this.boundGestureHandler, true);
+    this.gestureListenerAttached = false;
+    this.boundGestureHandler = null;
+  }
+
+  private safePlayActive(forceFromGesture = false): void {
+    const el = this.activeMusicEl;
+    if (!el || !this.musicMode) return;
+    if (this.effectivelyMuted || this.musicMuted) return;
+    // Never interrupt an already-playing or in-flight playback attempt
+    if (!el.paused || this.musicPlayInFlight) return;
+    if (!forceFromGesture && !this.musicUnlocked) {
+      this.attachGestureUnlock();
+    }
+
+    this.musicPlayInFlight = true;
+    let promise: Promise<void> | undefined;
+    try {
+      promise = el.play();
+    } catch {
+      this.musicPlayInFlight = false;
+      this.attachGestureUnlock();
+      return;
+    }
+
+    if (promise && typeof promise.then === 'function') {
+      promise
+        .then(() => {
+          this.musicPlayInFlight = false;
+          this.musicUnlocked = true;
+          this.detachGestureUnlock();
+        })
+        .catch(() => {
+          this.musicPlayInFlight = false;
+          // Autoplay blocked or transient abort — keep element intact and retry on next gesture
+          this.attachGestureUnlock();
+        });
+    } else {
+      this.musicPlayInFlight = false;
+      this.musicUnlocked = true;
+      this.detachGestureUnlock();
+    }
+  }
+
+  private syncMusicElement(): void {
+    const muteMusic = this.effectivelyMuted || this.musicMuted;
+    if (this.activeMusicEl) {
+      this.activeMusicEl.muted = muteMusic;
+      // Only snap volume directly when not mid-crossfade
+      if (this.fadeTimer === null) {
+        this.activeMusicEl.volume = this.targetMusicGain;
+      }
+      if (!muteMusic && this.musicMode && this.activeMusicEl.paused && this.musicUnlocked) {
+        this.safePlayActive(false);
+      }
+    }
+    if (this.fadingMusicEl) {
+      this.fadingMusicEl.muted = muteMusic;
+    }
+  }
+
+  private syncChannelGains(): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(this.effectivelyMuted ? 0 : this.volume, t, 0.02);
+    }
+    if (this.sfxGain) {
+      this.sfxGain.gain.setTargetAtTime(this.sfxVolume, t, 0.02);
+    }
+    if (this.alertGain) {
+      this.alertGain.gain.setTargetAtTime(this.alertVolume, t, 0.02);
+    }
+    if (this.uiGain) {
+      this.uiGain.gain.setTargetAtTime(this.uiVolume, t, 0.02);
+    }
+  }
+
+  private attachGestureUnlock(): void {
+    if (this.gestureListenerAttached || typeof window === 'undefined') return;
+    this.gestureListenerAttached = true;
+    const onGesture = () => {
+      this.ensureContext();
+      if (!this.musicMode || this.effectivelyMuted || this.musicMuted) return;
+      if (this.activeMusicEl) {
+        // Resume the EXISTING element in place without resetting currentTime or recreating it
+        if (!this.activeMusicEl.paused) {
+          this.musicUnlocked = true;
+          this.detachGestureUnlock();
+          return;
+        }
+        this.safePlayActive(true);
+      } else {
+        this.startMusicTrack(
+          this.currentMusicUrl ?? this.pickTrackForMode(this.musicMode),
+          this.musicMode === 'menu',
+          false
+        );
+      }
+    };
+    this.boundGestureHandler = onGesture;
+    window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+    window.addEventListener('click', onGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onGesture, { capture: true, passive: true });
+  }
+
+  private pickTrackForMode(mode: MusicMode): string {
+    if (mode === 'menu') return MENU_TRACK;
+    if (mode === 'galaxy') {
+      // Favor calm ambient cue when entering galaxy, then rotate through all gameplay tracks
+      this.gameplayTrackIndex = 0;
+      return GAMEPLAY_TRACKS[0];
+    }
+    // Battle: cycle through dramatic cues across all gameplay tracks
+    const dramaticIndices = [1, 2, 3, 4];
+    const nextPos = (dramaticIndices.indexOf(this.lastBattleStartIndex) + 1) % dramaticIndices.length;
+    const battleIndex = dramaticIndices[nextPos];
+    this.lastBattleStartIndex = battleIndex;
+    this.gameplayTrackIndex = battleIndex;
+    return GAMEPLAY_TRACKS[battleIndex];
+  }
+
+  private clearFade(): void {
+    if (this.fadeTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+    if (this.fadingMusicEl) {
+      this.fadingMusicEl.pause();
+      this.fadingMusicEl.src = '';
+      this.fadingMusicEl = null;
+    }
+  }
+
+  private startMusicTrack(url: string, loop: boolean, crossfade: boolean): void {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+
+    // Never recreate or restart the track if it is already loaded with this exact URL
+    if (this.activeMusicEl && this.currentMusicUrl === url && !this.activeMusicEl.error) {
+      this.activeMusicEl.loop = loop;
+      this.activeMusicEl.muted = this.effectivelyMuted || this.musicMuted;
+      if (this.fadeTimer === null) {
+        this.activeMusicEl.volume = this.targetMusicGain;
+      }
+      if (this.activeMusicEl.paused && !this.effectivelyMuted && !this.musicMuted) {
+        this.safePlayActive(false);
+      }
+      return;
+    }
+
+    this.clearFade();
+    this.musicPlayInFlight = false;
+
+    const prev = this.activeMusicEl;
+    const next = new Audio(url);
+    next.preload = 'auto';
+    next.loop = loop;
+    next.muted = this.effectivelyMuted || this.musicMuted;
+    next.volume = crossfade && prev ? 0 : this.targetMusicGain;
+
+    next.addEventListener('playing', () => {
+      if (this.activeMusicEl !== next) return;
+      this.musicUnlocked = true;
+      this.musicPlayInFlight = false;
+      this.detachGestureUnlock();
+    });
+
+    next.addEventListener('ended', () => {
+      if (this.activeMusicEl !== next) return;
+      if (this.musicMode === 'menu' && next.loop) return;
+      if (this.musicMode === 'menu') {
+        next.currentTime = 0;
+        this.safePlayActive(false);
+        return;
+      }
+      // Advance smoothly through all gameplay tracks
+      this.gameplayTrackIndex = (this.gameplayTrackIndex + 1) % GAMEPLAY_TRACKS.length;
+      const nextUrl = GAMEPLAY_TRACKS[this.gameplayTrackIndex];
+      this.startMusicTrack(nextUrl, false, true);
+    });
+
+    this.activeMusicEl = next;
+    this.currentMusicUrl = url;
+
+    this.safePlayActive(false);
+
+    if (crossfade && prev) {
+      this.fadingMusicEl = prev;
+      const steps = 20;
+      const stepMs = 50; // ~1s smooth crossfade
+      let step = 0;
+      const startPrevVol = prev.volume;
+      this.fadeTimer = window.setInterval(() => {
+        step++;
+        const t = Math.min(1, step / steps);
+        if (this.fadingMusicEl === prev) {
+          prev.volume = Math.max(0, startPrevVol * (1 - t));
+        }
+        if (this.activeMusicEl === next) {
+          next.volume = this.targetMusicGain * t;
+        }
+        if (t >= 1) {
+          this.clearFade();
+          if (this.activeMusicEl === next) {
+            next.volume = this.targetMusicGain;
+          }
+        }
+      }, stepMs);
+    } else if (prev) {
+      prev.pause();
+      prev.src = '';
+    }
+  }
+
+  public setMusicMode(mode: MusicMode): void {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (this.musicMode === mode && this.activeMusicEl) {
+      this.activeMusicEl.loop = mode === 'menu';
+      if (!this.effectivelyMuted && !this.musicMuted && this.activeMusicEl.paused) {
+        this.safePlayActive(false);
+      }
+      return;
+    }
+    const prevMode = this.musicMode;
+    this.musicMode = mode;
+    const url = this.pickTrackForMode(mode);
+    if (url === this.currentMusicUrl && this.activeMusicEl) {
+      this.activeMusicEl.loop = mode === 'menu';
+      if (!this.effectivelyMuted && !this.musicMuted && this.activeMusicEl.paused) {
+        this.safePlayActive(false);
+      }
+      return;
+    }
+    this.startMusicTrack(url, mode === 'menu', prevMode !== null);
+  }
+
+  public skipToNextTrack(): string {
+    const allTracks = [MENU_TRACK, ...GAMEPLAY_TRACKS];
+    const currentIdx = this.currentMusicUrl ? allTracks.indexOf(this.currentMusicUrl) : -1;
+    const nextUrl =
+      this.musicMode === 'menu'
+        ? allTracks[(currentIdx + 1) % allTracks.length]
+        : GAMEPLAY_TRACKS[(this.gameplayTrackIndex + 1) % GAMEPLAY_TRACKS.length];
+    if (this.musicMode !== 'menu') {
+      this.gameplayTrackIndex = (this.gameplayTrackIndex + 1) % GAMEPLAY_TRACKS.length;
+    }
+    this.startMusicTrack(nextUrl, this.musicMode === 'menu' && nextUrl === MENU_TRACK, true);
+    return this.getCurrentTrackTitle();
+  }
+
+  public getCurrentTrackTitle(): string {
+    if (!this.currentMusicUrl) return TRACK_TITLES[MENU_TRACK];
+    return TRACK_TITLES[this.currentMusicUrl] ?? 'Original Score';
+  }
+
+  public setBattleSfxSuppressed(suppressed: boolean): void {
+    this.battleSfxSuppressed = suppressed;
+  }
+
+  public setBlurMuted(muted: boolean): void {
+    this.blurMuted = muted;
+    this.syncChannelGains();
+    this.syncMusicElement();
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : this.volume, this.ctx.currentTime, 0.02);
+    this.syncChannelGains();
+    this.syncMusicElement();
+    if (!muted && !this.musicMuted && this.musicMode && this.activeMusicEl?.paused) {
+      this.safePlayActive(false);
     }
   }
 
@@ -32,15 +357,66 @@ class SpaceAudioEngine {
     return this.muted;
   }
 
-  public setVolume(v: number): void {
-    this.volume = Math.max(0, Math.min(1, v));
-    if (this.masterGain && this.ctx && !this.muted) {
-      this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
+  public setMusicMuted(muted: boolean): void {
+    this.musicMuted = muted;
+    this.syncMusicElement();
+    if (!muted && !this.effectivelyMuted && this.musicMode && this.activeMusicEl?.paused) {
+      this.safePlayActive(false);
     }
   }
 
+  public setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    this.syncChannelGains();
+    this.syncMusicElement();
+  }
+
+  public setMusicVolume(v: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, v));
+    this.syncMusicElement();
+  }
+
+  public setSfxVolume(v: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, v));
+    this.syncChannelGains();
+  }
+
+  public setAlertVolume(v: number): void {
+    this.alertVolume = Math.max(0, Math.min(1, v));
+    this.syncChannelGains();
+  }
+
+  public setUiVolume(v: number): void {
+    this.uiVolume = Math.max(0, Math.min(1, v));
+    this.syncChannelGains();
+  }
+
+  public setSpatialAudio(enabled: boolean): void {
+    this.spatialAudio = enabled;
+  }
+
+  public applySettings(opts: {
+    masterVolume: number;
+    musicVolume: number;
+    musicMuted: boolean;
+    sfxVolume: number;
+    alertVolume: number;
+    uiVolume: number;
+    spatialAudio: boolean;
+  }): void {
+    this.volume = Math.max(0, Math.min(1, opts.masterVolume));
+    this.musicVolume = Math.max(0, Math.min(1, opts.musicVolume));
+    this.musicMuted = opts.musicMuted;
+    this.sfxVolume = Math.max(0, Math.min(1, opts.sfxVolume));
+    this.alertVolume = Math.max(0, Math.min(1, opts.alertVolume));
+    this.uiVolume = Math.max(0, Math.min(1, opts.uiVolume));
+    this.spatialAudio = opts.spatialAudio;
+    this.syncChannelGains();
+    this.syncMusicElement();
+  }
+
   private ensureContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
+    if (this.effectivelyMuted || typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AC =
         window.AudioContext ||
@@ -49,7 +425,20 @@ class SpaceAudioEngine {
       try {
         this.ctx = new AC();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = this.muted ? 0 : this.volume;
+        this.masterGain.gain.value = this.effectivelyMuted ? 0 : this.volume;
+
+        this.sfxGain = this.ctx.createGain();
+        this.sfxGain.gain.value = this.sfxVolume;
+        this.sfxGain.connect(this.masterGain);
+
+        this.alertGain = this.ctx.createGain();
+        this.alertGain.gain.value = this.alertVolume;
+        this.alertGain.connect(this.masterGain);
+
+        this.uiGain = this.ctx.createGain();
+        this.uiGain.gain.value = this.uiVolume;
+        this.uiGain.connect(this.masterGain);
+
         // Soft limiter/compressor to prevent clipping during massive fleet salvos
         const comp = this.ctx.createDynamicsCompressor();
         comp.threshold.value = -14;
@@ -69,15 +458,30 @@ class SpaceAudioEngine {
     return this.ctx;
   }
 
-  private route(ctx: AudioContext, pan = 0): AudioNode {
-    const dest = this.masterGain ?? ctx.destination;
-    if (typeof ctx.createStereoPanner === 'function' && Math.abs(pan) > 0.02) {
+  private getChannelDest(ctx: AudioContext, channel: 'sfx' | 'alert' | 'ui'): AudioNode {
+    if (channel === 'sfx' && this.sfxGain) return this.sfxGain;
+    if (channel === 'alert' && this.alertGain) return this.alertGain;
+    if (channel === 'ui' && this.uiGain) return this.uiGain;
+    return this.masterGain ?? ctx.destination;
+  }
+
+  private route(ctx: AudioContext, pan = 0, channel: 'sfx' | 'alert' | 'ui' = 'sfx'): AudioNode {
+    const dest = this.getChannelDest(ctx, channel);
+    if (this.spatialAudio && typeof ctx.createStereoPanner === 'function' && Math.abs(pan) > 0.02) {
       const p = ctx.createStereoPanner();
       p.pan.value = Math.max(-0.9, Math.min(0.9, pan));
       p.connect(dest);
       return p;
     }
     return dest;
+  }
+
+  private canPlayBattleSfx(): boolean {
+    return !this.battleSfxSuppressed && this.sfxVolume > 0.001 && !this.effectivelyMuted;
+  }
+
+  private canPlayAlertSfx(): boolean {
+    return !this.battleSfxSuppressed && this.alertVolume > 0.001 && !this.effectivelyMuted;
   }
 
   private throttle(key: string, minGapMs: number): boolean {
@@ -98,6 +502,9 @@ class SpaceAudioEngine {
 
   public unlock(): void {
     this.ensureContext();
+    if (this.musicMode && this.activeMusicEl && this.activeMusicEl.paused && !this.effectivelyMuted && !this.musicMuted) {
+      this.safePlayActive(true);
+    }
   }
 
   public playWeapon(
@@ -119,6 +526,7 @@ class SpaceAudioEngine {
       | 'disruptor',
     pan = 0
   ): void {
+    if (!this.canPlayBattleSfx()) return;
     const gap =
       kind === 'flak' || kind === 'pointDefense'
         ? 90
@@ -272,6 +680,7 @@ class SpaceAudioEngine {
   }
 
   public playSupercannonCharge(): void {
+    if (!this.canPlayBattleSfx()) return;
     if (!this.throttle('super_charge', 900)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -295,7 +704,7 @@ class SpaceAudioEngine {
     osc.connect(lp);
     osc2.connect(lp);
     lp.connect(gain);
-    gain.connect(this.masterGain ?? ctx.destination);
+    gain.connect(this.getChannelDest(ctx, 'sfx'));
     osc.start(t);
     osc2.start(t);
     osc.stop(t + 1.52);
@@ -304,6 +713,7 @@ class SpaceAudioEngine {
   }
 
   public playExplosion(size: 'small' | 'medium' | 'large', pan = 0): void {
+    if (!this.canPlayBattleSfx()) return;
     const gap = size === 'small' ? 90 : size === 'medium' ? 120 : 180;
     if (!this.throttle(`exp_${size}`, gap)) return;
     const ctx = this.ensureContext();
@@ -350,6 +760,7 @@ class SpaceAudioEngine {
   }
 
   public playShieldRipple(pan = 0): void {
+    if (!this.canPlayBattleSfx()) return;
     if (!this.throttle('shield', 110)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -369,6 +780,7 @@ class SpaceAudioEngine {
   }
 
   public playArmorHit(pan = 0): void {
+    if (!this.canPlayBattleSfx()) return;
     if (!this.throttle('armor_hit', 120)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -392,6 +804,7 @@ class SpaceAudioEngine {
   }
 
   public playHullBreach(pan = 0): void {
+    if (!this.canPlayBattleSfx()) return;
     if (!this.throttle('hull_hit', 160)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -415,6 +828,7 @@ class SpaceAudioEngine {
   }
 
   public playSubsystemDisable(kind: 'engines' | 'weapons'): void {
+    if (!this.canPlayAlertSfx()) return;
     if (!this.throttle(`sub_${kind}`, 900)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -432,7 +846,7 @@ class SpaceAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.08 + 0.12);
       osc.connect(lp);
       lp.connect(gain);
-      gain.connect(this.masterGain ?? ctx.destination);
+      gain.connect(this.getChannelDest(ctx, 'alert'));
       osc.start(t + i * 0.08);
       osc.stop(t + i * 0.08 + 0.13);
     });
@@ -440,6 +854,7 @@ class SpaceAudioEngine {
   }
 
   public playFighterLaunch(): void {
+    if (!this.canPlayBattleSfx()) return;
     if (!this.throttle('f_launch', 280)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -452,13 +867,14 @@ class SpaceAudioEngine {
     gain.gain.setValueAtTime(0.032, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
     osc.connect(gain);
-    gain.connect(this.masterGain ?? ctx.destination);
+    gain.connect(this.getChannelDest(ctx, 'sfx'));
     osc.start(t);
     osc.stop(t + 0.22);
     this.trackVoice(0.22);
   }
 
   public playFighterDock(): void {
+    if (!this.canPlayBattleSfx()) return;
     if (!this.throttle('f_dock', 320)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -471,13 +887,14 @@ class SpaceAudioEngine {
     gain.gain.setValueAtTime(0.025, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
     osc.connect(gain);
-    gain.connect(this.masterGain ?? ctx.destination);
+    gain.connect(this.getChannelDest(ctx, 'sfx'));
     osc.start(t);
     osc.stop(t + 0.15);
     this.trackVoice(0.15);
   }
 
   public playRepairPulse(): void {
+    if (!this.canPlayBattleSfx()) return;
     if (!this.throttle('repair', 1100)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -490,13 +907,14 @@ class SpaceAudioEngine {
     gain.gain.setValueAtTime(0.02, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
     osc.connect(gain);
-    gain.connect(this.masterGain ?? ctx.destination);
+    gain.connect(this.getChannelDest(ctx, 'sfx'));
     osc.start(t);
     osc.stop(t + 0.32);
     this.trackVoice(0.32);
   }
 
   public playBoardingAlert(): void {
+    if (!this.canPlayAlertSfx()) return;
     if (!this.throttle('boarding', 1400)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -509,7 +927,7 @@ class SpaceAudioEngine {
       gain.gain.setValueAtTime(0.032, t + i * 0.11);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.11 + 0.09);
       osc.connect(gain);
-      gain.connect(this.masterGain ?? ctx.destination);
+      gain.connect(this.getChannelDest(ctx, 'alert'));
       osc.start(t + i * 0.11);
       osc.stop(t + i * 0.11 + 0.1);
     }
@@ -517,6 +935,7 @@ class SpaceAudioEngine {
   }
 
   public playRetreatChime(): void {
+    if (!this.canPlayAlertSfx()) return;
     if (!this.throttle('retreat', 900)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -529,13 +948,14 @@ class SpaceAudioEngine {
     gain.gain.setValueAtTime(0.04, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
     osc.connect(gain);
-    gain.connect(this.masterGain ?? ctx.destination);
+    gain.connect(this.getChannelDest(ctx, 'alert'));
     osc.start(t);
     osc.stop(t + 0.3);
     this.trackVoice(0.3);
   }
 
   public playCrossingTheT(): void {
+    if (!this.canPlayAlertSfx()) return;
     if (!this.throttle('crossing_t', 4500)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -548,7 +968,7 @@ class SpaceAudioEngine {
       gain.gain.setValueAtTime(0.05, t + i * 0.06);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.06 + 0.42);
       osc.connect(gain);
-      gain.connect(this.masterGain ?? ctx.destination);
+      gain.connect(this.getChannelDest(ctx, 'alert'));
       osc.start(t + i * 0.06);
       osc.stop(t + i * 0.06 + 0.45);
     });
@@ -556,6 +976,7 @@ class SpaceAudioEngine {
   }
 
   public playResupplyChime(): void {
+    if (!this.canPlayAlertSfx()) return;
     if (!this.throttle('resupply', 2000)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -568,7 +989,7 @@ class SpaceAudioEngine {
       gain.gain.setValueAtTime(0.024, t + i * 0.05);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.05 + 0.14);
       osc.connect(gain);
-      gain.connect(this.masterGain ?? ctx.destination);
+      gain.connect(this.getChannelDest(ctx, 'alert'));
       osc.start(t + i * 0.05);
       osc.stop(t + i * 0.05 + 0.16);
     });
@@ -576,6 +997,7 @@ class SpaceAudioEngine {
   }
 
   public playReinforcementHorn(): void {
+    if (!this.canPlayAlertSfx()) return;
     if (!this.throttle('reinf', 2500)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -592,7 +1014,7 @@ class SpaceAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
       osc.connect(lp);
       lp.connect(gain);
-      gain.connect(this.masterGain ?? ctx.destination);
+      gain.connect(this.getChannelDest(ctx, 'alert'));
       osc.start(t);
       osc.stop(t + 0.68);
     });
@@ -600,6 +1022,7 @@ class SpaceAudioEngine {
   }
 
   public playSiegeAlarm(): void {
+    if (!this.canPlayAlertSfx()) return;
     if (!this.throttle('siege', 4500)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -613,7 +1036,7 @@ class SpaceAudioEngine {
       gain.gain.setValueAtTime(0.045, t + i * 0.22);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.22 + 0.2);
       osc.connect(gain);
-      gain.connect(this.masterGain ?? ctx.destination);
+      gain.connect(this.getChannelDest(ctx, 'alert'));
       osc.start(t + i * 0.22);
       osc.stop(t + i * 0.22 + 0.21);
     }
@@ -621,6 +1044,7 @@ class SpaceAudioEngine {
   }
 
   public playUiClick(pitch = 620): void {
+    if (this.uiVolume <= 0.001 || this.effectivelyMuted) return;
     if (!this.throttle('ui', 40)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -633,13 +1057,14 @@ class SpaceAudioEngine {
     gain.gain.setValueAtTime(0.028, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
     osc.connect(gain);
-    gain.connect(this.masterGain ?? ctx.destination);
+    gain.connect(this.getChannelDest(ctx, 'ui'));
     osc.start(t);
     osc.stop(t + 0.06);
     this.trackVoice(0.06);
   }
 
   public playOrderConfirm(): void {
+    if (this.uiVolume <= 0.001 || this.effectivelyMuted) return;
     if (!this.throttle('order', 80)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -652,13 +1077,14 @@ class SpaceAudioEngine {
     gain.gain.setValueAtTime(0.032, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
     osc.connect(gain);
-    gain.connect(this.masterGain ?? ctx.destination);
+    gain.connect(this.getChannelDest(ctx, 'ui'));
     osc.start(t);
     osc.stop(t + 0.13);
     this.trackVoice(0.14);
   }
 
   public playVictory(): void {
+    if (this.uiVolume <= 0.001 || this.effectivelyMuted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const notes = [392, 493.88, 587.33, 783.99];
@@ -671,7 +1097,7 @@ class SpaceAudioEngine {
       gain.gain.setValueAtTime(0.055, t0 + idx * 0.12);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + idx * 0.12 + 0.5);
       osc.connect(gain);
-      gain.connect(this.masterGain ?? ctx.destination);
+      gain.connect(this.getChannelDest(ctx, 'ui'));
       osc.start(t0 + idx * 0.12);
       osc.stop(t0 + idx * 0.12 + 0.52);
     });
@@ -679,6 +1105,7 @@ class SpaceAudioEngine {
   }
 
   public playDefeat(): void {
+    if (this.uiVolume <= 0.001 || this.effectivelyMuted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const notes = [293.66, 261.63, 220.0, 174.61];
@@ -695,7 +1122,7 @@ class SpaceAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + idx * 0.15 + 0.55);
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(this.masterGain ?? ctx.destination);
+      gain.connect(this.getChannelDest(ctx, 'ui'));
       osc.start(t0 + idx * 0.15);
       osc.stop(t0 + idx * 0.15 + 0.58);
     });

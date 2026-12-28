@@ -818,12 +818,15 @@ function addRadarDish(
   scale: number,
   mats: FactionMaterialPack
 ): void {
-  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.45 * scale, 0.7 * scale, 2.2 * scale, 8), mats.hullDark);
-  pedestal.position.set(x, y + 1.1 * scale, z);
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.45 * scale, 0.72 * scale, 2.4 * scale, 8), mats.hullDark);
+  pedestal.position.set(x, y + 1.0 * scale, z);
   parent.add(pedestal);
-  const bar = addBox(parent, 0.85 * scale, 1.1 * scale, 4.6 * scale, x, y + 2.5 * scale, z, mats.turretMetal);
-  bar.rotation.y = 0.25;
-  addBox(parent, 0.35 * scale, 0.35 * scale, 4.9 * scale, x + 0.35 * scale, y + 2.5 * scale, z, mats.trim);
+  const dishGroup = new THREE.Group();
+  dishGroup.position.set(x, y + 2.35 * scale, z);
+  dishGroup.rotation.y = 0.25;
+  addBox(dishGroup, 0.85 * scale, 1.1 * scale, 4.6 * scale, 0, 0, 0, mats.turretMetal);
+  addBox(dishGroup, 0.35 * scale, 0.35 * scale, 4.9 * scale, 0.38 * scale, 0, 0, mats.trim);
+  parent.add(dishGroup);
 }
 
 function addVentralKeel(
@@ -951,9 +954,9 @@ function addBridgeTower(
 
   addWindowStrip(parent, x - len * 0.06, yBase + height * 0.62, z + width * 0.42, len * 0.58, 4, mats, height * 0.085);
   addWindowStrip(parent, x - len * 0.06, yBase + height * 0.62, z - width * 0.42, len * 0.58, 4, mats, height * 0.085);
-  addRadarDish(parent, x - len * 0.08, yBase + height * 1.18, z, Math.max(0.7, width * 0.068), mats);
-  addAntenna(parent, x - len * 0.20, yBase + height * 1.12, z + width * 0.28, height * 0.62, mats);
-  addAntenna(parent, x - len * 0.20, yBase + height * 1.12, z - width * 0.28, height * 0.48, mats);
+  addRadarDish(parent, x - len * 0.08, yBase + height * 1.08, z, Math.max(0.7, width * 0.068), mats);
+  addAntenna(parent, x - len * 0.20, yBase + height * 1.08, z + width * 0.28, height * 0.62, mats);
+  addAntenna(parent, x - len * 0.20, yBase + height * 1.08, z - width * 0.28, height * 0.48, mats);
 }
 
 /** High-clarity sculpted naval artillery turret: stepped barbette, sloped cupola, rangefinder ears, bustle, recoil sleeves, bore evacuators & muzzle brakes. */
@@ -1280,8 +1283,8 @@ function buildImperatorDreadnought(body: THREE.Group, mats: FactionMaterialPack,
 
   // Triple-tier Imperial Cathedral Bridge + twin secondary sensor masts
   addBridgeTower(body, -46, 6.5, 0, 34, 24, 20, mats);
-  addRadarDish(body, -16, 10.6, 18, 1.15, mats);
-  addRadarDish(body, -16, 10.6, -18, 1.15, mats);
+  addRadarDish(body, -16, 9.2, 18, 1.15, mats);
+  addRadarDish(body, -16, 9.2, -18, 1.15, mats);
 
   // Crisp Dreadnought decals: crossed-cannon crests, "BB-01 / IMPERATOR" IDs, kill-hash pennants & trench vents
   // Main fork top = 8.55; crimson plate top = 9.46
@@ -1355,7 +1358,10 @@ function buildAlphaCarrier(body: THREE.Group, mats: FactionMaterialPack, glows: 
   const aftBlast = addBox(body, 1.8, 2.8, 20, -34, 0.1, 0, mats.turretMetal);
   aftBlast.rotation.z = -0.36;
   addDecalPlate(body, getHullMarkingStripTexture('reactor_warn', 'vanati'), 3.8, 24, -47.6, 10.42, 0, Math.PI / 2);
-  addBox(body, 6.5, 1.6, 30, 12, 8.2, 0, mats.turretMetal);
+  addBox(body, 6.5, 1.6, 32, 12, 8.2, 0, mats.turretMetal);
+  for (const s of [-1, 1] as const) {
+    addBox(body, 5.4, 3.6, 3.0, 12, 6.2, s * 14.5, mats.hullDark);
+  }
   // Heavy underside cross-bracing keel trusses connecting twin hulls
   for (const kx of [-44, -12, 20, 44]) {
     addBox(body, 8.5, 3.8, 34, kx, -5.2, 0, mats.hullDark);
@@ -1986,10 +1992,10 @@ function buildGhostCorvette(unit: UnitDef, body: THREE.Group, mats: FactionMater
     addBox(body, unit.length * 0.36, 0.48, 1.15, hl * 0.08, 3.05, s * hw * 0.54, mats.energyAccent);
     addBox(body, unit.length * 0.30, 0.42, 0.9, -hl * 0.36, 3.05, s * hw * 0.64, mats.trim);
     addWindowStrip(body, -hl * 0.06, 0.8, s * hw * 0.88, unit.length * 0.34, 5, mats, 0.48);
-    // Outward-canted stealth tail stabilizer fins
+    // Outward-canted stealth tail stabilizer fins with flush leading-edge glow strip
     const tail = addBox(body, unit.length * 0.24, 2.8, 0.55, -hl * 0.68, 2.8, s * hw * 0.66, mats.hull);
     tail.rotation.x = s * 0.45;
-    addBox(body, unit.length * 0.16, 0.38, 0.58, -hl * 0.70, 3.85, s * hw * 0.78, mats.energyAccent);
+    addBox(tail, unit.length * 0.16, 0.36, 0.62, 0, 1.28, 0, mats.energyAccent);
     addBox(body, 4.4, 2.2, 4.2, -hl * 0.94, 0.1, s * hw * 0.26, mats.hullDark);
     addEngineNozzle(body, -hl, 0.1, s * hw * 0.26, 1.4, 3.8, mats, glows);
   }
@@ -2490,14 +2496,14 @@ function buildGenericUnitSilhouette(unit: UnitDef, body: THREE.Group, mats: Fact
     const coreHull = new THREE.Mesh(
       makeExtrudedPolyXZ(
         [
-          [hl * 1.02, -hw * 0.24],
-          [hl * 0.90, -hw * 0.86],
+          [hl * 0.56, -hw * 0.22],
+          [hl * 0.42, -hw * 0.96],
           [-hl * 0.88, -hw * 0.94],
           [-hl, -hw * 0.36],
           [-hl, hw * 0.36],
           [-hl * 0.88, hw * 0.94],
-          [hl * 0.42, hw * 0.96],
-          [hl * 0.56, hw * 0.22],
+          [hl * 0.90, hw * 0.86],
+          [hl * 1.02, hw * 0.24],
         ],
         11.2,
         1.5
@@ -2545,7 +2551,7 @@ function buildGenericUnitSilhouette(unit: UnitDef, body: THREE.Group, mats: Fact
     }
     addBroadsideCasemates(body, -hl * 0.52, hl * 0.28, 1.6, hw * 0.96, 5, 1.15, mats);
     addVanatiDomeBridge(body, -hl * 0.42, 7.5, hw * 0.46, 1.5, mats, glows);
-    addRadarDish(body, -hl * 0.70, 7.4, -hw * 0.36, 1.0, mats);
+    addRadarDish(body, -hl * 0.70, 6.7, -hw * 0.36, 1.0, mats);
     for (const z of [-hw * 0.64, -hw * 0.24, hw * 0.24, hw * 0.64]) {
       addEngineNozzle(body, -hl, 0.4, z, 4.6, 9.6, mats, glows);
     }
@@ -3255,6 +3261,40 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       ? 3.6
       : 2.6);
 
+  // Collect solid hull meshes once so every turret seats flush onto its actual 3D deck surface
+  body.updateMatrixWorld(true);
+  const deckMeshes: THREE.Mesh[] = [];
+  body.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData?.isDecal || obj.userData?.isAfterburner || obj.userData?.isNavLight) return;
+    const mat = obj.material as THREE.Material & { transparent?: boolean; opacity?: number; depthWrite?: boolean };
+    if (mat?.blending === THREE.AdditiveBlending) return;
+    if (mat?.transparent && mat.opacity !== undefined && mat.opacity <= 0.35) return;
+    if (mat?.depthWrite === false) return;
+    deckMeshes.push(obj);
+  });
+  const turretRay = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDown = new THREE.Vector3(0, -1, 0);
+
+  const sampleDeckY = (tx: number, tz: number, fallbackY: number): number => {
+    if (deckMeshes.length === 0) return fallbackY;
+    const savedSides: THREE.Side[] = [];
+    for (let i = 0; i < deckMeshes.length; i++) {
+      const m = deckMeshes[i].material as THREE.Material & { side?: THREE.Side };
+      savedSides.push(m.side ?? THREE.FrontSide);
+      m.side = THREE.DoubleSide;
+    }
+    rayOrigin.set(tx, 200, tz);
+    turretRay.set(rayOrigin, rayDown);
+    const hits = turretRay.intersectObjects(deckMeshes, false);
+    for (let i = 0; i < deckMeshes.length; i++) {
+      const m = deckMeshes[i].material as THREE.Material & { side?: THREE.Side };
+      m.side = savedSides[i];
+    }
+    return hits.length > 0 ? hits[0].point.y - 0.06 : fallbackY;
+  };
+
   unit.hardpoints.forEach((hp, idx) => {
     if (!hp.hasTurret || unit.isStarfighter) return;
     const tSize =
@@ -3264,14 +3304,17 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
         ? 2.4
         : 1.75;
     const rig = buildTurretMesh(tSize, hp.weaponId.includes('plasma') || hp.weaponId.includes('flak') || hp.weaponId.includes('railgun'), mats);
-    rig.pivot.position.set(hp.x / shipScale, baseTurretY, hp.y / shipScale);
+    const tx = hp.x / shipScale;
+    const tz = hp.y / shipScale;
+    const seatedY = sampleDeckY(tx, tz, baseTurretY);
+    rig.pivot.position.set(tx, seatedY, tz);
     body.add(rig.pivot);
     turrets.push({
       pivot: rig.pivot,
       barrelGroup: rig.barrelGroup,
       hardpointIndex: idx,
       muzzleLocalDist: rig.muzzleDist * shipScale,
-      localOffset: new THREE.Vector3(hp.x, (baseTurretY + tSize * 0.58) * shipScale, hp.y),
+      localOffset: new THREE.Vector3(hp.x, (seatedY + tSize * 0.58) * shipScale, hp.y),
     });
   });
 

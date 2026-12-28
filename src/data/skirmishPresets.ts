@@ -12,6 +12,33 @@ export type CustomSkirmishFleets = Record<FactionId, SkirmishFleetEntry[]>;
 export type SkirmishPresetId = 'balanced' | 'capital_duel' | 'swarm' | 'clear';
 
 export const MAX_COUNT_PER_UNIT = 10;
+export const MAX_LOADOUT_TYPES = 10;
+export const DEFAULT_SKIRMISH_CREDITS = 2400;
+
+export function clampLoadout(unitIds: string[], faction: FactionId): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of unitIds) {
+    if (out.length >= MAX_LOADOUT_TYPES) break;
+    if (seen.has(id)) continue;
+    const def = UNITS[id];
+    if (!def || def.faction !== faction || def.shipClass === 'base' || def.shipClass === 'structure') continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+export function getSlotLoadout(slot: Pick<SkirmishSlotConfig, 'faction' | 'fleet' | 'loadout'>): string[] {
+  const explicit = slot.loadout ? clampLoadout(slot.loadout, slot.faction) : [];
+  if (explicit.length > 0) return explicit;
+  const fromFleet = clampLoadout(slot.fleet.map((e) => e.unitId), slot.faction);
+  if (fromFleet.length > 0) return fromFleet;
+  return clampLoadout(
+    getSkirmishRoster(slot.faction).map((u) => u.id),
+    slot.faction,
+  );
+}
 
 const CLASS_ORDER: Record<ShipClass, number> = {
   capital: 0,
@@ -157,12 +184,18 @@ export interface SkirmishSlotConfig {
   avatarId: string;
   preset: SkirmishPresetId;
   fleet: SkirmishFleetEntry[];
+  /** Up to 10 unique ship classes chosen for in-battle credit reinforcements. */
+  loadout?: string[];
 }
 
 export interface MultiSkirmishConfig {
   teamSize: SkirmishTeamSize;
   allies: SkirmishSlotConfig[];
   enemies: SkirmishSlotConfig[];
+  /** Credits awarded to each faction at battle start for reinforcement warp-ins. */
+  startingCredits?: number;
+  /** Toggle for the 3 central capture zones in Skirmish mode. */
+  captureZonesEnabled?: boolean;
 }
 
 const DEFAULT_ALLY_AVATARS: Record<FactionId, string[]> = {
@@ -212,6 +245,8 @@ export function createDefaultMultiSkirmishConfig(
   for (let i = 0; i < teamSize; i++) {
     const allyPreset = defaultPresets[i % defaultPresets.length];
     const enemyPreset = defaultPresets[i % defaultPresets.length];
+    const allyFleet = buildSkirmishPreset(playerFaction, allyPreset);
+    const enemyFleet = buildSkirmishPreset(enemyFaction, enemyPreset);
     allies.push({
       id: `ally_${i}`,
       label: i === 0 ? 'You (Cmdr 1)' : `Allied AI ${i + 1}`,
@@ -219,7 +254,8 @@ export function createDefaultMultiSkirmishConfig(
       faction: playerFaction,
       avatarId: i === 0 && playerAvatar ? playerAvatar : DEFAULT_ALLY_AVATARS[playerFaction][i % 6],
       preset: allyPreset,
-      fleet: buildSkirmishPreset(playerFaction, allyPreset),
+      fleet: allyFleet,
+      loadout: clampLoadout(allyFleet.map((e) => e.unitId), playerFaction),
     });
     enemies.push({
       id: `enemy_${i}`,
@@ -228,10 +264,17 @@ export function createDefaultMultiSkirmishConfig(
       faction: enemyFaction,
       avatarId: i === 0 && enemyAvatar ? enemyAvatar : DEFAULT_ALLY_AVATARS[enemyFaction][i % 6],
       preset: enemyPreset,
-      fleet: buildSkirmishPreset(enemyFaction, enemyPreset),
+      fleet: enemyFleet,
+      loadout: clampLoadout(enemyFleet.map((e) => e.unitId), enemyFaction),
     });
   }
-  return { teamSize, allies, enemies };
+  return {
+    teamSize,
+    allies,
+    enemies,
+    startingCredits: DEFAULT_SKIRMISH_CREDITS,
+    captureZonesEnabled: true,
+  };
 }
 
 export function resizeMultiSkirmishConfig(
@@ -249,6 +292,7 @@ export function resizeMultiSkirmishConfig(
           isPlayer: i === 0,
           faction: playerFaction,
           label: i === 0 ? 'You (Cmdr 1)' : `Allied AI ${i + 1}`,
+          loadout: clampLoadout(prev.allies[i].loadout ?? prev.allies[i].fleet.map((e) => e.unitId), playerFaction),
         }
       : slot,
   );
@@ -259,10 +303,20 @@ export function resizeMultiSkirmishConfig(
           faction: enemyFaction,
           label: i === 0 ? 'Enemy Cmdr 1' : `Enemy AI ${i + 1}`,
           fleet: prev.enemies[i].faction === enemyFaction ? prev.enemies[i].fleet : buildSkirmishPreset(enemyFaction, prev.enemies[i].preset),
+          loadout:
+            prev.enemies[i].faction === enemyFaction
+              ? clampLoadout(prev.enemies[i].loadout ?? prev.enemies[i].fleet.map((e) => e.unitId), enemyFaction)
+              : clampLoadout(buildSkirmishPreset(enemyFaction, prev.enemies[i].preset).map((e) => e.unitId), enemyFaction),
           avatarId: prev.enemies[i].faction === enemyFaction ? prev.enemies[i].avatarId : DEFAULT_ALLY_AVATARS[enemyFaction][i % 6],
         }
       : slot,
   );
-  return { teamSize: nextSize, allies, enemies };
+  return {
+    teamSize: nextSize,
+    allies,
+    enemies,
+    startingCredits: prev.startingCredits ?? DEFAULT_SKIRMISH_CREDITS,
+    captureZonesEnabled: prev.captureZonesEnabled ?? true,
+  };
 }
 

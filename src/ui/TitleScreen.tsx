@@ -5,7 +5,9 @@ import {
   ChevronRight,
   Compass,
   Crosshair,
+  Globe,
   Images,
+  Lock,
   LogOut,
   Play,
   Settings,
@@ -20,7 +22,7 @@ import {
 import { SkirmishSetupView } from './SkirmishSetupModal';
 import { audio } from '../engine/audio';
 
-type MenuStage = 'home' | 'conquest_faction' | 'skirmish_setup';
+type MenuStage = 'home' | 'conquest_system' | 'conquest_faction' | 'skirmish_setup';
 
 interface TitleScreenProps {
   faction: FactionId;
@@ -158,6 +160,7 @@ export function TitleScreen({
 }: TitleScreenProps) {
   const [stage, setStage] = useState<MenuStage>('home');
   const [hoveredSide, setHoveredSide] = useState<FactionId | null>(null);
+  const [hoveredSystem, setHoveredSystem] = useState<'erebus' | 'gautalos' | 'unknown' | null>(null);
   const [exitConfirm, setExitConfirm] = useState(false);
   const [exited, setExited] = useState(false);
   const [skirmishConfig, setSkirmishConfig] = useState<MultiSkirmishConfig>(() =>
@@ -220,6 +223,279 @@ export function TitleScreen({
           setStage('home');
         }}
       />
+    );
+  }
+
+  // ============================================================================
+  // STAGE 1.5: GALACTIC CONQUEST — 3 SOLAR SYSTEM SELECTOR
+  // ============================================================================
+  if (stage === 'conquest_system') {
+    const systems: Array<{
+      id: 'erebus' | 'gautalos' | 'unknown';
+      name: string;
+      eyebrow: string;
+      subline: string;
+      status: string;
+      playable: boolean;
+      tags: string[];
+      watermark: string;
+      radial: string;
+      orbColor: string;
+      ringColor: string;
+      accentClass: string;
+      badgeClass: string;
+      glowShadow: string;
+    }> = [
+      {
+        id: 'erebus',
+        name: 'Erebus Solar System',
+        eyebrow: 'Active Theater · Main Battle Zone',
+        subline: 'Forty-seven contested worlds across the Obsidian Rift. Three rival empires fight for industrial dominance.',
+        status: 'ACTIVE WAR',
+        playable: true,
+        tags: ['47 Sectors', '3 Factions', 'Playable Now'],
+        watermark: 'EREBUS',
+        radial: 'radial-gradient(ellipse at 50% 34%, rgba(245,158,11,0.34) 0%, rgba(14,76,122,0.58) 46%, #050810 92%)',
+        orbColor: 'radial-gradient(circle at 35% 32%, #fde68a 0%, #f59e0b 32%, #b45309 68%, #1e1005 100%)',
+        ringColor: 'rgba(251,191,36,0.55)',
+        accentClass: 'text-amber-300',
+        badgeClass: 'border-amber-400/70 bg-amber-950/65 text-amber-200',
+        glowShadow: '0 0 70px rgba(245,158,11,0.35)',
+      },
+      {
+        id: 'gautalos',
+        name: 'Gautalos Solar System',
+        eyebrow: 'Outer Frontier · Survey Pending',
+        subline: 'Resource-rich binary expanse slated for future expansion. New factions and theaters are being charted.',
+        status: 'COMING SOON',
+        playable: false,
+        tags: ['Binary Star', 'Locked Theater', 'Future Update'],
+        watermark: 'GAUTALOS',
+        radial: 'radial-gradient(ellipse at 50% 34%, rgba(56,189,248,0.22) 0%, rgba(15,35,62,0.55) 48%, #04070e 92%)',
+        orbColor: 'radial-gradient(circle at 35% 32%, #bae6fd 0%, #38bdf8 34%, #0c4a6e 72%, #041321 100%)',
+        ringColor: 'rgba(56,189,248,0.38)',
+        accentClass: 'text-sky-300',
+        badgeClass: 'border-sky-400/45 bg-sky-950/55 text-sky-200',
+        glowShadow: '0 0 55px rgba(56,189,248,0.22)',
+      },
+      {
+        id: 'unknown',
+        name: 'Unknown Solar System',
+        eyebrow: 'Deep Space · Signal Lost',
+        subline: 'Navigational beacons cease beyond the rift threshold. No reconnaissance data available yet.',
+        status: 'UNCHARTED',
+        playable: false,
+        tags: ['No Telemetry', 'Locked', 'Classified'],
+        watermark: 'UNKNOWN',
+        radial: 'radial-gradient(ellipse at 50% 34%, rgba(139,92,246,0.22) 0%, rgba(28,18,48,0.52) 48%, #04050b 92%)',
+        orbColor: 'radial-gradient(circle at 35% 32%, #cbd5e1 0%, #475569 30%, #1e1b4b 72%, #05050a 100%)',
+        ringColor: 'rgba(167,139,250,0.3)',
+        accentClass: 'text-purple-300',
+        badgeClass: 'border-purple-400/40 bg-purple-950/50 text-purple-200',
+        glowShadow: '0 0 50px rgba(139,92,246,0.2)',
+      },
+    ];
+
+    return (
+      <div
+        ref={hostRef}
+        className="fixed inset-0 z-30 flex flex-col bg-[#04070d] overflow-hidden"
+        onMouseMove={onMouseMove}
+      >
+        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+          {systems.map((sys) => {
+            const isHovered = hoveredSystem === sys.id;
+            const otherHovered = hoveredSystem !== null && hoveredSystem !== sys.id;
+            return (
+              <div
+                key={sys.id}
+                role="button"
+                tabIndex={sys.playable ? 0 : -1}
+                aria-disabled={!sys.playable}
+                data-testid={`select-system-${sys.id}`}
+                onMouseEnter={() => {
+                  setHoveredSystem(sys.id);
+                  if (sys.playable) audio.playUiClick(580);
+                }}
+                onMouseLeave={() => setHoveredSystem(null)}
+                onClick={() => {
+                  if (!sys.playable) {
+                    audio.playUiClick(300);
+                    return;
+                  }
+                  audio.unlock();
+                  audio.playOrderConfirm();
+                  setStage('conquest_faction');
+                }}
+                onKeyDown={(e) => {
+                  if (!sys.playable) return;
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    audio.unlock();
+                    audio.playOrderConfirm();
+                    setStage('conquest_faction');
+                  }
+                }}
+                style={{
+                  flexGrow: isHovered ? (sys.playable ? 1.14 : 1.04) : otherHovered ? 0.94 : 1,
+                  flexBasis: 0,
+                  transition: 'flex-grow 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
+                  opacity: sys.playable ? (otherHovered ? 0.72 : 1) : isHovered ? 0.82 : 0.62,
+                }}
+                className={`relative h-full min-w-0 overflow-hidden isolate select-none focus:outline-none group ${
+                  sys.playable ? 'cursor-pointer' : 'cursor-not-allowed'
+                }`}
+              >
+                {/* Backdrop */}
+                <div className="absolute inset-0" style={{ background: sys.radial }} />
+
+                {/* Subtle grid lines */}
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-20"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.12) 1px, transparent 1px)',
+                    backgroundSize: '48px 48px',
+                  }}
+                />
+
+                {/* Watermark */}
+                <div
+                  className="pointer-events-none absolute inset-x-0 top-[13%] text-center font-black uppercase tracking-[0.22em] text-[34px] sm:text-[48px] xl:text-[64px] leading-none whitespace-nowrap overflow-hidden text-white/[0.06]"
+                  style={{
+                    transform: 'translate3d(calc(var(--mx, 0) * -5px), calc(var(--my, 0) * -3px), 0)',
+                  }}
+                >
+                  {sys.watermark}
+                </div>
+
+                {/* Stylized Solar System Orbital Emblem */}
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-[18%]">
+                  <div
+                    className="relative w-52 h-52 sm:w-64 sm:h-64 flex items-center justify-center transition-transform duration-500 group-hover:scale-105"
+                    style={{
+                      transform: 'translate3d(calc(var(--mx, 0) * 6px), calc(var(--my, 0) * 4px), 0)',
+                    }}
+                  >
+                    <div
+                      className="absolute inset-0 rounded-full border border-dashed"
+                      style={{ borderColor: sys.ringColor }}
+                    />
+                    <div
+                      className="absolute inset-6 rounded-full border"
+                      style={{ borderColor: sys.ringColor, opacity: 0.7 }}
+                    />
+                    <div
+                      className="absolute inset-12 rounded-full border"
+                      style={{ borderColor: sys.ringColor, opacity: 0.45 }}
+                    />
+                    {/* Central Star */}
+                    <div
+                      className="w-20 h-20 rounded-full"
+                      style={{
+                        background: sys.orbColor,
+                        boxShadow: sys.glowShadow,
+                      }}
+                    />
+                    {/* Orbiting node dots */}
+                    <div
+                      className="absolute top-3 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-slate-200/80 shadow"
+                    />
+                    <div
+                      className="absolute bottom-8 right-6 w-2.5 h-2.5 rounded-full bg-slate-300/70 shadow"
+                    />
+                    {sys.id === 'unknown' && (
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <span className="text-4xl font-mono-hud font-black text-slate-100/80 drop-shadow-lg">?</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bottom Scrim */}
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[56%]"
+                  style={{
+                    background:
+                      'linear-gradient(180deg, transparent 0%, rgba(5,8,15,0.84) 44%, rgba(5,8,15,0.98) 100%)',
+                  }}
+                />
+
+                {/* Info & CTA */}
+                <div className="absolute inset-x-0 bottom-[64px] flex flex-col items-center text-center px-5 z-10">
+                  <span
+                    className={`mb-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] font-mono-hud uppercase tracking-[0.2em] border ${sys.badgeClass}`}
+                  >
+                    {sys.playable ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                    {sys.status}
+                  </span>
+                  <div className={`text-[10px] font-mono-hud uppercase tracking-[0.2em] mb-1 ${sys.accentClass}`}>
+                    {sys.eyebrow}
+                  </div>
+                  <h2 className="text-xl sm:text-2xl xl:text-[27px] font-black uppercase tracking-[0.06em] text-slate-50 leading-tight">
+                    {sys.name}
+                  </h2>
+                  <p className="mt-2 text-xs text-slate-300/90 max-w-xs leading-relaxed">
+                    {sys.subline}
+                  </p>
+                  <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-[10px] font-mono-hud uppercase tracking-wider">
+                    {sys.tags.map((t) => (
+                      <span
+                        key={t}
+                        className="px-2 py-0.5 border border-slate-700/80 bg-slate-950/65 text-slate-200"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                  {sys.playable ? (
+                    <div className="mt-4 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.14em] flex items-center gap-2 hud-btn-primary-thanaric transition-transform duration-200 group-hover:scale-105">
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      Enter Erebus Theater
+                      <ChevronRight className="w-4 h-4" />
+                    </div>
+                  ) : (
+                    <div className="mt-4 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.14em] flex items-center gap-2 border border-slate-700 bg-slate-900/70 text-slate-400">
+                      <Lock className="w-3.5 h-3.5" />
+                      {sys.id === 'gautalos' ? 'Sector Locked — Coming Soon' : 'No Data Available'}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Column Dividers */}
+          <div className="hidden md:block absolute top-0 bottom-0 left-1/3 -translate-x-1/2 w-[1px] bg-gradient-to-b from-transparent via-amber-400/55 to-transparent pointer-events-none z-20" />
+          <div className="hidden md:block absolute top-0 bottom-0 left-2/3 -translate-x-1/2 w-[1px] bg-gradient-to-b from-transparent via-sky-400/40 to-transparent pointer-events-none z-20" />
+        </div>
+
+        {/* Top Header Overlay */}
+        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-6 py-4 pointer-events-none">
+          <button
+            type="button"
+            onClick={() => {
+              audio.playUiClick();
+              setStage('home');
+            }}
+            className="pointer-events-auto hud-btn px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back
+          </button>
+
+          <div className="text-center">
+            <div className="text-[10px] font-mono-hud uppercase tracking-[0.32em] text-slate-300/85">
+              Galactic Conquest
+            </div>
+            <div className="text-lg font-bold uppercase tracking-[0.18em] text-slate-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+              Select Solar System
+            </div>
+          </div>
+
+          <div className="w-[82px]" />
+        </div>
+      </div>
     );
   }
 
@@ -487,7 +763,7 @@ export function TitleScreen({
             type="button"
             onClick={() => {
               audio.playUiClick();
-              setStage('home');
+              setStage('conquest_system');
             }}
             className="pointer-events-auto hud-btn px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
           >
@@ -609,7 +885,7 @@ export function TitleScreen({
             onClick={() => {
               audio.unlock();
               audio.playOrderConfirm();
-              setStage('conquest_faction');
+              setStage('conquest_system');
             }}
             className="group relative w-full px-6 py-3.5 bg-gradient-to-r from-[#2c1211]/95 via-[#0d2619]/95 to-[#0d2438]/95 border border-slate-400/60 hover:border-amber-300/90 text-slate-50 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
           >

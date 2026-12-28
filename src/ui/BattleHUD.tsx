@@ -30,6 +30,7 @@ import { WEAPONS, getWeaponTag } from '../data/weapons';
 import { renderShipPreview } from '../render/shipSprites';
 import type { CommsMessage } from '../engine/comms';
 import { getAdmiralProfile } from '../engine/admirals';
+import type { BattleAdmiralStatus, CaptureZone } from '../engine/simulation';
 import { useAnimatedPresence } from './AnimatedPresence';
 import { CommsBanner } from './CommsBanner';
 import { FormationPresetMenu } from './FormationPresetMenu';
@@ -95,6 +96,11 @@ export interface BattleHUDSnapshot {
   autoResolveFavored?: FactionId | null;
   autoResolveRatio?: number;
   killCam?: KillCamHudState | null;
+  isSkirmishLoadoutBattle?: boolean;
+  skirmishLoadout?: string[];
+  captureZones?: CaptureZone[];
+  battleAdmirals?: BattleAdmiralStatus[];
+  selectedDelegatedCount?: number;
 }
 
 interface BattleHUDProps {
@@ -120,6 +126,9 @@ interface BattleHUDProps {
   onAutoResolve?: () => void;
   onRecallGroup: (num: number) => void;
   onOpenPauseMenu: () => void;
+  onSummonReinforcement?: (unitId: string) => void;
+  onDelegateSelected?: (admiralId: string) => void;
+  onReclaimSelected?: () => void;
 }
 
 function UnitInfoPortrait({ unitId }: { unitId: string }) {
@@ -173,8 +182,12 @@ export function BattleHUD({
   onAutoResolve,
   onRecallGroup,
   onOpenPauseMenu,
+  onSummonReinforcement,
+  onDelegateSelected,
+  onReclaimSelected,
 }: BattleHUDProps) {
   const [feedExpanded, setFeedExpanded] = useState(true);
+  const [reinforceExpanded, setReinforceExpanded] = useState(false);
   const primary = snap.primarySelected;
   const primaryDef = primary ? UNITS[primary.unitId] : null;
   const mins = Math.floor(snap.elapsed / 60);
@@ -390,6 +403,38 @@ export function BattleHUD({
           )}
         </div>
 
+        {/* Top-center Skirmish 3-Zone Capture Strip */}
+        {snap.captureZones && snap.captureZones.length > 0 && (
+          <div
+            data-testid="capture-zones-hud"
+            className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-3 py-1.5 flex items-center gap-2 pointer-events-auto shrink-0`}
+          >
+            {snap.captureZones.map((z) => {
+              const isAllied = z.owner === playerFaction;
+              const isEnemy = z.owner === snap.enemyFaction;
+              const tone = z.contested
+                ? 'border-amber-400/80 bg-amber-950/60 text-amber-200'
+                : isAllied
+                  ? 'border-sky-400/80 bg-sky-950/70 text-sky-200'
+                  : isEnemy
+                    ? 'border-red-400/80 bg-red-950/65 text-red-200'
+                    : 'border-slate-600/80 bg-slate-900/75 text-slate-300';
+              return (
+                <div
+                  key={z.id}
+                  title={`${z.label}: ${z.contested ? 'Contested' : z.owner ? (isAllied ? 'Allied (+7.5 cr/s)' : 'Hostile') : 'Neutral'} (${Math.round(Math.abs(z.progress))}%)`}
+                  className={`px-2 py-0.5 text-[10px] font-mono-hud font-bold border flex items-center gap-1.5 ${tone}`}
+                >
+                  <span>{z.label[0]}</span>
+                  <span className="text-[9px] font-normal opacity-90">
+                    {z.contested ? '!' : `${Math.round(Math.abs(z.progress))}%`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* Top-right utility, speed controls, & Live Combat Feed */}
         <div className="flex flex-col items-end gap-2">
           <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-1.5 py-1 flex items-center gap-1 pointer-events-auto`} style={{ animationDelay: '70ms' }}>
@@ -592,6 +637,59 @@ export function BattleHUD({
               />
             </div>
           )}
+          {/* Skirmish 10-Ship Loadout Reinforcements Deck */}
+          {snap.isSkirmishLoadoutBattle && snap.skirmishLoadout && snap.skirmishLoadout.length > 0 && onSummonReinforcement && (
+            <div className={`hud-panel hud-scan-panel ${scanClass} pointer-events-auto max-w-[680px]`}>
+              <button
+                type="button"
+                data-testid="toggle-reinforcements-btn"
+                onClick={() => {
+                  audio.playUiClick();
+                  setReinforceExpanded((v) => !v);
+                }}
+                className="w-full px-3 py-1 flex items-center justify-between gap-4 text-[10px] font-mono-hud uppercase tracking-wider text-slate-200 hover:text-white cursor-pointer"
+              >
+                <span>
+                  Reinforcements ({snap.skirmishLoadout.length}/10) ·{' '}
+                  <span className="text-amber-300 font-bold">{Math.floor(snap.credits)} cr</span>
+                </span>
+                {reinforceExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+              </button>
+              {reinforceExpanded && (
+                <div
+                  data-testid="skirmish-reinforcements-grid"
+                  className="px-2 pb-2 pt-1 border-t border-slate-800/80 flex flex-wrap justify-center gap-1"
+                >
+                  {snap.skirmishLoadout.map((uid) => {
+                    const def = UNITS[uid];
+                    if (!def) return null;
+                    const canAfford = snap.credits >= def.cost;
+                    return (
+                      <button
+                        key={uid}
+                        type="button"
+                        disabled={!canAfford}
+                        data-testid={`reinforce-btn-${uid}`}
+                        onClick={() => onSummonReinforcement(uid)}
+                        title={`Warp in ${def.name} (${def.shipClass}) for ${def.cost} Credits`}
+                        className={`px-2 py-1 text-[10px] font-mono-hud border text-left transition-colors ${
+                          canAfford
+                            ? 'border-sky-400/60 bg-sky-950/60 hover:bg-sky-900/75 text-slate-100 cursor-pointer'
+                            : 'border-slate-800 bg-slate-950/70 text-slate-500 opacity-55 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="font-semibold truncate max-w-[110px]">{def.name}</div>
+                        <div className={canAfford ? 'text-amber-300 text-[9px]' : 'text-slate-600 text-[9px]'}>
+                          {def.cost} cr
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
         <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-bottom px-2 py-1.5 flex flex-col items-center gap-1 pointer-events-auto`} style={{ animationDelay: '140ms' }}>
           <div className="flex items-center gap-1">
             <OrderBtn
@@ -858,6 +956,46 @@ export function BattleHUD({
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">
                     {Array.from(new Set(primaryDef.hardpoints.map((h) => WEAPONS[h.weaponId]?.name))).join(' · ')}
+                  </div>
+                </div>
+              )}
+              {/* Battle Admiral Sub-Commander Delegation */}
+              {snap.battleAdmirals && snap.battleAdmirals.length > 0 && onDelegateSelected && (
+                <div className="border-t border-slate-800/80 pt-1.5 space-y-1">
+                  <div className="flex items-center justify-between text-[9px] font-mono-hud uppercase tracking-wider text-slate-400">
+                    <span>Delegate Selected ({snap.selectedCount})</span>
+                    {(snap.selectedDelegatedCount ?? 0) > 0 && onReclaimSelected && (
+                      <button
+                        type="button"
+                        data-testid="reclaim-delegation-btn"
+                        onClick={() => {
+                          audio.playUiClick(460);
+                          onReclaimSelected();
+                        }}
+                        className="text-amber-300 hover:text-amber-100 underline cursor-pointer"
+                      >
+                        Reclaim ({snap.selectedDelegatedCount})
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {snap.battleAdmirals.map((adm) => (
+                      <button
+                        key={adm.admiralId}
+                        type="button"
+                        data-testid={`delegate-to-${adm.admiralId}`}
+                        onClick={() => {
+                          audio.playOrderConfirm();
+                          onDelegateSelected(adm.admiralId);
+                        }}
+                        title={`Delegate selected ships to ${adm.name} (${adm.rankLabel}) — ${adm.usedPoints}/${adm.commandCap} command pts`}
+                        className="px-1.5 py-0.5 text-[9px] font-mono-hud border bg-slate-900/80 hover:bg-slate-800 text-slate-100 cursor-pointer flex items-center gap-1"
+                        style={{ borderColor: adm.accentColor }}
+                      >
+                        <span className="truncate max-w-[82px]">{adm.name.split(' ').pop()}</span>
+                        <span className="text-slate-400">{adm.usedPoints}/{adm.commandCap}</span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}

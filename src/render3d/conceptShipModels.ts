@@ -476,10 +476,15 @@ export const CONCEPT_SHIP_BUILDERS: Record<string, BuilderFn> = {
     // Long OPEN recessed illuminated central flight deck runway
     box(112, 1.8, 16.5, -2, -1.6, 0, mats.deck, body);
     kit.addDecalPlate(body, kit.getRunwayTex('05'), 108, 15.6, -2, -0.62, 0, 0, true);
-    // Overhead launch gantry arches framing the open channel
+    // Overhead launch gantry arches framing the open channel (anchored into twin hulls)
     for (const gx of [-32, 18, 44]) {
-      box(4.2, 1.5, 22, gx, 6.4, 0, mats.turretMetal, body);
-      box(2.0, 0.5, 18, gx, 7.3, 0, mats.energyAccent, body);
+      const span = gx >= 40 ? 29 : 24;
+      const legZ = gx >= 40 ? 13.0 : 10.6;
+      box(4.2, 1.5, span, gx, 6.4, 0, mats.turretMetal, body);
+      box(2.0, 0.5, span - 4, gx, 7.3, 0, mats.energyAccent, body);
+      for (const s of [-1, 1] as const) {
+        box(3.8, 3.2, 2.6, gx, 4.6, s * legZ, mats.hullDark, body);
+      }
     }
     // Cross-bracing ventral trusses beneath open channel
     for (const kx of [-38, -8, 22]) {

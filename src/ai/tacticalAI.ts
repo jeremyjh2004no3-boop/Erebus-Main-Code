@@ -49,6 +49,37 @@ export class TacticalAI {
 
     this.timer = sim.difficulty === 'hard' ? 1.2 : sim.difficulty === 'normal' ? 2.1 : 3.2;
 
+    // 1. Run autonomous tactical sub-commander AI for player ships delegated to an Admiral
+    this.updateDelegatedPlayerShips(sim);
+
+    // 2. Enemy AI spends Skirmish Credits to summon reinforcements strictly from its 10-ship loadout
+    if (sim.isSkirmishLoadoutBattle && !sim.isDemo && sim.skirmishReinforceCooldown[sim.enemyFaction] <= 0) {
+      const deck = sim.skirmishLoadouts[sim.enemyFaction] ?? [];
+      const credits = sim.credits[sim.enemyFaction] ?? 0;
+      const affordable = deck
+        .map((id) => UNITS[id])
+        .filter((d): d is NonNullable<typeof d> => Boolean(d) && credits >= d.cost);
+      if (affordable.length > 0) {
+        const enemyCount = sim.ships.filter(
+          (s) => s.faction === sim.enemyFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter && UNITS[s.unitId].shipClass !== 'base'
+        ).length;
+        const playerCount = sim.ships.filter(
+          (s) => s.faction === sim.playerFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter && UNITS[s.unitId].shipClass !== 'base'
+        ).length;
+        const reserveThreshold = enemyCount < playerCount ? 0 : 120;
+        if (credits >= affordable.reduce((m, u) => Math.min(m, u.cost), Infinity) + reserveThreshold && enemyCount < 28) {
+          // Prefer stronger affordable units when behind or holding surplus credits
+          affordable.sort((a, b) => b.threatRating - a.threatRating);
+          const pick = enemyCount < playerCount ? affordable[0] : affordable[Math.floor(Math.random() * Math.min(3, affordable.length))];
+          const res = sim.summonSkirmishReinforcement(sim.enemyFaction, pick.id);
+          if (!res.error) {
+            sim.skirmishReinforceCooldown[sim.enemyFaction] =
+              sim.difficulty === 'hard' ? 4.5 : sim.difficulty === 'normal' ? 7.5 : 11.5;
+          }
+        }
+      }
+    }
+
     const enemyShips = sim.ships.filter((s) => s.faction === sim.enemyFaction && s.dyingTimer <= 0);
     // Fair fog of war: only see detected contacts or non-cloaked ships in sensor range
     const visiblePlayerShips = sim.ships.filter(
@@ -126,9 +157,13 @@ export class TacticalAI {
     const retreatAnchorX = enemyBase ? enemyBase.x : dir === 1 ? 320 : 8080;
     const retreatAnchorY = enemyBase ? enemyBase.y : 2500;
 
+    // Unowned or player-held capture zones to contest with fast escorts
+    const openZones = sim.captureZones.filter((z) => z.owner !== sim.enemyFaction);
+
     let lineCount = 0;
     let escortCount = 0;
     let retreatingCount = 0;
+    let zoneCapAssigned = 0;
 
     for (const s of enemyShips) {
       const def = UNITS[s.unitId];
@@ -144,6 +179,22 @@ export class TacticalAI {
         s.orderY = retreatAnchorY;
         s.retreatTimer = Math.max(s.retreatTimer, 4.5);
         retreatingCount++;
+        continue;
+      }
+
+      // Send agile corvettes/frigates to contest neutral or enemy capture zones in Skirmish
+      if (
+        openZones.length > 0 &&
+        zoneCapAssigned < 3 &&
+        (def.shipClass === 'corvette' || def.shipClass === 'frigate') &&
+        hpRatio > 0.45
+      ) {
+        const z = openZones[zoneCapAssigned % openZones.length];
+        s.order = 'move';
+        s.orderX = z.x;
+        s.orderY = z.y;
+        zoneCapAssigned++;
+        escortCount++;
         continue;
       }
 
@@ -232,5 +283,97 @@ export class TacticalAI {
       escortCount,
       retreatingCount,
     };
+  }
+
+  /**
+   * Commands friendly ships that the player explicitly delegated to an Admiral
+   * inside the tactical battle scene.
+   */
+  private updateDelegatedPlayerShips(sim: BattleSimulation): void {
+    const delegated = sim.ships.filter(
+      (s) => s.faction === sim.playerFaction && s.dyingTimer <= 0 && Boolean(s.delegatedAdmiralId)
+    );
+    if (delegated.length === 0) return;
+
+    const visibleEnemies = sim.ships.filter(
+      (s) => s.faction === sim.enemyFaction && s.dyingTimer <= 0 && (s.detected || sim.revealAll)
+    );
+    const openZones = sim.captureZones.filter((z) => z.owner !== sim.playerFaction);
+    const playerBase = sim.ships.find(
+      (s) => s.faction === sim.playerFaction && UNITS[s.unitId].shipClass === 'base' && s.dyingTimer <= 0
+    );
+
+    const focusTarget =
+      visibleEnemies.length > 0
+        ? [...visibleEnemies].sort((a, b) => {
+            const score = (e: typeof a) => {
+              const d = UNITS[e.unitId];
+              const hpFrac = e.hull / Math.max(1, e.maxHull);
+              let v = d.threatRating * 1.3;
+              if (d.shipClass === 'capital') v += 24;
+              if (hpFrac < 0.45) v += 28;
+              return v;
+            };
+            return score(b) - score(a);
+          })[0]
+        : null;
+
+    let zoneIdx = 0;
+    for (const s of delegated) {
+      const def = UNITS[s.unitId];
+      if (!def || def.shipClass === 'base' || def.shipClass === 'structure' || def.isStarfighter) continue;
+
+      const hpRatio = s.hull / Math.max(1, s.maxHull);
+      const shieldRatio = s.maxShield > 0 ? s.shield / s.maxShield : 1;
+
+      // Retreat severely damaged capitals/cruisers to recover shields
+      if ((def.shipClass === 'capital' || def.shipClass === 'cruiser') && hpRatio < 0.35 && shieldRatio < 0.15) {
+        s.order = 'retreat';
+        s.orderX = playerBase ? playerBase.x + 280 : Math.max(260, s.x - 800);
+        s.orderY = playerBase ? playerBase.y : s.y;
+        continue;
+      }
+
+      // Carriers hold back and keep wings deployed
+      if (def.hangars.length > 0 && def.shipClass === 'capital') {
+        if (s.fightersRecalled) sim.launchAllWings(s);
+        s.order = 'defend';
+        s.orderX = focusTarget ? Math.max(360, focusTarget.x - 1250) : playerBase ? playerBase.x + 620 : s.x;
+        s.orderY = focusTarget ? s.y : playerBase?.y ?? s.y;
+        continue;
+      }
+
+      // Agile delegated ships contest open Skirmish capture zones
+      if (openZones.length > 0 && (def.shipClass === 'corvette' || def.shipClass === 'frigate') && zoneIdx < 3) {
+        const z = openZones[zoneIdx % openZones.length];
+        zoneIdx++;
+        s.order = 'move';
+        s.orderX = z.x;
+        s.orderY = z.y;
+        continue;
+      }
+
+      if (focusTarget) {
+        s.order = 'attack';
+        s.orderTargetId = focusTarget.id;
+        s.orderX = focusTarget.x;
+        s.orderY = focusTarget.y;
+      } else if (openZones.length > 0) {
+        const z = openZones[zoneIdx % openZones.length];
+        zoneIdx++;
+        s.order = 'move';
+        s.orderX = z.x;
+        s.orderY = z.y;
+      } else {
+        // Guard their Admiral's Command Ship if present
+        const cmdShip = sim.ships.find(
+          (c) => c.faction === sim.playerFaction && c.isCommandShip && c.admiralId === s.delegatedAdmiralId && c.dyingTimer <= 0
+        );
+        if (cmdShip) {
+          s.order = 'escort';
+          s.orderTargetId = cmdShip.id;
+        }
+      }
+    }
   }
 }

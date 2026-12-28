@@ -769,6 +769,22 @@ export function captureMoonOrder(state: CampaignState, faction: FactionId, moonI
   return null;
 }
 
+export function toggleFleetDelegation(
+  state: CampaignState,
+  fleetId: string,
+  value?: boolean,
+): string | null {
+  const fleet = state.fleets.find((f) => f.id === fleetId);
+  if (!fleet) return 'Fleet not found.';
+  const hasAdmiral = getFleetAdmiralIds(fleet).length > 0;
+  const next = value !== undefined ? value : !fleet.delegated;
+  if (next && !hasAdmiral) {
+    return 'Assign an Admiral to this fleet before delegating command.';
+  }
+  fleet.delegated = next;
+  return null;
+}
+
 export function assignFleetPatrolMoon(state: CampaignState, fleetId: string, moonId: string | null): string | null {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return 'Fleet not found.';

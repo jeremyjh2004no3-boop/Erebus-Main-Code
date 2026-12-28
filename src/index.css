@@ -106,21 +106,69 @@
   border-color: rgba(110, 231, 183, 0.95);
 }
 
+.hud-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.35) rgba(8, 13, 22, 0.65);
+}
+
 .hud-scroll::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 .hud-scroll::-webkit-scrollbar-track {
-  background: rgba(8, 13, 22, 0.6);
+  background: rgba(8, 13, 22, 0.72);
+  border-radius: 999px;
 }
 
 .hud-scroll::-webkit-scrollbar-thumb {
-  background: rgba(138, 166, 198, 0.35);
+  background: rgba(100, 138, 180, 0.42);
+  border-radius: 999px;
 }
 
 .hud-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(138, 166, 198, 0.55);
+  background: rgba(56, 189, 248, 0.68);
+}
+
+.aaa-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  outline: none;
+  cursor: pointer;
+}
+
+.aaa-slider:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.aaa-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #38bdf8;
+  border: 2px solid #0b101b;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.aaa-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+  background: #7dd3fc;
+}
+
+.aaa-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #38bdf8;
+  border: 2px solid #0b101b;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
 }
 
 /* ============================================================================
@@ -336,5 +384,42 @@
   .anim-exit-modal {
     animation-duration: 1ms;
   }
+}
+
+/* User-toggled accessibility modes */
+body.reduced-motion .hud-scan-panel::after,
+body.reduced-motion .poster-divider-glow {
+  animation: none !important;
+  opacity: 0 !important;
+}
+
+body.reduced-motion .anim-enter-top,
+body.reduced-motion .anim-exit-top,
+body.reduced-motion .anim-enter-bottom,
+body.reduced-motion .anim-exit-bottom,
+body.reduced-motion .anim-enter-left,
+body.reduced-motion .anim-exit-left,
+body.reduced-motion .anim-enter-right,
+body.reduced-motion .anim-exit-right,
+body.reduced-motion .anim-enter-modal,
+body.reduced-motion .anim-exit-modal {
+  animation-duration: 1ms !important;
+}
+
+body.high-contrast-hud {
+  --hud-surface: rgba(4, 7, 14, 0.96);
+  --hud-surface-strong: rgba(2, 5, 11, 0.99);
+  --hud-border: rgba(226, 238, 255, 0.55);
+  --hud-border-bright: rgba(255, 255, 255, 0.85);
+}
+
+body.high-contrast-hud .hud-panel,
+body.high-contrast-hud .hud-panel-strong {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 10px 28px rgba(0, 0, 0, 0.78);
+}
+
+body.high-contrast-hud .hud-btn {
+  border-color: rgba(226, 238, 255, 0.55);
+  color: #ffffff;
 }
 

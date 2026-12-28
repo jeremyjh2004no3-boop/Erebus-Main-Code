@@ -603,10 +603,15 @@ export class CommsManager {
   private recentLines = new Set<string>();
   private minSpacingMs: number;
   private rng: () => number;
+  private durationScale = 1.0;
 
   constructor(options?: { minSpacingMs?: number; rng?: () => number }) {
     this.minSpacingMs = options?.minSpacingMs ?? 2400;
     this.rng = options?.rng ?? Math.random;
+  }
+
+  public setDurationScale(scale: number): void {
+    this.durationScale = Math.max(0.5, Math.min(2.5, Number.isFinite(scale) ? scale : 1.0));
   }
 
   public reset(): void {
@@ -666,6 +671,7 @@ export class CommsManager {
       forcedPortraitId,
     });
 
+    msg.durationMs = Math.round(msg.durationMs * this.durationScale);
     this.active = msg;
     this.lastByEvent.set(eventType, now);
     this.lastEmitAt = now;

@@ -15,10 +15,16 @@ import type {
 import { FACTION_IDS, FACTIONS } from '../data/factions';
 import { UNITS } from '../data/units';
 import { WEAPONS } from '../data/weapons';
-import type { MultiSkirmishConfig } from '../data/skirmishPresets';
+import {
+  clampLoadout,
+  DEFAULT_SKIRMISH_CREDITS,
+  getSlotLoadout,
+  type MultiSkirmishConfig,
+} from '../data/skirmishPresets';
+import { ECONOMY_CONFIG } from '../data/economyConfig';
 import { appendBattleLog, BATTLE_CONFIG, type BattleKind } from '../data/battleConfig';
 import { audio } from './audio';
-import { combineAdmiralBonuses, getAdmiralProfile } from './admirals';
+import { ADMIRAL_BY_ID, combineAdmiralBonuses, getAdmiralProfile } from './admirals';
 import {
   canFireInArc,
   computeFleetSpeedCap,
@@ -173,6 +179,32 @@ export interface ShipEntity {
   admiralId?: string | null;
   /** True when this vessel is a Total War-style Admiral Command Ship. */
   isCommandShip?: boolean;
+  /** When set on a player ship, this Admiral's autonomous battle AI commands this vessel. */
+  delegatedAdmiralId?: string | null;
+}
+
+export interface CaptureZone {
+  id: 'alpha' | 'beta' | 'gamma';
+  label: string;
+  x: number;
+  y: number;
+  radius: number;
+  owner: FactionId | null;
+  /** -100 (enemy) .. 0 (neutral) .. +100 (player) */
+  progress: number;
+  contested: boolean;
+}
+
+export interface BattleAdmiralStatus {
+  admiralId: string;
+  name: string;
+  rankLabel: string;
+  accentColor: string;
+  shipId: number | null;
+  alive: boolean;
+  commandCap: number;
+  usedPoints: number;
+  delegatedShipCount: number;
 }
 
 export interface Projectile {
@@ -363,6 +395,10 @@ export class BattleSimulation {
   public reinforcementWaveCount: Record<FactionId, number> = makeFactionRecord(() => 0);
   public reinforcementTimer: number = BATTLE_CONFIG.reinforcements.waveIntervalSec;
   public reinforcementPool: Record<FactionId, string[]> = makeFactionRecord(() => []);
+  public isSkirmishLoadoutBattle = false;
+  public skirmishLoadouts: Record<FactionId, string[]> = makeFactionRecord(() => []);
+  public skirmishReinforceCooldown: Record<FactionId, number> = makeFactionRecord(() => 0);
+  public captureZones: CaptureZone[] = [];
   private loggedBattle = false;
   private lastCrossingTAlert = false;
 
@@ -766,7 +802,9 @@ export class BattleSimulation {
     this.killFeed = [];
     this.casualtiesMap.clear();
     this.fallenMvpCandidates = [];
-    this.credits = makeFactionRecord(() => 900);
+    this.credits = makeFactionRecord(() => config.startingCredits ?? DEFAULT_SKIRMISH_CREDITS);
+    this.isSkirmishLoadoutBattle = true;
+    this.skirmishReinforceCooldown = makeFactionRecord(() => 0);
     this.battleKind = config.teamSize >= 2 ? 'fleet' : 'skirmish';
     this.loggedBattle = false;
     this.reinforcementTimer = BATTLE_CONFIG.reinforcements.waveIntervalSec;
@@ -774,6 +812,29 @@ export class BattleSimulation {
 
     const leftFaction = this.playerFaction;
     const rightFaction = this.enemyFaction;
+
+    // Lock each side's in-battle reinforcement deck to up to 10 chosen unique ship types
+    const collectLoadout = (slots: MultiSkirmishConfig['allies'], fac: FactionId): string[] => {
+      const merged: string[] = [];
+      for (const sl of slots) {
+        if (sl.faction !== fac) continue;
+        merged.push(...getSlotLoadout(sl));
+      }
+      return clampLoadout(merged, fac);
+    };
+    this.skirmishLoadouts[leftFaction] = collectLoadout(config.allies, leftFaction);
+    this.skirmishLoadouts[rightFaction] = collectLoadout(config.enemies, rightFaction);
+
+    // 3 Tactical Capture Zones down the center lane of the battlefield
+    if (config.captureZonesEnabled ?? true) {
+      this.captureZones = [
+        { id: 'alpha', label: 'ALPHA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.24), radius: 460, owner: null, progress: 0, contested: false },
+        { id: 'beta', label: 'BETA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.5), radius: 480, owner: null, progress: 0, contested: false },
+        { id: 'gamma', label: 'GAMMA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.76), radius: 460, owner: null, progress: 0, contested: false },
+      ];
+    } else {
+      this.captureZones = [];
+    }
 
     // Orbital Home Bases at opposing flanks
     this.spawnShip(FACTIONS[leftFaction].baseUnitId, leftFaction, 520, WORLD_H / 2, 0);
@@ -1021,6 +1082,10 @@ export class BattleSimulation {
     const slotMap = new Map(slotList.map((sl) => [sl.id, sl]));
 
     movable.forEach((s) => {
+      // Manual player orders reclaim control from delegated sub-commander AI
+      if (isPlayerGroup && ships === undefined && s.delegatedAdmiralId) {
+        s.delegatedAdmiralId = null;
+      }
       s.order = order;
       s.orderTargetId = targetId;
       const slot = slotMap.get(String(s.id));
@@ -1107,6 +1172,7 @@ export class BattleSimulation {
     }
 
     this.updateSensorDetection();
+    this.updateCaptureZones(dt);
     this.updateMorale(dt);
     this.updateAbilities(dt);
     this.updateHangars(dt);
@@ -1115,6 +1181,194 @@ export class BattleSimulation {
     this.updateProjectiles(dt);
     this.updateVisualFX(dt);
     this.checkWinCondition(clampedDt);
+  }
+
+  /**
+   * Summons a reinforcement ship from the faction's chosen 10-ship Skirmish loadout
+   * near the backline using live Battle Credits.
+   */
+  public summonSkirmishReinforcement(
+    faction: FactionId,
+    unitId: string,
+  ): { ship?: ShipEntity; error?: string } {
+    if (this.winner) return { error: 'Battle already concluded.' };
+    if (!this.isSkirmishLoadoutBattle) return { error: 'Reinforcements only available in Skirmish Loadout mode.' };
+    const deck = this.skirmishLoadouts[faction] ?? [];
+    if (!deck.includes(unitId)) return { error: 'Ship is not in your 10-ship loadout.' };
+    const def = UNITS[unitId];
+    if (!def || def.faction !== faction) return { error: 'Invalid unit.' };
+    if (this.credits[faction] < def.cost) return { error: `Need ${def.cost} Credits.` };
+
+    this.credits[faction] -= def.cost;
+    const isPlayer = faction === this.playerFaction;
+    const base = this.ships.find((s) => s.faction === faction && UNITS[s.unitId].shipClass === 'base' && s.dyingTimer <= 0);
+    const dir = isPlayer ? 1 : -1;
+    const spawnX = Math.max(220, Math.min(WORLD_W - 220, (base ? base.x : isPlayer ? 520 : WORLD_W - 520) + dir * 240));
+    const jitterY = (Math.random() - 0.5) * 900;
+    const spawnY = Math.max(320, Math.min(WORLD_H - 320, (base ? base.y : WORLD_H / 2) + jitterY));
+    const heading = isPlayer ? 0 : Math.PI;
+
+    const ship = this.spawnShip(unitId, faction, spawnX, spawnY, heading);
+    if (!ship) return { error: 'Failed to deploy ship.' };
+    ship.order = 'move';
+    ship.orderX = spawnX + dir * 480;
+    ship.orderY = spawnY;
+    this.rings.push({
+      x: spawnX,
+      y: spawnY,
+      radius: 18,
+      maxRadius: Math.max(120, def.radius * 3.2),
+      color: isPlayer ? '#38bdf8' : '#f87171',
+      life: 0.75,
+      maxLife: 0.75,
+      width: 3,
+    });
+    if (isPlayer) audio.playReinforcementHorn();
+    return { ship };
+  }
+
+  /**
+   * Lists friendly/enemy Admiral commanders present in this battle with their
+   * fleet-point command cap and current delegated usage.
+   */
+  public getBattleAdmirals(faction: FactionId): BattleAdmiralStatus[] {
+    const idList = faction === this.playerFaction ? this.playerAdmiralIds : this.enemyAdmiralIds;
+    const cmdShips = this.ships.filter((s) => s.faction === faction && s.isCommandShip);
+    const seen = new Set<string>();
+    const orderedIds: string[] = [];
+    for (const cs of cmdShips) {
+      if (cs.admiralId && !seen.has(cs.admiralId)) {
+        seen.add(cs.admiralId);
+        orderedIds.push(cs.admiralId);
+      }
+    }
+    for (const id of idList) {
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        orderedIds.push(id);
+      }
+    }
+
+    return orderedIds
+      .map((admiralId) => {
+        const prof = ADMIRAL_BY_ID[admiralId];
+        if (!prof) return null;
+        const ship = cmdShips.find((s) => s.admiralId === admiralId && s.dyingTimer <= 0) ?? null;
+        const delegated = this.ships.filter(
+          (s) => s.faction === faction && s.dyingTimer <= 0 && s.delegatedAdmiralId === admiralId
+        );
+        const usedPoints = delegated.reduce(
+          (acc, s) => acc + (ECONOMY_CONFIG.supplyOverrides[s.unitId] ?? UNITS[s.unitId]?.fleetSupply ?? 1),
+          0
+        );
+        return {
+          admiralId,
+          name: prof.name,
+          rankLabel: prof.rankLabel,
+          accentColor: prof.accentColor,
+          shipId: ship?.id ?? null,
+          alive: Boolean(ship) || cmdShips.length === 0,
+          commandCap: prof.maxCommandPoints,
+          usedPoints,
+          delegatedShipCount: delegated.length,
+        };
+      })
+      .filter((x): x is BattleAdmiralStatus => Boolean(x));
+  }
+
+  /**
+   * Delegates currently selected player ships to an Admiral's autonomous tactical AI,
+   * strictly enforcing that Admiral's fleet-point command capacity.
+   */
+  public delegateSelectedToAdmiral(admiralId: string): {
+    assigned: number;
+    skipped: number;
+    usedPoints: number;
+    cap: number;
+  } {
+    const prof = ADMIRAL_BY_ID[admiralId];
+    const cap = prof?.maxCommandPoints ?? 16;
+    let usedPoints = this.ships
+      .filter((s) => s.faction === this.playerFaction && s.dyingTimer <= 0 && s.delegatedAdmiralId === admiralId)
+      .reduce((acc, s) => acc + (ECONOMY_CONFIG.supplyOverrides[s.unitId] ?? UNITS[s.unitId]?.fleetSupply ?? 1), 0);
+
+    const selected = this.getSelectedShips().filter((s) => {
+      const def = UNITS[s.unitId];
+      return def.shipClass !== 'base' && def.shipClass !== 'structure' && !s.isCommandShip;
+    });
+
+    let assigned = 0;
+    let skipped = 0;
+    for (const s of selected) {
+      if (s.delegatedAdmiralId === admiralId) {
+        assigned++;
+        continue;
+      }
+      const pts = ECONOMY_CONFIG.supplyOverrides[s.unitId] ?? UNITS[s.unitId]?.fleetSupply ?? 1;
+      if (usedPoints + pts > cap) {
+        skipped++;
+        continue;
+      }
+      s.delegatedAdmiralId = admiralId;
+      usedPoints += pts;
+      assigned++;
+    }
+    return { assigned, skipped, usedPoints, cap };
+  }
+
+  public reclaimSelectedFromDelegation(): number {
+    let count = 0;
+    for (const s of this.getSelectedShips()) {
+      if (s.delegatedAdmiralId) {
+        s.delegatedAdmiralId = null;
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private updateCaptureZones(dt: number): void {
+    if (this.captureZones.length === 0) return;
+    for (const f of FACTION_IDS) {
+      if (this.skirmishReinforceCooldown[f] > 0) {
+        this.skirmishReinforceCooldown[f] = Math.max(0, this.skirmishReinforceCooldown[f] - dt);
+      }
+    }
+    for (const z of this.captureZones) {
+      let playerWeight = 0;
+      let enemyWeight = 0;
+      for (const s of this.ships) {
+        if (s.dyingTimer > 0) continue;
+        const def = UNITS[s.unitId];
+        if (!def || def.isStarfighter || def.shipClass === 'base' || def.shipClass === 'structure') continue;
+        if (Math.hypot(s.x - z.x, s.y - z.y) <= z.radius) {
+          const w = def.shipClass === 'capital' ? 3 : def.shipClass === 'cruiser' ? 2 : 1;
+          if (s.faction === this.playerFaction) playerWeight += w;
+          else if (s.faction === this.enemyFaction) enemyWeight += w;
+        }
+      }
+      z.contested = playerWeight > 0 && enemyWeight > 0;
+      if (!z.contested) {
+        if (playerWeight > 0) {
+          const rate = 6.5 + Math.min(20, playerWeight * 3.2);
+          z.progress = Math.min(100, z.progress + rate * dt);
+          if (z.progress >= 100 && z.owner !== this.playerFaction) {
+            z.owner = this.playerFaction;
+            audio.playOrderConfirm();
+          }
+        } else if (enemyWeight > 0) {
+          const rate = 6.5 + Math.min(20, enemyWeight * 3.2);
+          z.progress = Math.max(-100, z.progress - rate * dt);
+          if (z.progress <= -100 && z.owner !== this.enemyFaction) {
+            z.owner = this.enemyFaction;
+          }
+        }
+      }
+      // Owned zones grant steady bonus Credits for calling in reinforcements
+      if (z.owner) {
+        this.credits[z.owner] += dt * 7.5;
+      }
+    }
   }
 
   private updateMorale(dt: number): void {

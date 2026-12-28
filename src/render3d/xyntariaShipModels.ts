@@ -948,6 +948,7 @@ function buildWatcherFrigate(
       m.hullDark,
     );
     box(body, L * 0.62, 1.1, W * 0.12, hl * 0.08, 3.2, s * hw * 0.64, m.accent);
+    box(body, 5.4, 2.2, 5.2, 10, 2.65, s * 7.0, m.hull);
     kit.addWindowStrip(body, 0, 1.0, s * hw * 0.79, L * 0.44, 6, 0.48);
     kit.addEngine(body, -hl * 0.88, 0.2, s * hw * 0.64, 2.3, 5.2);
   }
@@ -993,6 +994,7 @@ function buildConcreteFrigate(
     );
     kit.addWindowStrip(body, 0, 1.2, s * hw * 0.91, L * 0.44, 6, 0.5);
     kit.addSideDecalPlate(body, kit.getHullId('DE-11', 'CONCRETE'), 10, 3.0, 0, 0.8, s * (hw * 0.92 + 0.3), s);
+    box(body, L * 0.24, 3.8, 4.2, -hl * 0.72, 0.4, s * hw * 0.24, m.hullDark);
     kit.addEngine(body, -hl * 0.84, 0.4, s * hw * 0.72, 2.5, 5.4);
     kit.addEngine(body, -hl * 0.88, 0.4, s * hw * 0.24, 2.2, 4.8);
   }
@@ -1122,7 +1124,8 @@ function buildSentryCorvette(
   glows.push(band);
   box(body, 5.0, 1.25, 3.0, hl * 0.32, 3.2, 0, m.cockpit ?? m.windowGlow);
   for (const s of [-1, 1] as const) {
-    kit.addEngine(body, -hl * 0.82, 0.2, s * hw * 0.34, 1.9, 4.4);
+    box(body, L * 0.42, 3.2, 4.0, -hl * 0.46, 0.2, s * hw * 0.34, m.hullDark);
+    kit.addEngine(body, -hl * 0.72, 0.2, s * hw * 0.34, 1.9, 4.4);
   }
   kit.addDecalPlate(body, kit.getHullId('CT-19', 'SENTRY'), 7.4, 3.4, -hl * 0.18, 4.4, 0);
 }

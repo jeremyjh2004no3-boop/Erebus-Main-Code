@@ -34,14 +34,14 @@ export const UNITS: Record<string, UnitDef> = {
       { unitId: 'piercer', squadronSize: 4, squadronCount: 2, rebuildCost: 22, rebuildTime: 9 },
     ],
     hardpoints: [
-      { weaponId: 'citadel_siege_cannon', x: 52, y: 0, arc: 360, hasTurret: true },
-      { weaponId: 'citadel_siege_cannon', x: -52, y: 0, arc: 360, hasTurret: true },
-      { weaponId: 'citadel_emp_turret', x: 0, y: 52, arc: 360, hasTurret: true },
-      { weaponId: 'citadel_emp_turret', x: 0, y: -52, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: 40, y: 40, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: 40, y: -40, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: -40, y: 40, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: -40, y: -40, arc: 360, hasTurret: true },
+      { weaponId: 'citadel_siege_cannon', x: 68, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'citadel_siege_cannon', x: -68, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'citadel_emp_turret', x: -4, y: 52, arc: 360, hasTurret: true },
+      { weaponId: 'citadel_emp_turret', x: -4, y: -52, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: 24, y: 26, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: 24, y: -26, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: -26, y: 24, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: -26, y: -24, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'base_repair', name: 'Drydock Repair', description: 'Repairs hull and armor of nearby friendly vessels.', range: 460, cooldown: 1, value: 36 },
@@ -83,8 +83,8 @@ export const UNITS: Record<string, UnitDef> = {
       { weaponId: 'aurelius_command_cannon', x: 34, y: -18, arc: 220, hasTurret: true },
       { weaponId: 'aurelius_emp_discharger', x: 0, y: 24, arc: 360, hasTurret: true },
       { weaponId: 'aurelius_emp_discharger', x: 0, y: -24, arc: 360, hasTurret: true },
-      { weaponId: 'aurelius_laser_pd', x: -34, y: 16, arc: 280, hasTurret: true },
-      { weaponId: 'aurelius_laser_pd', x: -34, y: -16, arc: 280, hasTurret: true },
+      { weaponId: 'aurelius_laser_pd', x: -36, y: 18, arc: 280, hasTurret: true },
+      { weaponId: 'aurelius_laser_pd', x: -36, y: -18, arc: 280, hasTurret: true },
     ],
     abilities: [
       { id: 'command_aura', name: 'Command Aura', description: 'Coordinates nearby allies for +20% fire rate and +15% accuracy.', range: 680, cooldown: 1, value: 0.2 },
@@ -121,7 +121,7 @@ export const UNITS: Record<string, UnitDef> = {
       { unitId: 'piercer', squadronSize: 2, squadronCount: 1, rebuildCost: 22, rebuildTime: 11 },
     ],
     hardpoints: [
-      { weaponId: 'xeraphen_solar_lance', x: 46, y: 0, arc: 140, hasTurret: true },
+      { weaponId: 'xeraphen_solar_lance', x: 50, y: 0, arc: 140, hasTurret: true },
       { weaponId: 'plasma_rotary', x: 16, y: 18, arc: 240, hasTurret: true },
       { weaponId: 'plasma_rotary', x: 16, y: -18, arc: 240, hasTurret: true },
       { weaponId: 'xeraphen_emp_broadside', x: -20, y: 0, arc: 280, hasTurret: true },
@@ -163,7 +163,7 @@ export const UNITS: Record<string, UnitDef> = {
       { weaponId: 'thanaric_supercannon', x: 52, y: 0, arc: 70, hasTurret: false },
       { weaponId: 'imperator_howitzer', x: 4, y: 20, arc: 240, hasTurret: true },
       { weaponId: 'imperator_howitzer', x: 4, y: -20, arc: 240, hasTurret: true },
-      { weaponId: 'imperator_cruise_missiles', x: -28, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'imperator_cruise_missiles', x: -24, y: 0, arc: 360, hasTurret: true },
       { weaponId: 'point_defense', x: -44, y: 22, arc: 360, hasTurret: true },
       { weaponId: 'point_defense', x: -44, y: -22, arc: 360, hasTurret: true },
     ],
@@ -202,7 +202,7 @@ export const UNITS: Record<string, UnitDef> = {
     hardpoints: [
       { weaponId: 'siege_cannon', x: 34, y: 12, arc: 180, hasTurret: true },
       { weaponId: 'siege_cannon', x: 34, y: -12, arc: 180, hasTurret: true },
-      { weaponId: 'victrix_breach_mortar', x: 8, y: 0, arc: 240, hasTurret: true },
+      { weaponId: 'victrix_breach_mortar', x: 10, y: 0, arc: 240, hasTurret: true },
       { weaponId: 'victrix_shrapnel_flak', x: -24, y: 16, arc: 280, hasTurret: true },
       { weaponId: 'victrix_shrapnel_flak', x: -24, y: -16, arc: 280, hasTurret: true },
     ],
@@ -241,10 +241,10 @@ export const UNITS: Record<string, UnitDef> = {
       { unitId: 'piercer', squadronSize: 3, squadronCount: 1, rebuildCost: 22, rebuildTime: 10 },
     ],
     hardpoints: [
-      { weaponId: 'mars_twin_ballistic', x: 32, y: 0, arc: 240, hasTurret: true },
+      { weaponId: 'mars_twin_ballistic', x: 48, y: 0, arc: 240, hasTurret: true },
       { weaponId: 'mars_plasma_broadside', x: 4, y: 17, arc: 240, hasTurret: true },
       { weaponId: 'mars_plasma_broadside', x: 4, y: -17, arc: 240, hasTurret: true },
-      { weaponId: 'mars_thermal_laser', x: -22, y: 0, arc: 280, hasTurret: true },
+      { weaponId: 'mars_thermal_laser', x: -12, y: 0, arc: 280, hasTurret: true },
       { weaponId: 'point_defense', x: -34, y: 14, arc: 360, hasTurret: true },
       { weaponId: 'point_defense', x: -34, y: -14, arc: 360, hasTurret: true },
     ],
@@ -281,9 +281,9 @@ export const UNITS: Record<string, UnitDef> = {
     hangars: [],
     hardpoints: [
       { weaponId: 'legatus_autocannon', x: 22, y: 0, arc: 240, hasTurret: true },
-      { weaponId: 'legatus_energy_repeater', x: -4, y: 12, arc: 260, hasTurret: true },
-      { weaponId: 'missile_light', x: -4, y: -12, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: -22, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'legatus_energy_repeater', x: 2, y: 8, arc: 260, hasTurret: true },
+      { weaponId: 'missile_light', x: 2, y: -8, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: -28, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [],
     description: 'Standard Imperial line cruiser combining plasma batteries, ion cannons, and missiles to support capital ships.',
@@ -353,9 +353,9 @@ export const UNITS: Record<string, UnitDef> = {
     hardpoints: [
       { weaponId: 'aegis_laser_screen', x: 20, y: 12, arc: 360, hasTurret: true },
       { weaponId: 'aegis_laser_screen', x: 20, y: -12, arc: 360, hasTurret: true },
-      { weaponId: 'flak_rapid', x: -16, y: 14, arc: 360, hasTurret: true },
-      { weaponId: 'flak_rapid', x: -16, y: -14, arc: 360, hasTurret: true },
-      { weaponId: 'aegis_emp_net', x: 0, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'flak_rapid', x: -16, y: 12, arc: 360, hasTurret: true },
+      { weaponId: 'flak_rapid', x: -16, y: -16, arc: 360, hasTurret: true },
+      { weaponId: 'aegis_emp_net', x: 28, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [],
     description: 'Specialized fleet umbrella protecting Imperial capitals with reinforced shields and dense point-defense arrays.',
@@ -389,7 +389,7 @@ export const UNITS: Record<string, UnitDef> = {
     hangars: [],
     hardpoints: [
       { weaponId: 'lancer_sniper_rail', x: 18, y: 0, arc: 150, hasTurret: true },
-      { weaponId: 'lancer_needle_laser', x: -10, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'lancer_needle_laser', x: -4, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'active_cloak', name: 'Active Camouflage', description: 'Remains concealed from enemies outside reduced sensor detection range.', range: 0, cooldown: 0, value: 0.42 },
@@ -426,7 +426,7 @@ export const UNITS: Record<string, UnitDef> = {
     hardpoints: [
       { weaponId: 'vindicator_pd_laser', x: 14, y: 8, arc: 360, hasTurret: true },
       { weaponId: 'vindicator_pd_laser', x: 14, y: -8, arc: 360, hasTurret: true },
-      { weaponId: 'vindicator_energy_pulse', x: -14, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'vindicator_energy_pulse', x: -4, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'shield_project', name: 'Shield Projection', description: 'Projects reinforcing energy barriers onto nearby allied warships, boosting shield regen.', range: 340, cooldown: 1, value: 24 },
@@ -462,7 +462,7 @@ export const UNITS: Record<string, UnitDef> = {
     hangars: [],
     hardpoints: [
       { weaponId: 'hound_emp_arc', x: 16, y: 0, arc: 220, hasTurret: true },
-      { weaponId: 'hound_ion_repeater', x: -12, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'hound_ion_repeater', x: -4, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'shock_drive', name: 'Shock Drive Pulse', description: 'Emits a visible disruption pulse slowing enemy engines and degrading targeting.', range: 580, cooldown: 7.5, value: 0.48 },
@@ -497,8 +497,8 @@ export const UNITS: Record<string, UnitDef> = {
     isStarfighter: false,
     hangars: [],
     hardpoints: [
-      { weaponId: 'sentinel_vulcan_ciws', x: 10, y: 0, arc: 360, hasTurret: true },
-      { weaponId: 'sentinel_vulcan_ciws', x: -10, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'sentinel_vulcan_ciws', x: 6, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'sentinel_vulcan_ciws', x: -18, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [],
     description: 'Compact rapid-fire defensive corvette built to shred starfighters and shoot down incoming missiles and torpedoes.',
@@ -532,7 +532,7 @@ export const UNITS: Record<string, UnitDef> = {
     hangars: [],
     hardpoints: [
       { weaponId: 'stalker_slug_gun', x: 12, y: 0, arc: 240, hasTurret: true },
-      { weaponId: 'stalker_micro_missiles', x: -8, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'stalker_micro_missiles', x: -16, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [],
     description: 'Fast attack corvette built to hunt enemy corvettes and lightly armored frigates with rapid cannons and missiles.',
@@ -671,12 +671,12 @@ export const UNITS: Record<string, UnitDef> = {
       { unitId: 'lynx', squadronSize: 5, squadronCount: 2, rebuildCost: 16, rebuildTime: 7 },
     ],
     hardpoints: [
-      { weaponId: 'vbase_prism_array', x: 52, y: 18, arc: 360, hasTurret: true },
-      { weaponId: 'vbase_prism_array', x: -52, y: -18, arc: 360, hasTurret: true },
-      { weaponId: 'vbase_swarm_launchers', x: 0, y: 54, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: 42, y: -42, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: -42, y: 42, arc: 360, hasTurret: true },
-      { weaponId: 'vbase_emp_field', x: 0, y: -54, arc: 360, hasTurret: true },
+      { weaponId: 'vbase_prism_array', x: 68, y: 26, arc: 360, hasTurret: true },
+      { weaponId: 'vbase_prism_array', x: -68, y: -26, arc: 360, hasTurret: true },
+      { weaponId: 'vbase_swarm_launchers', x: 0, y: 74, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: 30, y: -48, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: -30, y: 48, arc: 360, hasTurret: true },
+      { weaponId: 'vbase_emp_field', x: 0, y: -74, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'base_repair', name: 'Automated Drydock', description: 'Rapidly repairs nearby allied hulls and produces ships faster.', range: 480, cooldown: 1, value: 42 },
@@ -717,9 +717,9 @@ export const UNITS: Record<string, UnitDef> = {
     hardpoints: [
       { weaponId: 'alpha_beam_defense', x: 38, y: 20, arc: 240, hasTurret: true },
       { weaponId: 'alpha_beam_defense', x: 38, y: -20, arc: 240, hasTurret: true },
-      { weaponId: 'alpha_cluster_missiles', x: 0, y: 24, arc: 360, hasTurret: true },
-      { weaponId: 'alpha_emp_flak', x: -34, y: 18, arc: 360, hasTurret: true },
-      { weaponId: 'alpha_emp_flak', x: -34, y: -18, arc: 360, hasTurret: true },
+      { weaponId: 'alpha_cluster_missiles', x: 4, y: 24, arc: 360, hasTurret: true },
+      { weaponId: 'alpha_emp_flak', x: -34, y: 16, arc: 360, hasTurret: true },
+      { weaponId: 'alpha_emp_flak', x: -34, y: -16, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'hangar_coord', name: 'Wing Coordination', description: 'Boosts nearby allied starfighter speed and damage by 20%.', range: 800, cooldown: 1, value: 0.2 },
@@ -756,10 +756,10 @@ export const UNITS: Record<string, UnitDef> = {
       { unitId: 'lynx', squadronSize: 3, squadronCount: 1, rebuildCost: 16, rebuildTime: 8 },
     ],
     hardpoints: [
-      { weaponId: 'zanshin_helix_railgun', x: 38, y: 0, arc: 160, hasTurret: true },
+      { weaponId: 'zanshin_helix_railgun', x: 52, y: 0, arc: 160, hasTurret: true },
       { weaponId: 'zanshin_plasma_lances', x: 6, y: 18, arc: 240, hasTurret: true },
       { weaponId: 'zanshin_plasma_lances', x: 6, y: -18, arc: 240, hasTurret: true },
-      { weaponId: 'zanshin_smart_missiles', x: -24, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'zanshin_smart_missiles', x: -50, y: 0, arc: 360, hasTurret: true },
       { weaponId: 'point_defense', x: -34, y: 16, arc: 360, hasTurret: true },
       { weaponId: 'point_defense', x: -34, y: -16, arc: 360, hasTurret: true },
     ],
@@ -798,8 +798,8 @@ export const UNITS: Record<string, UnitDef> = {
     hardpoints: [
       { weaponId: 'revered_pd_laser', x: 26, y: 18, arc: 360, hasTurret: true },
       { weaponId: 'revered_pd_laser', x: 26, y: -18, arc: 360, hasTurret: true },
-      { weaponId: 'revered_energy_ward', x: -26, y: 16, arc: 360, hasTurret: true },
-      { weaponId: 'revered_energy_ward', x: -26, y: -16, arc: 360, hasTurret: true },
+      { weaponId: 'revered_energy_ward', x: -26, y: 18, arc: 360, hasTurret: true },
+      { weaponId: 'revered_energy_ward', x: -26, y: -18, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'bomber_fab', name: 'Onboard Bomber Fabricator', description: 'Automatically manufactures replacement Reaper Bombers during combat at reduced cost.', range: 0, cooldown: 8, value: 1 },
@@ -839,9 +839,9 @@ export const UNITS: Record<string, UnitDef> = {
     hardpoints: [
       { weaponId: 'yongsa_kinetic_rail', x: 30, y: 12, arc: 240, hasTurret: true },
       { weaponId: 'yongsa_kinetic_rail', x: 30, y: -12, arc: 240, hasTurret: true },
-      { weaponId: 'yongsa_ion_beam', x: -4, y: 0, arc: 280, hasTurret: true },
-      { weaponId: 'yongsa_emp_torpedo', x: -30, y: 16, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: -30, y: -16, arc: 360, hasTurret: true },
+      { weaponId: 'yongsa_ion_beam', x: -32, y: 0, arc: 280, hasTurret: true },
+      { weaponId: 'yongsa_emp_torpedo', x: -30, y: 14, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: -30, y: -14, arc: 360, hasTurret: true },
     ],
     abilities: [],
     description: 'Versatile Vanati workhorse blending solid conventional firepower with a large dual-squadron flight deck.',
@@ -876,11 +876,11 @@ export const UNITS: Record<string, UnitDef> = {
       { unitId: 'lynx', squadronSize: 3, squadronCount: 1, rebuildCost: 16, rebuildTime: 7 },
     ],
     hardpoints: [
-      { weaponId: 'defiler_emp_mortar', x: 32, y: 0, arc: 240, hasTurret: true },
+      { weaponId: 'defiler_emp_mortar', x: 42, y: 0, arc: 240, hasTurret: true },
       { weaponId: 'defiler_plasma_repeater', x: 6, y: 16, arc: 240, hasTurret: true },
       { weaponId: 'defiler_plasma_repeater', x: 6, y: -16, arc: 240, hasTurret: true },
-      { weaponId: 'missile_light', x: -24, y: 0, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: -32, y: 14, arc: 360, hasTurret: true },
+      { weaponId: 'missile_light', x: -36, y: -14, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: -36, y: 14, arc: 360, hasTurret: true },
     ],
     abilities: [],
     description: 'Agile Vanati battleship mounting a charging EMP Nova Mortar and rapid plasma repeaters to strip enemy shields and disable subsystems.',
@@ -916,8 +916,8 @@ export const UNITS: Record<string, UnitDef> = {
       { unitId: 'lynx', squadronSize: 3, squadronCount: 1, rebuildCost: 16, rebuildTime: 8 },
     ],
     hardpoints: [
-      { weaponId: 'falk_pulse_energy', x: 24, y: 0, arc: 240, hasTurret: true },
-      { weaponId: 'falk_flak_ballistic', x: -12, y: 14, arc: 360, hasTurret: true },
+      { weaponId: 'falk_pulse_energy', x: 34, y: 0, arc: 240, hasTurret: true },
+      { weaponId: 'falk_flak_ballistic', x: -16, y: 10, arc: 360, hasTurret: true },
       { weaponId: 'point_defense', x: -12, y: -14, arc: 360, hasTurret: true },
     ],
     abilities: [],
@@ -953,7 +953,7 @@ export const UNITS: Record<string, UnitDef> = {
     hardpoints: [
       { weaponId: 'striker_storm_barrage', x: 18, y: 10, arc: 360, hasTurret: true },
       { weaponId: 'striker_thermal_missile', x: 18, y: -10, arc: 360, hasTurret: true },
-      { weaponId: 'striker_energy_pd', x: -16, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'striker_energy_pd', x: -10, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [],
     description: 'Long-range missile artillery cruiser delivering overwhelming salvos from behind the main battle line.',
@@ -1022,9 +1022,9 @@ export const UNITS: Record<string, UnitDef> = {
     isStarfighter: false,
     hangars: [],
     hardpoints: [
-      { weaponId: 'bastion_laser_ciws', x: 16, y: 12, arc: 360, hasTurret: true },
-      { weaponId: 'bastion_laser_ciws', x: 16, y: -12, arc: 360, hasTurret: true },
-      { weaponId: 'bastion_arc_emp', x: -16, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'bastion_laser_ciws', x: 16, y: 4, arc: 360, hasTurret: true },
+      { weaponId: 'bastion_laser_ciws', x: 16, y: -4, arc: 360, hasTurret: true },
+      { weaponId: 'bastion_arc_emp', x: -26, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'repair_drones', name: 'Repair Drones', description: 'Launches welding drones that repair nearby allied ships and starfighters.', range: 360, cooldown: 1, value: 28 },
@@ -1094,7 +1094,7 @@ export const UNITS: Record<string, UnitDef> = {
     hangars: [],
     hardpoints: [
       { weaponId: 'torpedo_heavy', x: 12, y: 0, arc: 150, hasTurret: false },
-      { weaponId: 'mantis_emp_pod', x: -6, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'mantis_emp_pod', x: -18, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'active_cloak', name: 'Ambush Cloak', description: 'Cloaks while approaching heavy warships for devastating torpedo strikes.', range: 0, cooldown: 0, value: 0.45 },
@@ -1129,7 +1129,7 @@ export const UNITS: Record<string, UnitDef> = {
     isStarfighter: false,
     hangars: [],
     hardpoints: [
-      { weaponId: 'hornet_scout_laser', x: 10, y: 0, arc: 240, hasTurret: true },
+      { weaponId: 'hornet_scout_laser', x: 8, y: 0, arc: 240, hasTurret: true },
     ],
     abilities: [
       { id: 'target_mark', name: 'Targeting Data', description: 'Relays targeting telemetry, marking enemies for +25% incoming damage.', range: 920, cooldown: 6, value: 0.25 },
@@ -1339,9 +1339,9 @@ export const UNITS: Record<string, UnitDef> = {
     isStarfighter: false,
     hangars: [],
     hardpoints: [
-      { weaponId: 'citadel_siege_cannon', x: 28, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'citadel_siege_cannon', x: 26, y: 0, arc: 360, hasTurret: true },
       { weaponId: 'defense_station_ion', x: -28, y: 0, arc: 360, hasTurret: true },
-      { weaponId: 'sentinel_vulcan_ciws', x: 0, y: 28, arc: 360, hasTurret: true },
+      { weaponId: 'sentinel_vulcan_ciws', x: -2, y: 28, arc: 360, hasTurret: true },
       { weaponId: 'sentinel_vulcan_ciws', x: 0, y: -28, arc: 360, hasTurret: true },
     ],
     abilities: [],
@@ -1377,7 +1377,7 @@ export const UNITS: Record<string, UnitDef> = {
     hardpoints: [
       { weaponId: 'vbase_swarm_launchers', x: 26, y: 0, arc: 360, hasTurret: true },
       { weaponId: 'vbase_emp_field', x: -26, y: 0, arc: 360, hasTurret: true },
-      { weaponId: 'vbase_prism_array', x: 0, y: 26, arc: 360, hasTurret: true },
+      { weaponId: 'vbase_prism_array', x: -2, y: 26, arc: 360, hasTurret: true },
       { weaponId: 'flak_rapid', x: 0, y: -26, arc: 360, hasTurret: true },
     ],
     abilities: [],

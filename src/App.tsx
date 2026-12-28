@@ -25,6 +25,11 @@ import { STRUCTURES } from './data/structures';
 import { getTechNodeById } from './data/techTree';
 import { audio } from './engine/audio';
 import {
+  loadGameSettings,
+  subscribeGameSettings,
+  type GameSettings,
+} from './engine/gameSettings';
+import {
   CommsManager,
   type CommsEventType,
   type CommsMessage,
@@ -155,6 +160,10 @@ export default function App() {
   const [quality, setQuality] = useState<GraphicsQuality>(() => loadSavedQuality());
   const [graphicsPreset, setGraphicsPreset] = useState<GraphicsPresetId>(() => loadGraphicsSettings().preset);
   const [scrollSensitivity, setScrollSensitivity] = useState<number>(() => loadGraphicsSettings().scrollSensitivity);
+  const [gameSettings, setGameSettings] = useState<GameSettings>(() => loadGameSettings());
+  const gameSettingsRef = useRef<GameSettings>(gameSettings);
+  gameSettingsRef.current = gameSettings;
+  const mousePosRef = useRef<{ x: number; y: number; inside: boolean }>({ x: 0, y: 0, inside: false });
   const [loading, setLoading] = useState<{ visible: boolean; progress: number; label: string; tipIndex: number }>({
     visible: false,
     progress: 0,
@@ -480,6 +489,11 @@ export default function App() {
         (s) => s.faction === sim.playerFaction && s.isCommandShip && s.dyingTimer <= 0
       ),
       killCam: renderer3dRef.current?.getKillCamHudState() ?? null,
+      isSkirmishLoadoutBattle: sim.isSkirmishLoadoutBattle,
+      skirmishLoadout: sim.skirmishLoadouts[sim.playerFaction] ?? [],
+      captureZones: sim.captureZones.map((z) => ({ ...z })),
+      battleAdmirals: sim.getBattleAdmirals(sim.playerFaction),
+      selectedDelegatedCount: selected.filter((s) => Boolean(s.delegatedAdmiralId)).length,
       ...(() => {
         const ar = sim.canAutoResolve();
         return {
@@ -578,6 +592,8 @@ export default function App() {
           difficulty: d,
           sectorName: sectorLabel,
           isDeepSpace: true,
+          playerAdmiralIds: cfg.allies.filter((a) => a.faction === f).map((a) => a.avatarId),
+          enemyAdmiralIds: cfg.enemies.filter((e) => e.faction === enemyFaction).map((e) => e.avatarId),
           planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : 204,
           nebulaTint:
             f === 'thanaric'
@@ -587,6 +603,8 @@ export default function App() {
                 : 'rgba(56, 138, 198, 0.16)',
         });
         sim.setupMultiSkirmish(cfg);
+        sim.speed = gameSettingsRef.current.defaultBattleSpeed;
+        sim.paused = gameSettingsRef.current.autoPauseOnBattleStart;
         report(68);
         simRef.current = sim;
         setFaction(f);
@@ -605,7 +623,7 @@ export default function App() {
         seedBattleTracker(sim);
         emitComms('battle_start', f, undefined, enemyFaction);
         pushHudSnapshot(sim);
-        syncBodyState('battle', false, false);
+        syncBodyState('battle', sim.paused, false);
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       });
     },
@@ -656,6 +674,8 @@ export default function App() {
           )
         : buildBattleForSector(c, sectorId);
       report(68);
+      sim.speed = gameSettingsRef.current.defaultBattleSpeed;
+      sim.paused = gameSettingsRef.current.autoPauseOnBattleStart;
       simRef.current = sim;
       tacticalAIRef.current.setPersonality(c.aiPersonality ?? 'cautious');
       renderer3dRef.current?.clearDynamicShips();
@@ -677,7 +697,7 @@ export default function App() {
         sim.enemyFaction,
       );
       pushHudSnapshot(sim);
-      syncBodyState('battle', false, false);
+      syncBodyState('battle', sim.paused, false);
     });
   }, [emitComms, pushHudSnapshot, runSceneTransition, seedBattleTracker, syncBodyState]);
 
@@ -721,6 +741,79 @@ export default function App() {
     dirtyRef.current = true;
   }, [screen]);
 
+  // Sync background soundtrack & silence battle SFX on non-battle menu screens
+  useEffect(() => {
+    audio.setBattleSfxSuppressed(screen === 'title' || screen === 'gallery' || screen === 'codex');
+    if (screen === 'title') {
+      audio.setMusicMode('menu');
+    } else if (screen === 'galaxy') {
+      audio.setMusicMode('galaxy');
+    } else if (screen === 'battle') {
+      audio.setMusicMode('battle');
+    } else if (screen === 'codex') {
+      audio.setMusicMode(prevScreenBeforeCodex === 'galaxy' ? 'galaxy' : 'menu');
+    } else if (screen === 'gallery') {
+      const fromGalaxy =
+        prevScreenBeforeGallery === 'galaxy' ||
+        (prevScreenBeforeGallery === 'codex' && prevScreenBeforeCodex === 'galaxy');
+      audio.setMusicMode(fromGalaxy ? 'galaxy' : 'menu');
+    }
+  }, [screen, prevScreenBeforeCodex, prevScreenBeforeGallery]);
+
+  // Subscribe to unified PC Game Settings (audio channels, accessibility classes, comms duration)
+  useEffect(() => {
+    const apply = (gs: GameSettings) => {
+      setGameSettings(gs);
+      audio.applySettings({
+        masterVolume: gs.masterVolume,
+        musicVolume: gs.musicVolume,
+        musicMuted: gs.musicMuted,
+        sfxVolume: gs.sfxVolume,
+        alertVolume: gs.alertVolume,
+        uiVolume: gs.uiVolume,
+        spatialAudio: gs.spatialAudio,
+      });
+      commsManagerRef.current.setDurationScale(gs.commsDurationScale);
+      document.body.classList.toggle('reduced-motion', gs.reducedMotion);
+      document.body.classList.toggle('high-contrast-hud', gs.highContrastHud);
+      document.documentElement.style.fontSize = `${Math.round(gs.fontScale * 100)}%`;
+    };
+    apply(loadGameSettings());
+    const unsub = subscribeGameSettings(apply);
+    return () => {
+      unsub();
+      document.body.classList.remove('reduced-motion', 'high-contrast-hud');
+      document.documentElement.style.fontSize = '';
+    };
+  }, []);
+
+  // Mute audio and/or auto-pause when browser window loses focus
+  useEffect(() => {
+    const onBlur = () => {
+      const gs = gameSettingsRef.current;
+      if (gs.muteOnBlur) audio.setBlurMuted(true);
+      if (gs.pauseOnBlur) {
+        if (screenRef.current === 'battle' && simRef.current && !simRef.current.winner && !simRef.current.paused) {
+          simRef.current.paused = true;
+          dirtyRef.current = true;
+          pushHudSnapshot(simRef.current);
+          syncBodyState('battle', true, false);
+        } else if (screenRef.current === 'galaxy') {
+          setCampaignPaused(true);
+        }
+      }
+    };
+    const onFocus = () => {
+      audio.setBlurMuted(false);
+    };
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [pushHudSnapshot, syncBodyState]);
+
   useEffect(() => {
     return () => {
       renderer3dRef.current?.dispose();
@@ -755,6 +848,14 @@ export default function App() {
 
     const frame = (now: number) => {
       if (disposed) return;
+      const cap = gameSettingsRef.current.fpsCap;
+      if (cap > 0) {
+        const minInterval = 1000 / cap - 1;
+        if (now - lastTime < minInterval) {
+          raf = requestAnimationFrame(frame);
+          return;
+        }
+      }
       const rawDt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
       lastTime = now;
 
@@ -779,6 +880,7 @@ export default function App() {
         const rivals = FACTION_IDS.filter((fid) => fid !== c.playerFaction);
         if (rivals[0]) strategicAIRef.current.update(c, scaledDt, rivals[0]);
         if (rivals[1]) strategicAI2Ref.current.update(c, scaledDt, rivals[1]);
+        strategicAIRef.current.updateDelegatedFriendlyFleets(c, scaledDt);
         const res = stepCampaign(c, scaledDt);
         if (c.pendingBattleSectorId) {
           launchCampaignBattle(c.pendingBattleSectorId);
@@ -893,18 +995,32 @@ export default function App() {
       const sim = simRef.current;
       const r3d = renderer3dRef.current;
       if (sim && r3d && (curScreen === 'title' || curScreen === 'battle')) {
-        // Camera keyboard pan in active battle
+        // Camera keyboard pan & optional edge scrolling in active battle
         let cameraMoved = false;
         if (curScreen === 'battle' && !pauseMenuOpenRef.current) {
           const prevX = r3d.targetX;
           const prevZ = r3d.targetZ;
-          const panSpd = Math.max(580, r3d.distance * 0.85) * rawDt;
+          const panSpd = Math.max(580, r3d.distance * 0.85) * gameSettingsRef.current.cameraPanSpeed * rawDt;
           let rDelta = 0;
           let fDelta = 0;
           if (keysRef.current.has('KeyW') || keysRef.current.has('ArrowUp')) fDelta += panSpd;
           if (keysRef.current.has('KeyS') || keysRef.current.has('ArrowDown')) fDelta -= panSpd;
           if (keysRef.current.has('ArrowLeft') || keysRef.current.has('KeyA')) rDelta -= panSpd;
           if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) rDelta += panSpd;
+          if (
+            gameSettingsRef.current.edgeScrolling &&
+            mousePosRef.current.inside &&
+            !dragRef.current?.active &&
+            !rightDragRef.current?.active
+          ) {
+            const margin = 18;
+            const mx = mousePosRef.current.x;
+            const my = mousePosRef.current.y;
+            if (mx <= margin) rDelta -= panSpd;
+            else if (mx >= window.innerWidth - margin) rDelta += panSpd;
+            if (my <= margin) fDelta += panSpd;
+            else if (my >= window.innerHeight - margin) fDelta -= panSpd;
+          }
           if (rDelta !== 0 || fDelta !== 0) {
             if (r3d.isKillCamActive()) r3d.cancelKillCam();
             r3d.panByScreenAxes(rDelta, fDelta);
@@ -1305,6 +1421,7 @@ export default function App() {
   };
 
   const handleViewportMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    mousePosRef.current = { x: e.clientX, y: e.clientY, inside: true };
     if (dragRef.current?.active) {
       dragRef.current.x2 = e.clientX;
       dragRef.current.y2 = e.clientY;
@@ -1317,8 +1434,12 @@ export default function App() {
       rd.lastY = e.clientY;
       if (Math.hypot(e.clientX - rd.startX, e.clientY - rd.startY) > 6) {
         rd.moved = true;
+        const gs = gameSettingsRef.current;
+        const ox = gs.invertOrbitX ? -1 : 1;
+        const oy = gs.invertOrbitY ? -1 : 1;
+        const sens = gs.cameraOrbitSensitivity;
         renderer3dRef.current.cancelKillCam();
-        renderer3dRef.current.rotateBy(dx * 0.006, dy * 0.005);
+        renderer3dRef.current.rotateBy(dx * 0.006 * sens * ox, dy * 0.005 * sens * oy);
         setIsTopDown(false);
         dirtyRef.current = true;
       }
@@ -1373,7 +1494,8 @@ export default function App() {
     renderer3dRef.current.cancelKillCam();
     const norm = Math.max(0.45, Math.min(2.4, Math.abs(e.deltaY) / 100));
     const step = 0.22 * scrollSensitivity * norm;
-    const factor = e.deltaY > 0 ? 1 + step : 1 / (1 + step);
+    const zoomOut = gameSettingsRef.current.invertZoom ? e.deltaY < 0 : e.deltaY > 0;
+    const factor = zoomOut ? 1 + step : 1 / (1 + step);
     renderer3dRef.current.zoomBy(factor);
     dirtyRef.current = true;
   };
@@ -1461,6 +1583,9 @@ export default function App() {
         onMouseDown={handleViewportMouseDown}
         onMouseMove={handleViewportMouseMove}
         onMouseUp={handleViewportMouseUp}
+        onMouseLeave={() => {
+          mousePosRef.current.inside = false;
+        }}
         onWheel={handleViewportWheel}
         onContextMenu={(e) => e.preventDefault()}
       />
@@ -1500,6 +1625,16 @@ export default function App() {
         />
       )}
 
+      {/* Optional user-enabled FPS counter badge (OFF by default) */}
+      {gameSettings.showFpsCounter && (
+        <div
+          data-testid="user-fps-counter"
+          className="fixed top-2 right-2 z-40 pointer-events-none px-2 py-0.5 rounded border border-slate-700/70 bg-[#060a14]/85 text-[10px] font-mono-hud text-emerald-300 tabular-nums"
+        >
+          {Math.round(fps)} FPS
+        </div>
+      )}
+
       {/* Galaxy Strategic Campaign Map */}
       {screen === 'galaxy' && campaignRef.current && (
         <GalaxyView
@@ -1532,6 +1667,10 @@ export default function App() {
 
       {/* Active Tactical Battle HUD */}
       {screen === 'battle' && (
+        <div
+          className="fixed inset-0 z-10 pointer-events-none"
+          style={gameSettings.hudScale !== 1 ? { zoom: gameSettings.hudScale } : undefined}
+        >
         <BattleHUD
           snap={hudSnap}
           playerFaction={faction}
@@ -1633,11 +1772,35 @@ export default function App() {
             dirtyRef.current = true;
             pushHudSnapshot(simRef.current);
           }}
+          onSummonReinforcement={(unitId) => {
+            const sim = simRef.current;
+            if (!sim) return;
+            const res = sim.summonSkirmishReinforcement(sim.playerFaction, unitId);
+            if (!res.error) {
+              dirtyRef.current = true;
+              pushHudSnapshot(sim);
+            }
+          }}
+          onDelegateSelected={(admiralId) => {
+            const sim = simRef.current;
+            if (!sim) return;
+            sim.delegateSelectedToAdmiral(admiralId);
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          onReclaimSelected={() => {
+            const sim = simRef.current;
+            if (!sim) return;
+            sim.reclaimSelectedFromDelegation();
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
           onOpenPauseMenu={() => {
             setPauseMenuTab('menu');
             setPauseMenuOpen(true);
           }}
         />
+        </div>
       )}
 
       {/* Ship Gallery */}

@@ -394,6 +394,8 @@ export interface StrategicFleet {
   admiralId?: string | null;
   /** All Admirals currently attached to this fleet (supports combining & splitting like Total War). */
   admiralIds?: string[];
+  /** When true, this Admiral fleet acts autonomously like an AI lord (moves, fights, captures, reinforces up to command cap). */
+  delegated?: boolean;
 }
 
 export interface CampaignState {

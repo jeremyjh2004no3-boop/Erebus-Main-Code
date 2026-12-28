@@ -50,6 +50,7 @@ import {
   recruitAdmiral,
   saveCampaignToStorage,
   splitAdmiralFromFleet,
+  toggleFleetDelegation,
 } from '../engine/campaign';
 import {
   calculateFactionFleetCap,
@@ -909,11 +910,16 @@ export function GalaxyView({
             >
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="min-w-0">
-                  <div className="text-[10px] font-mono-hud uppercase tracking-wider text-amber-300 flex items-center gap-2">
+                  <div className="text-[10px] font-mono-hud uppercase tracking-wider text-amber-300 flex items-center gap-2 flex-wrap">
                     <span>Selected Fleet · {selectedFleet.ships.length} ships</span>
                     <span className={fltUsed > fltCap ? 'text-red-400' : 'text-sky-300'}>
                       Cmd {fltUsed}/{fltCap}
                     </span>
+                    {selectedFleet.delegated && (
+                      <span className="px-1.5 py-0.5 text-[9px] font-mono-hud uppercase tracking-wider border border-emerald-400/70 bg-emerald-950/75 text-emerald-200">
+                        AUTONOMOUS AI
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-slate-200 truncate">
                     {selectedFleet.movingToSectorId
@@ -997,6 +1003,38 @@ export function GalaxyView({
                       >
                         {showSplitList ? 'Hide Ships' : `Ships (${selectedShipCountForSplit}/${selectedFleet.ships.length})`}
                       </button>
+                      {fleetAdmirals.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid="toggle-fleet-delegate-btn"
+                          title={
+                            selectedFleet.delegated
+                              ? 'Return this Admiral fleet to manual player control'
+                              : 'Delegate command: Admiral acts autonomously (captures worlds, fights, builds ships up to command cap)'
+                          }
+                          onClick={() => {
+                            const err = toggleFleetDelegation(campaign, selectedFleet.id);
+                            if (err) notify(err);
+                            else {
+                              audio.playOrderConfirm();
+                              saveCampaignToStorage(campaign);
+                              notify(
+                                selectedFleet.delegated
+                                  ? 'Admiral placed on Autonomous AI command.'
+                                  : 'Returned fleet to manual command.'
+                              );
+                            }
+                            onCampaignChange();
+                          }}
+                          className={`px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 border cursor-pointer ${
+                            selectedFleet.delegated
+                              ? 'border-emerald-400 bg-emerald-950/75 text-emerald-100 font-semibold'
+                              : 'hud-btn text-slate-200 hover:border-emerald-400/70'
+                          }`}
+                        >
+                          {selectedFleet.delegated ? 'AI Active (Manual)' : 'Delegate AI'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

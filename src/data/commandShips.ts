@@ -34,9 +34,9 @@ export const COMMAND_SHIPS: Record<string, UnitDef> = {
     isCommandShip: true,
     hangars: [],
     hardpoints: [
-      { weaponId: 'admiral_pd_turret', x: 14, y: 10, arc: 240, hasTurret: true },
-      { weaponId: 'admiral_pd_turret', x: 14, y: -10, arc: 240, hasTurret: true },
-      { weaponId: 'admiral_flare_gun', x: -16, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'admiral_pd_turret', x: 12, y: 6, arc: 240, hasTurret: true },
+      { weaponId: 'admiral_pd_turret', x: 12, y: -6, arc: 240, hasTurret: true },
+      { weaponId: 'admiral_flare_gun', x: -24, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [
       {
@@ -80,8 +80,8 @@ export const COMMAND_SHIPS: Record<string, UnitDef> = {
     isCommandShip: true,
     hangars: [],
     hardpoints: [
-      { weaponId: 'admiral_pd_turret', x: 12, y: 11, arc: 250, hasTurret: true },
-      { weaponId: 'admiral_pd_turret', x: 12, y: -11, arc: 250, hasTurret: true },
+      { weaponId: 'admiral_pd_turret', x: 12, y: 15, arc: 250, hasTurret: true },
+      { weaponId: 'admiral_pd_turret', x: 12, y: -15, arc: 250, hasTurret: true },
     ],
     abilities: [
       {
@@ -125,8 +125,8 @@ export const COMMAND_SHIPS: Record<string, UnitDef> = {
     isCommandShip: true,
     hangars: [],
     hardpoints: [
-      { weaponId: 'admiral_pd_turret', x: 15, y: 9, arc: 240, hasTurret: true },
-      { weaponId: 'admiral_flare_gun', x: -12, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'admiral_pd_turret', x: 15, y: 11, arc: 240, hasTurret: true },
+      { weaponId: 'admiral_flare_gun', x: -16, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [
       {

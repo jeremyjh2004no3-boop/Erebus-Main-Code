@@ -16,6 +16,7 @@ import { generateMoonTextureSet, generatePlanetTextureSet, type PlanetArchetype 
 import { buildGalaxyFleetCluster } from './shipModels';
 import { getFleetCompositionKey } from './galaxyFleetFormation';
 import { loadGraphicsSettings, subscribeGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
+import { loadGameSettings, subscribeGameSettings, type GameSettings } from '../engine/gameSettings';
 import {
   afterDraw,
   createAtmosphereMesh,
@@ -312,6 +313,8 @@ export class GalaxyMap3D {
   private postPipeline: CinematicPostBundle | null = null;
   private gfxSettings: GraphicsSettings = loadGraphicsSettings();
   private unsubscribeGfx: (() => void) | null = null;
+  private unsubscribeGameSettings: (() => void) | null = null;
+  private gameSettings: GameSettings = loadGameSettings();
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
@@ -445,7 +448,11 @@ export class GalaxyMap3D {
     this.controls.maxPolarAngle = 1.38;
     this.controls.minDistance = 12;
     this.controls.maxDistance = 2400;
-    this.controls.zoomSpeed = 1.9 * this.gfxSettings.scrollSensitivity;
+    this.gameSettings = loadGameSettings();
+    const zoomDir = this.gameSettings.invertZoom ? -1 : 1;
+    this.controls.zoomSpeed = 1.9 * this.gfxSettings.scrollSensitivity * zoomDir;
+    this.controls.rotateSpeed = 1.0 * this.gameSettings.cameraOrbitSensitivity;
+    this.controls.panSpeed = 1.0 * this.gameSettings.cameraPanSpeed;
     this.controls.target.copy(DEFAULT_TARGET);
     this.controls.addEventListener('start', () => {
       this.flyTargetPos = null;
@@ -498,10 +505,29 @@ export class GalaxyMap3D {
 
     this.unsubscribeGfx = subscribeGraphicsSettings((next) => {
       this.gfxSettings = next;
-      this.controls.zoomSpeed = 1.9 * next.scrollSensitivity;
+      const zoomDir = this.gameSettings.invertZoom ? -1 : 1;
+      this.controls.zoomSpeed = 1.9 * next.scrollSensitivity * zoomDir;
       this.renderer.toneMappingExposure = next.exposure;
       if (this.postPipeline) {
         this.postPipeline.updateSettings(next);
+      }
+    });
+
+    this.unsubscribeGameSettings = subscribeGameSettings((next) => {
+      const prev = this.gameSettings;
+      this.gameSettings = next;
+      const zoomDir = next.invertZoom ? -1 : 1;
+      this.controls.zoomSpeed = 1.9 * this.gfxSettings.scrollSensitivity * zoomDir;
+      this.controls.rotateSpeed = 1.0 * next.cameraOrbitSensitivity;
+      this.controls.panSpeed = 1.0 * next.cameraPanSpeed;
+      if (prev.shadowsEnabled !== next.shadowsEnabled) {
+        this.renderer.shadowMap.enabled = !this.isSoftwareGl && next.shadowsEnabled;
+      }
+      if (prev.resolutionScale !== next.resolutionScale && !this.isSoftwareGl) {
+        const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+        this.renderer.setPixelRatio(Math.max(0.5, Math.min(2, baseDpr * next.resolutionScale)));
+        const rect = this.container.getBoundingClientRect();
+        this.renderer.setSize(Math.max(1, Math.floor(rect.width)), Math.max(1, Math.floor(rect.height)), false);
       }
     });
 
@@ -2216,7 +2242,7 @@ export class GalaxyMap3D {
           this.scratchFwd.normalize();
           this.scratchRight.set(-this.scratchFwd.z, 0, this.scratchFwd.x);
           const camDistPan = this.camera.position.distanceTo(this.controls.target);
-          const speed = Math.max(95, camDistPan * 0.62) * dt;
+          const speed = Math.max(95, camDistPan * 0.62) * this.gameSettings.cameraPanSpeed * dt;
           this.scratchPan
             .set(0, 0, 0)
             .addScaledVector(this.scratchFwd, forwardIn)
@@ -2560,6 +2586,8 @@ export class GalaxyMap3D {
     this.envTex.dispose();
     this.unsubscribeGfx?.();
     this.unsubscribeGfx = null;
+    this.unsubscribeGameSettings?.();
+    this.unsubscribeGameSettings = null;
     this.postPipeline?.dispose();
     this.postPipeline = null;
     releaseWebGLContext(this.renderer);

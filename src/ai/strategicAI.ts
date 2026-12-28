@@ -19,12 +19,15 @@ import {
 import {
   ADMIRAL_HIERARCHY_ORDER,
   getFactionAdmirals,
+  getFleetAdmiralIds,
+  getFleetCommandCap,
   isAdmiralRoleUnlocked,
 } from '../engine/admirals';
 import {
   calculateFactionFleetCap,
   calculateFactionFleetSupply,
   calculateFactionIncomeBreakdown,
+  calculateFleetSupplyUsed,
   canMoveFleetAlongLane,
   countOwnedAndQueuedUnit,
 } from '../engine/rules';
@@ -509,5 +512,144 @@ export class StrategicAI {
       econPlan,
       lastDecisionSec: Math.round(state.elapsedTime),
     };
+  }
+
+  /**
+   * Autonomous Bannerlord-style vassal AI for player fleets where `fleet.delegated === true`.
+   * Each delegated Admiral acts independently: builds ships into their own fleet up to
+   * their command point limit, captures/raids moons, relieves besieged allies, and expands!
+   */
+  private delegatedTimer = 1.6;
+
+  public updateDelegatedFriendlyFleets(state: CampaignState, dt: number): void {
+    if (state.winner || state.pendingBattleSectorId) return;
+    this.delegatedTimer -= dt;
+    if (this.delegatedTimer > 0) return;
+    this.delegatedTimer = 2.2;
+
+    const pf = state.playerFaction;
+    const delegatedFleets = state.fleets.filter(
+      (f) => f.faction === pf && f.delegated && f.ships.length > 0 && getFleetAdmiralIds(f).length > 0
+    );
+    if (delegatedFleets.length === 0) return;
+
+    const homeId =
+      pf === 'thanaric'
+        ? 'thanaric_prime'
+        : pf === 'xyntaria'
+          ? 'xyntaria_prime'
+          : 'vanati_prime';
+    const besiegedOwned =
+      GALAXY_SECTORS.find((s) => state.sectors[s.id]?.owner === pf && state.sectors[s.id]?.isBesieged) ?? null;
+
+    for (const fleet of delegatedFleets) {
+      if (fleet.movingToSectorId) continue;
+      const sec = state.sectors[fleet.sectorId];
+      const secDef = SECTOR_BY_ID[fleet.sectorId];
+      if (!sec || !secDef) continue;
+
+      // 1. Autonomous fleet reinforcement strictly within this Admiral's command cap
+      const cap = getFleetCommandCap(fleet);
+      const used = calculateFleetSupplyUsed(fleet, state.buildQueues[pf]);
+      if (
+        sec.owner === pf &&
+        !sec.isBesieged &&
+        (sec.hasBase || sec.structures.includes('orbital_shipyard')) &&
+        used < cap &&
+        state.buildQueues[pf].filter((q) => q.kind === 'unit' && q.targetFleetId === fleet.id).length < 2
+      ) {
+        const candidates = Object.values(UNITS).filter((u) => {
+          if (u.faction !== pf || u.isStarfighter || u.isCommandShip) return false;
+          if (u.shipClass === 'base' || u.shipClass === 'structure') return false;
+          if (!isUnitUnlocked(pf, u.id, state.completedResearch[pf] ?? [])) return false;
+          const sup = ECONOMY_CONFIG.supplyOverrides[u.id] ?? u.fleetSupply;
+          if (used + sup > cap) return false;
+          const price = getUnitEffectiveCost(u, countOwnedAndQueuedUnit(state, pf, u.id));
+          return (
+            state.credits[pf] >= price.credits + 160 &&
+            (state.alloys?.[pf] ?? 0) >= price.alloys + 20
+          );
+        });
+        if (candidates.length > 0) {
+          candidates.sort((a, b) => b.threatRating - a.threatRating);
+          queueUnitBuild(state, pf, candidates[0].id, fleet.sectorId, fleet.id);
+        }
+      }
+
+      // 2. Capture or raid unowned/hostile moons at the current planet
+      const targetMoon = getMoonsForSector(fleet.sectorId).find((m) => {
+        const ms = state.moons?.[m.id];
+        return ms && ms.owner !== pf && !ms.capturingFaction && !ms.raidedBy;
+      });
+      if (targetMoon) {
+        const ms = state.moons[targetMoon.id];
+        if (ms.owner !== null && ms.owner !== pf && fleet.ships.length < 4) {
+          raidMoon(state, pf, targetMoon.id);
+        } else {
+          captureMoonOrder(state, pf, targetMoon.id);
+        }
+        continue;
+      }
+
+      // 3. Pull back battered fleet toward a friendly world
+      const avgHull = fleet.ships.reduce((a, s) => a + s.hullRatio, 0) / Math.max(1, fleet.ships.length);
+      if (avgHull < 0.44 && fleet.sectorId !== homeId) {
+        const safeStep = secDef.neighbors.find((nb) => {
+          const check = canMoveFleetAlongLane(state, pf, fleet.sectorId, nb);
+          return check.allowed && (nb === homeId || state.sectors[nb]?.owner === pf);
+        });
+        if (safeStep) {
+          moveFleetToSector(state, fleet.id, safeStep);
+          continue;
+        }
+      }
+
+      // 4. Relieve besieged friendly worlds
+      if (besiegedOwned) {
+        const toward = secDef.neighbors.find((nb) => {
+          if (nb === besiegedOwned.id) return canMoveFleetAlongLane(state, pf, fleet.sectorId, nb).allowed;
+          return (
+            state.sectors[nb]?.owner === pf &&
+            SECTOR_BY_ID[nb]?.neighbors.includes(besiegedOwned.id) &&
+            canMoveFleetAlongLane(state, pf, fleet.sectorId, nb).allowed
+          );
+        });
+        if (toward) {
+          moveFleetToSector(state, fleet.id, toward);
+          continue;
+        }
+      }
+
+      // 5. Autonomous expansion / assault along valid hyperlanes
+      const allowedNeighbors = secDef.neighbors
+        .map((id) => SECTOR_BY_ID[id])
+        .filter((nb): nb is SectorDef => Boolean(nb) && canMoveFleetAlongLane(state, pf, fleet.sectorId, nb.id).allowed);
+      if (allowedNeighbors.length === 0) continue;
+      if (fleet.ships.length < 2) continue;
+
+      const myPow = fleetPower(fleet);
+      const scored = allowedNeighbors
+        .map((nb) => {
+          let score = this.scoreSectorTarget(state, pf, nb, fleet.sectorId, 'aggressive');
+          const nbState = state.sectors[nb.id];
+          if (nbState?.exploredBy?.[pf] && nbState.owner !== pf) {
+            const defFleets = state.fleets.filter(
+              (f) => f.faction !== pf && f.sectorId === nb.id && !f.movingToSectorId && f.ships.length > 0
+            );
+            const defPow = defFleets.reduce((acc, df) => acc + fleetPower(df), 0) + (nbState.hasBase ? 110 : 0);
+            if (defPow > 0 && myPow < defPow * 0.78) {
+              score -= 150;
+            }
+          }
+          if (nbState?.owner === null) score += 26;
+          return { nb, score };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      const best = scored[0];
+      if (best && best.score > -18) {
+        moveFleetToSector(state, fleet.id, best.nb.id);
+      }
+    }
   }
 }

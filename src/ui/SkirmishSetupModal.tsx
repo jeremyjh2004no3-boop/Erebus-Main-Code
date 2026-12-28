@@ -6,12 +6,15 @@ import { PORTRAITS, ROLE_LABELS, type PortraitEntry, type PortraitRole } from '.
 import {
   buildSkirmishPreset,
   clampFleetCount,
+  clampLoadout,
   computeSkirmishFleetTotals,
+  DEFAULT_SKIRMISH_CREDITS,
   fleetEntriesToMap,
   getDefaultOpponentFaction,
   getSkirmishRoster,
   mapToFleetEntries,
   MAX_COUNT_PER_UNIT,
+  MAX_LOADOUT_TYPES,
   resizeMultiSkirmishConfig,
   type MultiSkirmishConfig,
   type SkirmishPresetId,
@@ -270,19 +273,33 @@ export function SkirmishSetupView({
   const updateUnitCount = (side: 'allies' | 'enemies', index: number, unitId: string, delta: number) => {
     mutateSlot(side, index, (slot) => {
       const map = fleetEntriesToMap(slot.fleet);
+      const currentTypes = Object.keys(map).filter((k) => (map[k] ?? 0) > 0);
+      const alreadyInLoadout = (map[unitId] ?? 0) > 0;
+      if (delta > 0 && !alreadyInLoadout && currentTypes.length >= MAX_LOADOUT_TYPES) {
+        return slot;
+      }
       const nextVal = clampFleetCount((map[unitId] ?? 0) + delta);
       if (nextVal <= 0) delete map[unitId];
       else map[unitId] = nextVal;
-      return { ...slot, fleet: mapToFleetEntries(map) };
+      const nextFleet = mapToFleetEntries(map);
+      return {
+        ...slot,
+        fleet: nextFleet,
+        loadout: clampLoadout(nextFleet.map((e) => e.unitId), slot.faction),
+      };
     });
   };
 
   const applyPreset = (side: 'allies' | 'enemies', index: number, preset: SkirmishPresetId) => {
-    mutateSlot(side, index, (slot) => ({
-      ...slot,
-      preset,
-      fleet: buildSkirmishPreset(slot.faction, preset),
-    }));
+    mutateSlot(side, index, (slot) => {
+      const nextFleet = buildSkirmishPreset(slot.faction, preset);
+      return {
+        ...slot,
+        preset,
+        fleet: nextFleet,
+        loadout: clampLoadout(nextFleet.map((e) => e.unitId), slot.faction),
+      };
+    });
   };
 
   const renderColumn = (side: 'allies' | 'enemies', slotIdx: number, setSlotIdx: (n: number) => void) => {
@@ -491,7 +508,7 @@ export function SkirmishSetupView({
                   : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
               }`}
             >
-              Roster ({selectedRoster.length} types)
+              Loadout ({selectedRoster.length}/{MAX_LOADOUT_TYPES})
             </button>
             <button
               type="button"
@@ -707,18 +724,22 @@ export function SkirmishSetupView({
                   {filteredNames.map((unit) => {
                     const count = counts[unit.id] ?? 0;
                     const maxed = count >= MAX_COUNT_PER_UNIT;
+                    const loadoutFull = count === 0 && selectedRoster.length >= MAX_LOADOUT_TYPES;
                     return (
                       <div
                         key={unit.id}
                         className={`flex items-center justify-between gap-2 px-2.5 py-2 border transition-colors ${
                           count > 0
                             ? theme.pickRowActive
-                            : 'border-slate-800/80 bg-[#060b14]/90 hover:border-slate-600'
+                            : loadoutFull
+                              ? 'border-slate-800/50 bg-[#04070d]/70 opacity-50'
+                              : 'border-slate-800/80 bg-[#060b14]/90 hover:border-slate-600'
                         }`}
                       >
                         <button
                           type="button"
-                          disabled={maxed}
+                          disabled={maxed || loadoutFull}
+                          title={loadoutFull ? `Loadout full (${MAX_LOADOUT_TYPES}/${MAX_LOADOUT_TYPES} ship classes). Remove a class first.` : `Add ${unit.name} (${unit.cost} cr)`}
                           data-testid={`skirmish-pick-name-${isAllied ? 'player' : 'enemy'}-${unit.id}`}
                           onClick={() => {
                             audio.playUiClick(680);
@@ -775,12 +796,15 @@ export function SkirmishSetupView({
         )}
 
         {/* Column Footer Summary */}
-        <div className="flex items-center justify-between px-3.5 py-2 border-t border-slate-800/90 bg-[#050911]/95 text-[10px] font-mono-hud">
+        <div
+          className="flex items-center justify-between px-3.5 py-2 border-t border-slate-800/90 bg-[#050911]/95 text-[10px] font-mono-hud"
+          title={`Slot starting fleet: ${slotTotals.totalShips} ships (${slotTotals.capitalShips} capitals), ${slotTotals.totalCost.toLocaleString()} cr`}
+        >
           <div className="text-slate-400">
-            Slot Cap <span className="text-slate-100 font-semibold">{slotTotals.capitalShips}</span> · Team{' '}
+            Deck <span className={selectedRoster.length >= MAX_LOADOUT_TYPES ? 'text-amber-300 font-bold' : 'text-slate-100 font-semibold'}>{selectedRoster.length}/{MAX_LOADOUT_TYPES}</span> · Team{' '}
             <span className="text-slate-100 font-semibold">{teamTotals.totalShips} ships</span>
           </div>
-          <div className={`font-semibold ${accentText}`}>{teamTotals.totalCost.toLocaleString()} cr</div>
+          <div className={`font-semibold ${accentText}`}>Start {teamTotals.totalCost.toLocaleString()} cr</div>
         </div>
       </section>
     );
@@ -921,6 +945,48 @@ export function SkirmishSetupView({
               style={{ width: `${100 - playerSharePct}%` }}
             />
           </div>
+        </div>
+
+        {/* Reinforcement Credits + Capture Zones toggle */}
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-1" title="Starting reinforcement credits for summoning ships from your 10-ship loadout during battle">
+            <span className="text-[9px] font-mono-hud uppercase tracking-wider text-slate-400 mr-0.5">Reserve Cr</span>
+            {[1500, 2400, 3600, 5000].map((cr) => {
+              const cur = config.startingCredits ?? DEFAULT_SKIRMISH_CREDITS;
+              return (
+                <button
+                  key={cr}
+                  type="button"
+                  onClick={() => {
+                    audio.playUiClick();
+                    onConfigChange({ ...config, startingCredits: cr });
+                  }}
+                  className={`px-2 py-1 text-[10px] font-mono-hud border cursor-pointer ${
+                    cur === cr
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-bold'
+                      : 'hud-btn text-slate-300'
+                  }`}
+                >
+                  {cr}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            data-testid="skirmish-capture-zones-toggle"
+            onClick={() => {
+              audio.playUiClick();
+              onConfigChange({ ...config, captureZonesEnabled: !(config.captureZonesEnabled ?? true) });
+            }}
+            className={`px-2.5 py-1 text-[10px] font-mono-hud uppercase tracking-wider border cursor-pointer ${
+              (config.captureZonesEnabled ?? true)
+                ? 'bg-emerald-950/60 border-emerald-400/70 text-emerald-200 font-semibold'
+                : 'hud-btn text-slate-400'
+            }`}
+          >
+            3 Zones: {(config.captureZonesEnabled ?? true) ? 'ON' : 'OFF'}
+          </button>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">

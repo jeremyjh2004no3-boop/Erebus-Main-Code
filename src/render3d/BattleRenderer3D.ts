@@ -8,6 +8,7 @@ import { getAdmiralProfile } from '../engine/admirals';
 import { generateMoonTextureSet, generatePlanetTextureSet, type PlanetArchetype } from './proceduralTextures';
 import { buildShipModel, getMergedFighterGeometry, type BuiltShipModel } from './shipModels';
 import { loadGraphicsSettings, subscribeGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
+import { loadGameSettings, subscribeGameSettings, type GameSettings } from '../engine/gameSettings';
 import {
   createAtmosphereMesh,
   createBlackHoleGroup,
@@ -154,7 +155,11 @@ export class BattleRenderer3D {
   private renderer: THREE.WebGLRenderer;
   private postPipeline: CinematicPostBundle | null = null;
   private gfxSettings: GraphicsSettings;
+  private gameSettings: GameSettings;
   private unsubscribeGfx: (() => void) | null = null;
+  private unsubscribeGameSettings: (() => void) | null = null;
+  private tacticalGrid: THREE.GridHelper | null = null;
+  private tacticalBorder: THREE.Line | null = null;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private envTex: THREE.Texture;
@@ -227,6 +232,7 @@ export class BattleRenderer3D {
     this.container = container;
     this.quality = initialQuality;
     this.gfxSettings = loadGraphicsSettings();
+    this.gameSettings = loadGameSettings();
     try {
       this.killCamEnabled = localStorage.getItem(KILL_CAM_STORAGE_KEY) !== '0';
     } catch {
@@ -237,6 +243,7 @@ export class BattleRenderer3D {
     this.renderer = bundle.renderer;
     this.renderer.toneMappingExposure = this.gfxSettings.exposure;
     this.isSoftwareGl = bundle.isSoftwareGl;
+    this.applyRendererQualityPrefs();
 
     this.width = container.clientWidth || window.innerWidth;
     this.height = container.clientHeight || window.innerHeight;
@@ -266,7 +273,7 @@ export class BattleRenderer3D {
     this.scene.environment = this.envTex;
     this.scene.environmentIntensity = 0.24;
 
-    this.camera = new THREE.PerspectiveCamera(44, this.width / Math.max(1, this.height), 6, 36000);
+    this.camera = new THREE.PerspectiveCamera(this.gameSettings.battleFov, this.width / Math.max(1, this.height), 6, 36000);
     this.updateCameraTransform(0, 0);
 
     // Space lighting rig — calm matte naval key + cool fill + soft rim (anti-glare)
@@ -286,17 +293,19 @@ export class BattleRenderer3D {
       new THREE.Vector3(0, -1, WORLD_H),
       new THREE.Vector3(0, -1, 0),
     ]);
-    this.scene.add(
-      new THREE.Line(
-        borderGeo,
-        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24 })
-      )
+    this.tacticalBorder = new THREE.Line(
+      borderGeo,
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24 })
     );
+    this.tacticalBorder.visible = this.gameSettings.tacticalGridVisible;
+    this.scene.add(this.tacticalBorder);
     const grid = new THREE.GridHelper(WORLD_W, 22, 0x1e3a5f, 0x0d1726);
     grid.position.set(WORLD_W / 2, -2, WORLD_H / 2);
     grid.scale.set(1, 1, WORLD_H / WORLD_W);
     (grid.material as THREE.Material).transparent = true;
     (grid.material as THREE.Material).opacity = 0.18;
+    grid.visible = this.gameSettings.tacticalGridVisible;
+    this.tacticalGrid = grid;
     this.scene.add(grid);
 
     this.scene.add(this.backdropGroup);
@@ -383,6 +392,26 @@ export class BattleRenderer3D {
       }
     });
 
+    this.unsubscribeGameSettings = subscribeGameSettings((next) => {
+      const prev = this.gameSettings;
+      this.gameSettings = next;
+      if (prev.battleFov !== next.battleFov) {
+        this.camera.fov = next.battleFov;
+        this.camera.updateProjectionMatrix();
+      }
+      if (prev.tacticalGridVisible !== next.tacticalGridVisible) {
+        if (this.tacticalGrid) this.tacticalGrid.visible = next.tacticalGridVisible;
+        if (this.tacticalBorder) this.tacticalBorder.visible = next.tacticalGridVisible;
+      }
+      if (prev.resolutionScale !== next.resolutionScale || prev.shadowsEnabled !== next.shadowsEnabled) {
+        this.applyRendererQualityPrefs();
+        this.renderer.setSize(this.width, this.height, false);
+      }
+      if (Math.abs(prev.starfieldDensity - next.starfieldDensity) > 0.01) {
+        this.rebuildStarfield();
+      }
+    });
+
     this.resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry || this.disposed) return;
@@ -396,13 +425,29 @@ export class BattleRenderer3D {
     this.resizeObserver.observe(container);
   }
 
+  private applyRendererQualityPrefs(): void {
+    const baseDpr = this.isSoftwareGl
+      ? 1
+      : this.quality === 'low'
+      ? 1
+      : this.quality === 'medium'
+      ? 1.25
+      : Math.min(window.devicePixelRatio || 1, 2);
+    const scaled = this.isSoftwareGl
+      ? 1
+      : Math.max(0.5, Math.min(2, baseDpr * (this.gameSettings.resolutionScale ?? 1)));
+    this.renderer.setPixelRatio(scaled);
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.quality === 'high' && this.gameSettings.shadowsEnabled;
+  }
+
   private rebuildStarfield(): void {
     if (this.starfield) {
       this.scene.remove(this.starfield);
       this.starfield.geometry.dispose();
       (this.starfield.material as THREE.Material).dispose();
     }
-    const count = this.quality === 'low' ? 750 : this.quality === 'medium' ? 1400 : 2100;
+    const baseCount = this.quality === 'low' ? 750 : this.quality === 'medium' ? 1400 : 2100;
+    const count = Math.max(250, Math.round(baseCount * (this.gameSettings.starfieldDensity ?? 1)));
     this.starfield = createStarfield(count, 6200, 15500, 22, 7071, 0xd8e8ff);
     this.starfield.position.set(WORLD_W / 2, 0, WORLD_H / 2);
     this.scene.add(this.starfield);
@@ -431,15 +476,7 @@ export class BattleRenderer3D {
   public setQuality(q: GraphicsQuality): void {
     if (q === this.quality) return;
     this.quality = q;
-    const dpr = this.isSoftwareGl
-      ? 1
-      : q === 'low'
-      ? 1
-      : q === 'medium'
-      ? 1.25
-      : Math.min(window.devicePixelRatio || 1, 2);
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && q === 'high';
+    this.applyRendererQualityPrefs();
     this.renderer.setSize(this.width, this.height, false);
     this.rebuildStarfield();
     this.rebuildComposer();
@@ -960,9 +997,10 @@ export class BattleRenderer3D {
       }
     }
 
-    // Camera shake strictly clamped to [0..1] trauma and scaled by user preference
+    // Camera shake strictly clamped to [0..1] trauma and scaled by user preference (disabled under reduced motion)
     const clampedTrauma = Math.max(0, Math.min(1, sim.shakeTrauma));
-    const shakeMag = clampedTrauma * clampedTrauma * 22 * this.gfxSettings.screenShake;
+    const shakeScale = this.gameSettings.reducedMotion ? 0 : this.gfxSettings.screenShake;
+    const shakeMag = clampedTrauma * clampedTrauma * 22 * shakeScale;
     const shakeX = shakeMag > 0.01 ? (Math.random() - 0.5) * shakeMag * 2 : 0;
     const shakeY = shakeMag > 0.01 ? (Math.random() - 0.5) * shakeMag * 2 : 0;
 
@@ -1288,7 +1326,7 @@ export class BattleRenderer3D {
           }
         }
         const dist = Math.hypot(tx - s.x, ty - s.y);
-        if (dist > def.radius + 16) {
+        if (this.gameSettings.showOrderLines && dist > def.radius + 16) {
           entry.orderLine.visible = true;
           const posArr = entry.orderLine.geometry.attributes.position as THREE.BufferAttribute;
           posArr.setXYZ(0, s.x, -2, s.y);
@@ -1804,10 +1842,65 @@ export class BattleRenderer3D {
       ctx.restore();
     };
 
+    // Render Skirmish Tactical Capture Zones (ALPHA / BETA / GAMMA)
+    if (sim.captureZones.length > 0) {
+      for (const z of sim.captureZones) {
+        const isPlayerOwned = z.owner === sim.playerFaction;
+        const isEnemyOwned = z.owner === sim.enemyFaction;
+        const ringColor = z.contested
+          ? 'rgba(251, 191, 36, 0.85)'
+          : isPlayerOwned
+            ? 'rgba(56, 189, 248, 0.85)'
+            : isEnemyOwned
+              ? 'rgba(248, 113, 113, 0.85)'
+              : 'rgba(148, 163, 184, 0.55)';
+        const fillColor = z.contested
+          ? 'rgba(251, 191, 36, 0.14)'
+          : isPlayerOwned
+            ? 'rgba(56, 189, 248, 0.13)'
+            : isEnemyOwned
+              ? 'rgba(248, 113, 113, 0.13)'
+              : 'rgba(148, 163, 184, 0.06)';
+        drawGroundRing(z.x, z.y, z.radius, ringColor, z.contested ? [10, 6] : [14, 8]);
+        drawGroundWedge(
+          z.x,
+          z.y,
+          z.radius * 0.94,
+          -Math.PI / 2,
+          -Math.PI / 2 + (Math.min(100, Math.abs(z.progress)) / 100) * Math.PI * 2,
+          fillColor,
+          ringColor
+        );
+        const center = projectGround(z.x, z.y);
+        if (center) {
+          ctx.save();
+          ctx.font = 'bold 11px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const statusLabel = z.contested
+            ? `${z.label} · CONTESTED`
+            : z.owner
+              ? `${z.label} · ${isPlayerOwned ? 'ALLIED' : 'HOSTILE'}`
+              : `${z.label} · ${Math.round(Math.abs(z.progress))}%`;
+          const tw = ctx.measureText(statusLabel).width + 14;
+          ctx.fillStyle = 'rgba(4, 8, 16, 0.84)';
+          ctx.strokeStyle = ringColor;
+          ctx.lineWidth = 1.25;
+          ctx.fillRect(center.x - tw / 2, center.y - 10, tw, 20);
+          ctx.strokeRect(center.x - tw / 2, center.y - 10, tw, 20);
+          ctx.fillStyle = z.contested ? '#fde68a' : isPlayerOwned ? '#bae6fd' : isEnemyOwned ? '#fecaca' : '#e2e8f0';
+          ctx.fillText(statusLabel, center.x, center.y + 0.5);
+          ctx.restore();
+        }
+      }
+    }
+
     // Draw weapon range rings & fire-arc wedges for SELECTED warships (cap at 5 ships to keep crisp)
-    const selectedCap = sim.ships
-      .filter((s) => s.selected && s.faction === sim.playerFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
-      .slice(0, 5);
+    const selectedCap = this.gameSettings.showTacticalArcs
+      ? sim.ships
+          .filter((s) => s.selected && s.faction === sim.playerFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
+          .slice(0, 5)
+      : [];
     for (const s of selectedCap) {
       const def = UNITS[s.unitId];
       let maxRange = 0;
@@ -1915,7 +2008,16 @@ export class BattleRenderer3D {
         s.hull < s.maxHull * 0.99 ||
         s.armor < s.maxArmor * 0.99 ||
         (s.maxShield > 0 && s.shield < s.maxShield * 0.99);
-      if (!s.selected && !damaged && !showAllBars && !s.markedTimer && !s.crossingTStatus && s.retreatTimer <= 0) continue;
+      const hbMode = this.gameSettings.healthBarsMode;
+      const shouldShowBar =
+        hbMode === 'always'
+          ? true
+          : hbMode === 'off'
+          ? false
+          : hbMode === 'selected'
+          ? s.selected
+          : s.selected || damaged || showAllBars;
+      if (!shouldShowBar && !s.markedTimer && !s.crossingTStatus && s.retreatTimer <= 0 && !s.delegatedAdmiralId) continue;
 
       this.tmpVec.set(s.x, def.shipClass === 'base' ? 92 : def.shipClass === 'capital' ? 54 : 34, s.y);
       this.tmpVec.project(this.camera);
@@ -1961,11 +2063,17 @@ export class BattleRenderer3D {
         ctx.font = 'bold 9px ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`RETREAT ${s.retreatTimer.toFixed(0)}s`, sx, by - 5);
+      } else if (s.delegatedAdmiralId && s.faction === sim.playerFaction) {
+        const delAdm = getAdmiralProfile(s.delegatedAdmiralId);
+        ctx.fillStyle = delAdm?.accentColor ?? '#34d399';
+        ctx.font = 'bold 8px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`AI · ${delAdm ? delAdm.name.split(' ').pop() : 'ADM'}`, sx, by - 5);
       }
     }
 
     // Total War-style floating Admiral portrait banners above Command Ships
-    for (const s of sim.ships) {
+    if (this.gameSettings.showAdmiralBanners) for (const s of sim.ships) {
       if (!s.isCommandShip || s.dyingTimer > 0) continue;
       if (s.faction === sim.enemyFaction && !s.detected && !sim.revealAll) continue;
       const adm = getAdmiralProfile(s.admiralId);
@@ -2074,6 +2182,8 @@ export class BattleRenderer3D {
     this.disposed = true;
     this.unsubscribeGfx?.();
     this.unsubscribeGfx = null;
+    this.unsubscribeGameSettings?.();
+    this.unsubscribeGameSettings = null;
     this.resizeObserver.disconnect();
     this.clearDynamicShips();
     for (const pool of this.fighterPools.values()) {
