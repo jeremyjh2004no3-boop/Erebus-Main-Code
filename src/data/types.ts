@@ -159,7 +159,7 @@ export interface CampaignAlert {
   ttl: number;
 }
 
-export type GameScreen = 'title' | 'galaxy' | 'battle' | 'gallery';
+export type GameScreen = 'title' | 'galaxy' | 'battle' | 'gallery' | 'codex';
 
 export type GameMode = 'skirmish' | 'campaign';
 

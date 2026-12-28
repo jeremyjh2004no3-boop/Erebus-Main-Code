@@ -9,6 +9,8 @@ import { audio } from '../engine/audio';
 
 interface ShipGalleryProps {
   onBack: () => void;
+  initialFilter?: 'all' | FactionId;
+  initialUnitId?: string;
 }
 
 function ShipThumb3D({
@@ -56,9 +58,11 @@ function ShipThumb3D({
   );
 }
 
-export function ShipGallery({ onBack }: ShipGalleryProps) {
-  const [filter, setFilter] = useState<'all' | FactionId>('all');
-  const [selectedId, setSelectedId] = useState<string>('mars');
+export function ShipGallery({ onBack, initialFilter, initialUnitId }: ShipGalleryProps) {
+  const [filter, setFilter] = useState<'all' | FactionId>(initialFilter ?? 'all');
+  const [selectedId, setSelectedId] = useState<string>(
+    initialUnitId && UNITS[initialUnitId] ? initialUnitId : 'mars'
+  );
   const [zoom, setZoom] = useState<number>(1.0);
 
   const featuredUnits = ['mars', 'imperator', 'resolute', 'sovereign', 'alpha', 'wasp']

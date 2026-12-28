@@ -61,6 +61,8 @@ import {
 } from './render3d/graphicsSettings';
 import { TitleScreen } from './ui/TitleScreen';
 import { ShipGallery } from './ui/ShipGallery';
+import { CodexScreen } from './ui/CodexScreen';
+import type { CodexTabId } from './data/codex';
 import { GalaxyView } from './ui/GalaxyView';
 import { BattleHUD, type BattleHUDSnapshot } from './ui/BattleHUD';
 import { PauseMenuModal, type PauseTab } from './ui/PauseMenuModal';
@@ -101,6 +103,10 @@ const EMPTY_HUD: BattleHUDSnapshot = {
 export default function App() {
   const [screen, setScreen] = useState<GameScreen>('title');
   const [prevScreenBeforeGallery, setPrevScreenBeforeGallery] = useState<GameScreen>('title');
+  const [galleryInitialFilter, setGalleryInitialFilter] = useState<'all' | FactionId>('all');
+  const [galleryInitialUnitId, setGalleryInitialUnitId] = useState<string | undefined>(undefined);
+  const [prevScreenBeforeCodex, setPrevScreenBeforeCodex] = useState<GameScreen>('title');
+  const [codexInitialTab, setCodexInitialTab] = useState<CodexTabId>('overview');
   const [faction, setFaction] = useState<FactionId>('thanaric');
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [hasSave, setHasSave] = useState<boolean>(() => Boolean(loadCampaignFromStorage()));
@@ -1478,7 +1484,14 @@ export default function App() {
           }}
           onOpenGallery={() => {
             setPrevScreenBeforeGallery('title');
+            setGalleryInitialFilter('all');
+            setGalleryInitialUnitId(undefined);
             runSceneTransition('Fleet Archive', 'gallery', () => {});
+          }}
+          onOpenCodex={() => {
+            setPrevScreenBeforeCodex('title');
+            setCodexInitialTab('overview');
+            runSceneTransition('Galactic Codex', 'codex', () => {});
           }}
           onOpenSettings={() => {
             setPauseMenuTab('settings');
@@ -1507,6 +1520,11 @@ export default function App() {
           onOpenPauseMenu={() => {
             setPauseMenuTab('menu');
             setPauseMenuOpen(true);
+          }}
+          onOpenCodex={() => {
+            setPrevScreenBeforeCodex('galaxy');
+            setCodexInitialTab(campaignRef.current?.playerFaction ?? 'overview');
+            runSceneTransition('Galactic Codex', 'codex', () => {});
           }}
           onCampaignChange={() => setCampaignTick((t) => t + 1)}
         />
@@ -1625,13 +1643,39 @@ export default function App() {
       {/* Ship Gallery */}
       {screen === 'gallery' && (
         <ShipGallery
+          initialFilter={galleryInitialFilter}
+          initialUnitId={galleryInitialUnitId}
           onBack={() =>
             runSceneTransition(
-              prevScreenBeforeGallery === 'galaxy' ? 'Erebus Star System' : 'Main Menu',
+              prevScreenBeforeGallery === 'codex'
+                ? 'Galactic Codex'
+                : prevScreenBeforeGallery === 'galaxy'
+                  ? 'Erebus Star System'
+                  : 'Main Menu',
               prevScreenBeforeGallery,
               () => {}
             )
           }
+        />
+      )}
+
+      {/* Interactive Galactic Codex */}
+      {screen === 'codex' && (
+        <CodexScreen
+          initialTab={codexInitialTab}
+          onBack={() =>
+            runSceneTransition(
+              prevScreenBeforeCodex === 'galaxy' ? 'Erebus Star System' : 'Main Menu',
+              prevScreenBeforeCodex,
+              () => {}
+            )
+          }
+          onOpenGallery={(fac, unitId) => {
+            setPrevScreenBeforeGallery('codex');
+            setGalleryInitialFilter(fac ?? 'all');
+            setGalleryInitialUnitId(unitId);
+            runSceneTransition('Fleet Archive', 'gallery', () => {});
+          }}
         />
       )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
@@ -92,6 +93,7 @@ interface GalaxyViewProps {
   onTogglePause: () => void;
   onSetSpeed: (speed: 1 | 2 | 4) => void;
   onOpenPauseMenu: () => void;
+  onOpenCodex?: () => void;
   onCampaignChange: () => void;
 }
 
@@ -108,6 +110,7 @@ export function GalaxyView({
   onTogglePause,
   onSetSpeed,
   onOpenPauseMenu,
+  onOpenCodex,
   onCampaignChange,
 }: GalaxyViewProps) {
   const [buildTab, setBuildTab] = useState<'ships' | 'structures' | 'moons'>('ships');
@@ -653,6 +656,20 @@ export function GalaxyView({
             <FlaskConical className="w-3.5 h-3.5 text-sky-300" />
             Tech Tree
           </button>
+          {onOpenCodex && (
+            <button
+              type="button"
+              data-testid="open-codex-btn"
+              onClick={() => {
+                audio.playUiClick();
+                onOpenCodex();
+              }}
+              className="hud-btn px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-amber-300" />
+              Codex
+            </button>
+          )}
           <button
             type="button"
             data-testid="galaxy-pause-menu-btn"

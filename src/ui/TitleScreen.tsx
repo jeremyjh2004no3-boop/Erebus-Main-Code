@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   ChevronRight,
   Compass,
   Crosshair,
@@ -35,6 +36,7 @@ interface TitleScreenProps {
   onStartCampaign: (faction: FactionId, difficulty: Difficulty) => void;
   onContinueCampaign: () => void;
   onOpenGallery: () => void;
+  onOpenCodex: () => void;
   onOpenSettings: () => void;
 }
 
@@ -151,6 +153,7 @@ export function TitleScreen({
   onStartCampaign,
   onContinueCampaign,
   onOpenGallery,
+  onOpenCodex,
   onOpenSettings,
 }: TitleScreenProps) {
   const [stage, setStage] = useState<MenuStage>('home');
@@ -648,23 +651,35 @@ export function TitleScreen({
             <ChevronRight className="w-5 h-5 text-sky-300 transition-transform group-hover:translate-x-1 shrink-0" />
           </button>
 
-          {/* Ship Gallery directly below Skirmish */}
-          <button
-            type="button"
-            data-testid="menu-gallery-btn"
-            onClick={() => {
-              audio.unlock();
-              audio.playUiClick();
-              onOpenGallery();
-            }}
-            className="w-full px-6 py-2.5 bg-[#0a1220]/90 border border-slate-700/80 hover:border-slate-400 text-slate-200 flex items-center justify-between gap-4 cursor-pointer transition-colors"
-          >
-            <div className="flex items-center gap-3 text-left">
-              <Images className="w-4 h-4 text-slate-300 shrink-0" />
-              <span className="text-xs font-bold uppercase tracking-[0.16em]">Ship Gallery</span>
-            </div>
-            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-          </button>
+          {/* Ship Gallery & Codex row directly below Skirmish */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              data-testid="menu-gallery-btn"
+              onClick={() => {
+                audio.unlock();
+                audio.playUiClick();
+                onOpenGallery();
+              }}
+              className="px-4 py-2.5 bg-[#0a1220]/90 border border-slate-700/80 hover:border-slate-400 text-slate-200 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.14em] cursor-pointer transition-colors"
+            >
+              <Images className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+              Ship Gallery
+            </button>
+            <button
+              type="button"
+              data-testid="menu-codex-btn"
+              onClick={() => {
+                audio.unlock();
+                audio.playUiClick();
+                onOpenCodex();
+              }}
+              className="px-4 py-2.5 bg-[#0a1220]/90 border border-slate-700/80 hover:border-amber-300/80 text-slate-200 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.14em] cursor-pointer transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              Codex
+            </button>
+          </div>
 
           {/* Settings + Exit row */}
           <div className="grid grid-cols-2 gap-2.5">

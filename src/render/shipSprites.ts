@@ -1,4 +1,5 @@
 import type { FactionId, UnitDef } from '../data/types';
+import { paintNewOrCommandShip } from './newShipSprites';
 
 export interface SpriteEntry {
   canvas: HTMLCanvasElement;
@@ -1706,6 +1707,24 @@ function paintUnit(ctx: CanvasRenderingContext2D, def: UnitDef): void {
     strokeCrispEdge(ctx, p, 0.9);
     ctx.fillStyle = p.trim;
     ctx.fillRect(L * 0.14, -W * 0.16, L * 0.44, W * 0.32);
+    return;
+  }
+
+  if (
+    paintNewOrCommandShip(ctx, def, p, {
+      traceSymAngular,
+      applyMetallicShade,
+      strokeCrispEdge,
+      makeHullGrad,
+      makePlateGrad,
+      drawThrusters,
+      drawBridgeTower,
+      drawHangarBay,
+      drawWindowStrip,
+      drawDeckTurretDot,
+      drawLines,
+    })
+  ) {
     return;
   }
 
