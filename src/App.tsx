@@ -53,6 +53,7 @@ import {
   type GraphicsQuality,
 } from './render3d/threeCore';
 import {
+  DEFAULT_SCROLL_SENSITIVITY,
   GRAPHICS_PRESETS,
   loadGraphicsSettings,
   saveGraphicsSettings,
@@ -91,6 +92,9 @@ const EMPTY_HUD: BattleHUDSnapshot = {
   damageDealtByFaction: { thanaric: 0, vanati: 0, xyntaria: 0 },
   enemyFaction: 'vanati',
   playerAdmiralId: null,
+  playerAdmiralIds: [],
+  playerMorale: 100,
+  playerAdmiralAlive: false,
   killCam: null,
 };
 
@@ -144,6 +148,7 @@ export default function App() {
   const [commsMessage, setCommsMessage] = useState<CommsMessage | null>(null);
   const [quality, setQuality] = useState<GraphicsQuality>(() => loadSavedQuality());
   const [graphicsPreset, setGraphicsPreset] = useState<GraphicsPresetId>(() => loadGraphicsSettings().preset);
+  const [scrollSensitivity, setScrollSensitivity] = useState<number>(() => loadGraphicsSettings().scrollSensitivity);
   const [loading, setLoading] = useState<{ visible: boolean; progress: number; label: string; tipIndex: number }>({
     visible: false,
     progress: 0,
@@ -324,13 +329,21 @@ export default function App() {
   }, []);
 
   const handleChangeGraphicsPreset = useCallback((p: GraphicsPresetId) => {
-    saveGraphicsSettings(GRAPHICS_PRESETS[p]);
+    const cur = loadGraphicsSettings();
+    saveGraphicsSettings({ ...GRAPHICS_PRESETS[p], scrollSensitivity: cur.scrollSensitivity });
     setGraphicsPreset(p);
     const q: GraphicsQuality = p === 'cinematic' ? 'high' : p;
     setQuality(q);
     saveQuality(q);
     renderer3dRef.current?.setQuality(q);
     dirtyRef.current = true;
+  }, []);
+
+  const handleChangeScrollSensitivity = useCallback((val: number) => {
+    const clamped = Math.max(0.5, Math.min(3.5, Number.isFinite(val) ? Number(val.toFixed(2)) : DEFAULT_SCROLL_SENSITIVITY));
+    const cur = loadGraphicsSettings();
+    const saved = saveGraphicsSettings({ ...cur, scrollSensitivity: clamped });
+    setScrollSensitivity(saved.scrollSensitivity);
   }, []);
 
   const seedBattleTracker = useCallback((sim: BattleSimulation) => {
@@ -455,6 +468,11 @@ export default function App() {
       damageDealtByFaction: { ...sim.damageDealtByFaction },
       enemyFaction: sim.enemyFaction,
       playerAdmiralId: sim.playerAdmiralId,
+      playerAdmiralIds: sim.playerAdmiralIds,
+      playerMorale: Math.round(sim.morale[sim.playerFaction] ?? 100),
+      playerAdmiralAlive: sim.ships.some(
+        (s) => s.faction === sim.playerFaction && s.isCommandShip && s.dyingTimer <= 0
+      ),
       killCam: renderer3dRef.current?.getKillCamHudState() ?? null,
       ...(() => {
         const ar = sim.canAutoResolve();
@@ -588,7 +606,11 @@ export default function App() {
     [emitComms, faction, difficulty, pushHudSnapshot, runSceneTransition, seedBattleTracker, syncBodyState],
   );
 
-  const startCampaign = useCallback((existing?: CampaignState, fOverride?: FactionId, dOverride?: Difficulty) => {
+  const startCampaign = useCallback((
+    existing?: CampaignState,
+    fOverride?: FactionId,
+    dOverride?: Difficulty,
+  ) => {
     skirmishAvatarsRef.current = null;
     const chosenFaction = existing?.playerFaction ?? fOverride ?? faction;
     const chosenDifficulty = existing?.difficulty ?? dOverride ?? difficulty;
@@ -1343,7 +1365,9 @@ export default function App() {
   const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (screen !== 'battle' || !renderer3dRef.current) return;
     renderer3dRef.current.cancelKillCam();
-    const factor = e.deltaY > 0 ? 1.1 : 0.9;
+    const norm = Math.max(0.45, Math.min(2.4, Math.abs(e.deltaY) / 100));
+    const step = 0.22 * scrollSensitivity * norm;
+    const factor = e.deltaY > 0 ? 1 + step : 1 / (1 + step);
     renderer3dRef.current.zoomBy(factor);
     dirtyRef.current = true;
   };
@@ -1690,6 +1714,8 @@ export default function App() {
           onToggleSensors: toggleSensors,
           devModeEnabled,
           onToggleDevMode: toggleDevMode,
+          scrollSensitivity,
+          onChangeScrollSensitivity: handleChangeScrollSensitivity,
         }}
         sim={screen === 'battle' ? simRef.current : null}
         playerFaction={faction}

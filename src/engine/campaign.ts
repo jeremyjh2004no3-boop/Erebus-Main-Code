@@ -32,8 +32,7 @@ function makeFactionRecord<T>(factory: () => T): Record<FactionId, T> {
 }
 import {
   areSectorsConnected,
-  calculateFactionFleetCap,
-  calculateFactionFleetSupply,
+  calculateFleetSupplyUsed,
   calculateFactionIncomeBreakdown,
   calculateFactionStorageCaps,
   canMoveFleetAlongLane,
@@ -46,7 +45,16 @@ import {
   stepSectorCapture,
 } from './rules';
 import { BATTLE_CONFIG } from '../data/battleConfig';
-import { getDefaultAdmiralId } from './admirals';
+import {
+  getAdmiralProfile,
+  getAdmiralUnlockTech,
+  getCommandShipUnitId,
+  getDefaultAdmiralId,
+  getFleetAdmiralIds,
+  getFleetCommandCap,
+  isAdmiralRoleUnlocked,
+  syncFleetAdmiralFields,
+} from './admirals';
 import { audio } from './audio';
 import { BattleSimulation, WORLD_H, WORLD_W, type BattleResearchBonus, type BattleSummary } from './simulation';
 
@@ -94,7 +102,38 @@ function createInitialMoonState(moonId: string, parentSectorId: string, owner: F
   };
 }
 
-export function createInitialCampaign(playerFaction: FactionId, difficulty: Difficulty): CampaignState {
+function makeCommandShipComp(faction: FactionId, admiralId: string): FleetComposition {
+  return {
+    id: uid('cmd'),
+    unitId: getCommandShipUnitId(faction),
+    hullRatio: 1,
+    armorRatio: 1,
+    shieldRatio: 1,
+    subsystemEngine: 100,
+    subsystemWeapon: 100,
+    admiralId,
+  };
+}
+
+function ensureFleetCommandShips(state: CampaignState): void {
+  for (const fleet of state.fleets) {
+    const admIds = getFleetAdmiralIds(fleet);
+    syncFleetAdmiralFields(fleet, admIds);
+    for (const admId of admIds) {
+      const hasHull = fleet.ships.some(
+        (s) => s.admiralId === admId && Boolean(UNITS[s.unitId]?.isCommandShip)
+      );
+      if (!hasHull) {
+        fleet.ships.unshift(makeCommandShipComp(fleet.faction, admId));
+      }
+    }
+  }
+}
+
+export function createInitialCampaign(
+  playerFaction: FactionId,
+  difficulty: Difficulty,
+): CampaignState {
   const sectors: Record<string, SectorState> = {};
   const moons: Record<string, MoonState> = {};
 
@@ -137,8 +176,8 @@ export function createInitialCampaign(playerFaction: FactionId, difficulty: Diff
     moons[m.id] = createInitialMoonState(m.id, m.parentSectorId, parentOwner);
   }
 
-  const buildFleetShips = (faction: FactionId): FleetComposition[] => {
-    const list: FleetComposition[] = [];
+  const buildFleetShips = (faction: FactionId, admiralId: string): FleetComposition[] => {
+    const list: FleetComposition[] = [makeCommandShipComp(faction, admiralId)];
     for (const item of FACTIONS[faction].campaignStartFleet) {
       for (let i = 0; i < item.count; i++) {
         list.push({
@@ -155,42 +194,49 @@ export function createInitialCampaign(playerFaction: FactionId, difficulty: Diff
     return list;
   };
 
+  const defT = getDefaultAdmiralId('thanaric', 0);
+  const defV = getDefaultAdmiralId('vanati', 0);
+  const defX = getDefaultAdmiralId('xyntaria', 0);
+
   const fleets: StrategicFleet[] = [
     {
       id: uid('flt_t'),
       faction: 'thanaric',
       sectorId: 'thanaric_prime',
-      ships: buildFleetShips('thanaric'),
+      ships: buildFleetShips('thanaric', defT),
       originSectorId: null,
       movingToSectorId: null,
       travelProgress: 0,
       travelDuration: 6.0,
       patrolMoonId: null,
-      admiralId: getDefaultAdmiralId('thanaric', 0),
+      admiralId: defT,
+      admiralIds: [defT],
     },
     {
       id: uid('flt_v'),
       faction: 'vanati',
       sectorId: 'vanati_prime',
-      ships: buildFleetShips('vanati'),
+      ships: buildFleetShips('vanati', defV),
       originSectorId: null,
       movingToSectorId: null,
       travelProgress: 0,
       travelDuration: 6.0,
       patrolMoonId: null,
-      admiralId: getDefaultAdmiralId('vanati', 0),
+      admiralId: defV,
+      admiralIds: [defV],
     },
     {
       id: uid('flt_x'),
       faction: 'xyntaria',
       sectorId: 'xyntaria_prime',
-      ships: buildFleetShips('xyntaria'),
+      ships: buildFleetShips('xyntaria', defX),
       originSectorId: null,
       movingToSectorId: null,
       travelProgress: 0,
       travelDuration: 6.0,
       patrolMoonId: null,
-      admiralId: getDefaultAdmiralId('xyntaria', 0),
+      admiralId: defX,
+      admiralIds: [defX],
     },
   ];
 
@@ -230,6 +276,11 @@ export function createInitialCampaign(playerFaction: FactionId, difficulty: Diff
     constructionPaused: makeFactionRecord(() => false),
     aiPersonality: difficulty === 'hard' ? 'aggressive' : Math.random() < 0.85 ? 'aggressive' : 'cautious',
     cameraState: null,
+    hiredAdmirals: {
+      thanaric: [defT],
+      vanati: [defV],
+      xyntaria: [defX],
+    },
   };
 }
 
@@ -309,7 +360,14 @@ export function loadCampaignFromStorage(): CampaignState | null {
     if (parsed.selectedMoonId === undefined) parsed.selectedMoonId = null;
     if (parsed.pendingBattleEnemyFaction === undefined) parsed.pendingBattleEnemyFaction = null;
     if (!parsed.aiPersonality) parsed.aiPersonality = parsed.difficulty === 'hard' ? 'aggressive' : Math.random() < 0.85 ? 'aggressive' : 'cautious';
-    if (parsed.cameraState === undefined) parsed.cameraState = null;
+    if (!parsed.cameraState) parsed.cameraState = null;
+
+    if (!parsed.hiredAdmirals) {
+      parsed.hiredAdmirals = makeFactionRecord(() => []);
+    }
+    for (const f of FACTION_IDS) {
+      if (!Array.isArray(parsed.hiredAdmirals[f])) parsed.hiredAdmirals[f] = [];
+    }
 
     for (const s of Object.values(parsed.sectors)) {
       if (typeof s.siegeProgress !== 'number') s.siegeProgress = 0;
@@ -321,9 +379,17 @@ export function loadCampaignFromStorage(): CampaignState | null {
     for (const f of parsed.fleets) {
       if (f.originSectorId === undefined) f.originSectorId = null;
       if (f.patrolMoonId === undefined) f.patrolMoonId = null;
-      if (f.admiralId === undefined) f.admiralId = null;
+      const ids = getFleetAdmiralIds(f);
+      // Drop any legacy custom admiral IDs that no longer exist
+      syncFleetAdmiralFields(f, ids);
+      for (const admId of f.admiralIds ?? []) {
+        if (!parsed.hiredAdmirals[f.faction].includes(admId)) {
+          parsed.hiredAdmirals[f.faction].push(admId);
+        }
+      }
     }
 
+    ensureFleetCommandShips(parsed);
     return parsed;
   } catch {
     return null;
@@ -386,9 +452,116 @@ export function getFacilityCapitalSlotCount(state: CampaignState, faction: Facti
   return { max, used };
 }
 
-export function queueUnitBuild(state: CampaignState, faction: FactionId, unitId: string, sectorId: string): string | null {
+/**
+ * Recruits an Admiral (Total War general) at an owned Home Base or Orbital Shipyard.
+ * Spawns a new fleet containing the Admiral's Command Ship and unlocks their command point cap.
+ */
+export function recruitAdmiral(
+  state: CampaignState,
+  faction: FactionId,
+  admiralId: string,
+  sectorId: string,
+): { error: string | null; fleetId?: string } {
+  const profile = getAdmiralProfile(admiralId);
+  if (!profile) return { error: 'Admiral not found.' };
+  if (profile.faction !== faction) return { error: 'Admiral belongs to another faction.' };
+
+  if (!state.hiredAdmirals) state.hiredAdmirals = makeFactionRecord(() => []);
+  if (state.hiredAdmirals[faction].includes(admiralId)) {
+    return { error: 'Admiral is already employed.' };
+  }
+
+  if (!isAdmiralRoleUnlocked(faction, profile.role, state.completedResearch[faction] ?? [])) {
+    const req = getAdmiralUnlockTech(faction, profile.role);
+    return { error: req ? `Locked: Research ${req.name} first.` : 'Admiral rank locked by tech tree.' };
+  }
+
+  const sec = state.sectors[sectorId];
+  if (!sec || sec.owner !== faction) return { error: 'Sector not controlled.' };
+  if (sec.isBesieged) return { error: 'Cannot recruit while planet is besieged.' };
+  if (!sec.hasBase && !sec.structures.includes('orbital_shipyard')) {
+    return { error: 'Requires Home Base or Orbital Shipyard.' };
+  }
+
+  if (state.credits[faction] < profile.hireCost) {
+    return { error: `Need ${profile.hireCost} Credits to employ ${profile.name}.` };
+  }
+
+  state.credits[faction] -= profile.hireCost;
+  state.hiredAdmirals[faction].push(admiralId);
+
+  const newFleet: StrategicFleet = {
+    id: uid('flt_adm'),
+    faction,
+    sectorId,
+    ships: [makeCommandShipComp(faction, admiralId)],
+    originSectorId: null,
+    movingToSectorId: null,
+    travelProgress: 0,
+    travelDuration: 6.0,
+    patrolMoonId: null,
+    admiralId,
+    admiralIds: [admiralId],
+  };
+  state.fleets.push(newFleet);
+
+  if (faction === state.playerFaction) {
+    state.selectedFleetId = newFleet.id;
+    pushAlert(state, 'info', `${profile.name} (${profile.rankLabel}) commissioned at ${SECTOR_BY_ID[sectorId]?.name ?? sectorId}.`, {
+      sectorId,
+      ttl: 6,
+    });
+  }
+  return { error: null, fleetId: newFleet.id };
+}
+
+/**
+ * Finds a stationary friendly Admiral fleet at `sectorId` that can absorb `unitSupply` command points.
+ */
+export function findAvailableAdmiralFleet(
+  state: CampaignState,
+  faction: FactionId,
+  sectorId: string,
+  unitSupply: number,
+  preferredFleetId?: string,
+): { fleet: StrategicFleet | null; hasAnyAdmiralFleet: boolean } {
+  const stationed = state.fleets.filter(
+    (f) => f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId && getFleetAdmiralIds(f).length > 0
+  );
+  if (stationed.length === 0) return { fleet: null, hasAnyAdmiralFleet: false };
+
+  const q = state.buildQueues[faction] ?? [];
+  if (preferredFleetId) {
+    const pref = stationed.find((f) => f.id === preferredFleetId);
+    if (pref) {
+      const cap = getFleetCommandCap(pref);
+      const used = calculateFleetSupplyUsed(pref, q);
+      if (used + unitSupply <= cap) return { fleet: pref, hasAnyAdmiralFleet: true };
+    }
+  }
+
+  let best: StrategicFleet | null = null;
+  let bestRoom = -1;
+  for (const f of stationed) {
+    const room = getFleetCommandCap(f) - calculateFleetSupplyUsed(f, q);
+    if (room >= unitSupply && room > bestRoom) {
+      best = f;
+      bestRoom = room;
+    }
+  }
+  return { fleet: best, hasAnyAdmiralFleet: true };
+}
+
+export function queueUnitBuild(
+  state: CampaignState,
+  faction: FactionId,
+  unitId: string,
+  sectorId: string,
+  targetFleetId?: string,
+): string | null {
   const def = UNITS[unitId];
   if (!def) return 'Unknown unit.';
+  if (def.isCommandShip) return 'Recruit an Admiral to commission a Command Ship.';
   const sec = state.sectors[sectorId];
   if (!sec || sec.owner !== faction) return 'Sector not controlled.';
   if (!sec.hasBase && !sec.structures.includes('orbital_shipyard')) {
@@ -408,15 +581,25 @@ export function queueUnitBuild(state: CampaignState, faction: FactionId, unitId:
     if (slots.used >= slots.max) return 'Shipyard capital bay busy (1 capital per facility).';
   }
 
+  const unitSupply = ECONOMY_CONFIG.supplyOverrides[def.id] ?? def.fleetSupply;
+  const { fleet: hostFleet, hasAnyAdmiralFleet } = findAvailableAdmiralFleet(
+    state,
+    faction,
+    sectorId,
+    unitSupply,
+    targetFleetId,
+  );
+  if (!hasAnyAdmiralFleet) {
+    return 'Employ an Admiral at this world first to command new ships.';
+  }
+  if (!hostFleet) {
+    return 'Admiral command point limit reached. Employ or combine an Admiral.';
+  }
+
   const ownedCount = countOwnedAndQueuedUnit(state, faction, unitId);
   const price = getUnitEffectiveCost(def, ownedCount);
   if (state.credits[faction] < price.credits) return `Need ${price.credits} Credits.`;
   if ((state.alloys?.[faction] ?? 0) < price.alloys) return `Need ${price.alloys} Alloys.`;
-
-  const cap = calculateFactionFleetCap(state, faction);
-  const used = calculateFactionFleetSupply(state, faction);
-  const unitSupply = ECONOMY_CONFIG.supplyOverrides[def.id] ?? def.fleetSupply;
-  if (used + unitSupply > cap) return 'Fleet supply cap reached.';
 
   state.credits[faction] -= price.credits;
   state.alloys[faction] = (state.alloys[faction] ?? 0) - price.alloys;
@@ -432,6 +615,7 @@ export function queueUnitBuild(state: CampaignState, faction: FactionId, unitId:
     cost: price.credits,
     alloyCost: price.alloys,
     sectorId,
+    targetFleetId: hostFleet.id,
   });
   return null;
 }
@@ -615,13 +799,25 @@ export function moveFleetToSector(
 
   let dispatchFleet = fleet;
 
-  // Support splitting a subset of ships via checkboxes
+  // Support splitting a subset of ships via checkboxes (keeps Command Ships paired with their Admirals)
   if (selectedShipIds && selectedShipIds.length > 0 && selectedShipIds.length < fleet.ships.length) {
     const idSet = new Set(selectedShipIds);
+    const parentAdmIds = getFleetAdmiralIds(fleet);
+    // Keep any Command Ship tied to an Admiral moving when that ship is selected (and vice versa)
+    const movingAdmIds = new Set<string>();
+    for (const s of fleet.ships) {
+      if (idSet.has(s.id) && s.admiralId && UNITS[s.unitId]?.isCommandShip) {
+        movingAdmIds.add(s.admiralId);
+      }
+    }
     const movingShips = fleet.ships.filter((s) => idSet.has(s.id));
     const stayingShips = fleet.ships.filter((s) => !idSet.has(s.id));
     if (movingShips.length === 0) return 'No ships selected.';
+    const stayingAdmIds = parentAdmIds.filter((id) => !movingAdmIds.has(id));
     fleet.ships = stayingShips;
+    syncFleetAdmiralFields(fleet, stayingAdmIds);
+
+    const movedIds = parentAdmIds.filter((id) => movingAdmIds.has(id));
     const splitFleet: StrategicFleet = {
       id: uid('flt_spl'),
       faction: fleet.faction,
@@ -632,7 +828,8 @@ export function moveFleetToSector(
       travelProgress: 0,
       travelDuration: 6,
       patrolMoonId: null,
-      admiralId: null,
+      admiralId: movedIds[0] ?? null,
+      admiralIds: movedIds,
     };
     state.fleets.push(splitFleet);
     dispatchFleet = splitFleet;
@@ -683,17 +880,94 @@ export function recallMovingFleet(state: CampaignState, fleetId: string): string
   return null;
 }
 
-export function mergeFleetsInSector(state: CampaignState, faction: FactionId, sectorId: string): void {
+export function combineFleetsInSector(
+  state: CampaignState,
+  faction: FactionId,
+  sectorId: string,
+  primaryFleetId?: string,
+): string | null {
   const stationary = state.fleets.filter((f) => f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId);
-  if (stationary.length <= 1) return;
-  const primary = stationary[0];
-  for (let i = 1; i < stationary.length; i++) {
-    primary.ships.push(...stationary[i].ships);
-    if (!primary.admiralId && stationary[i].admiralId) {
-      primary.admiralId = stationary[i].admiralId;
+  if (stationary.length <= 1) return 'Need at least two friendly fleets orbiting this planet to combine.';
+  const primary =
+    (primaryFleetId ? stationary.find((f) => f.id === primaryFleetId) : undefined) ?? stationary[0];
+  const mergedAdmIds = [...getFleetAdmiralIds(primary)];
+
+  for (const other of stationary) {
+    if (other.id === primary.id) continue;
+    primary.ships.push(...other.ships);
+    for (const aid of getFleetAdmiralIds(other)) {
+      if (!mergedAdmIds.includes(aid)) mergedAdmIds.push(aid);
     }
-    state.fleets = state.fleets.filter((f) => f.id !== stationary[i].id);
+    // Re-point any queued units targeting the merged fleet
+    for (const item of state.buildQueues[faction] ?? []) {
+      if (item.targetFleetId === other.id) item.targetFleetId = primary.id;
+    }
+    state.fleets = state.fleets.filter((f) => f.id !== other.id);
   }
+  syncFleetAdmiralFields(primary, mergedAdmIds);
+  if (faction === state.playerFaction) {
+    state.selectedFleetId = primary.id;
+  }
+  return null;
+}
+
+export function splitAdmiralFromFleet(
+  state: CampaignState,
+  fleetId: string,
+  admiralId: string,
+  shipIdsToMove?: string[],
+): { error: string | null; fleetId?: string } {
+  const fleet = state.fleets.find((f) => f.id === fleetId);
+  if (!fleet) return { error: 'Fleet not found.' };
+  if (fleet.movingToSectorId) return { error: 'Cannot split a fleet while in transit.' };
+
+  const currentAdms = getFleetAdmiralIds(fleet);
+  if (!currentAdms.includes(admiralId)) return { error: 'Admiral not attached to this fleet.' };
+  const remainingAdms = currentAdms.filter((id) => id !== admiralId);
+  if (remainingAdms.length === 0) {
+    return { error: 'At least one Admiral must remain with this fleet.' };
+  }
+
+  const moveSet = new Set(shipIdsToMove ?? []);
+  // Always move this Admiral's own Command Ship with them
+  const cmdShip = fleet.ships.find((s) => s.admiralId === admiralId && UNITS[s.unitId]?.isCommandShip);
+  if (cmdShip) moveSet.add(cmdShip.id);
+
+  // Never move another Admiral's Command Ship
+  const movingShips = fleet.ships.filter(
+    (s) => moveSet.has(s.id) && !(UNITS[s.unitId]?.isCommandShip && s.admiralId && s.admiralId !== admiralId)
+  );
+  const stayingShips = fleet.ships.filter((s) => !movingShips.some((ms) => ms.id === s.id));
+
+  fleet.ships = stayingShips;
+  syncFleetAdmiralFields(fleet, remainingAdms);
+
+  if (movingShips.length === 0) {
+    movingShips.push(makeCommandShipComp(fleet.faction, admiralId));
+  }
+
+  const newFleet: StrategicFleet = {
+    id: uid('flt_spl'),
+    faction: fleet.faction,
+    sectorId: fleet.sectorId,
+    ships: movingShips,
+    originSectorId: null,
+    movingToSectorId: null,
+    travelProgress: 0,
+    travelDuration: 6.0,
+    patrolMoonId: null,
+    admiralId,
+    admiralIds: [admiralId],
+  };
+  state.fleets.push(newFleet);
+  if (fleet.faction === state.playerFaction) {
+    state.selectedFleetId = newFleet.id;
+  }
+  return { error: null, fleetId: newFleet.id };
+}
+
+export function mergeFleetsInSector(state: CampaignState, faction: FactionId, sectorId: string): void {
+  combineFleetsInSector(state, faction, sectorId);
 }
 
 export function transferPlanetMoons(state: CampaignState, sectorId: string, newOwner: FactionId): void {
@@ -783,7 +1057,26 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
         item.remainingTime -= dt;
         if (item.remainingTime <= 0) {
           if (item.kind === 'unit') {
-            let fleet = state.fleets.find((f) => f.faction === faction && f.sectorId === item.sectorId && !f.movingToSectorId);
+            let fleet =
+              (item.targetFleetId
+                ? state.fleets.find(
+                    (f) =>
+                      f.id === item.targetFleetId &&
+                      f.faction === faction &&
+                      f.sectorId === item.sectorId &&
+                      !f.movingToSectorId
+                  )
+                : undefined) ??
+              state.fleets.find(
+                (f) =>
+                  f.faction === faction &&
+                  f.sectorId === item.sectorId &&
+                  !f.movingToSectorId &&
+                  getFleetAdmiralIds(f).length > 0
+              ) ??
+              state.fleets.find(
+                (f) => f.faction === faction && f.sectorId === item.sectorId && !f.movingToSectorId
+              );
             if (!fleet) {
               fleet = {
                 id: uid('flt'),
@@ -795,6 +1088,8 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
                 travelProgress: 0,
                 travelDuration: 6.0,
                 patrolMoonId: null,
+                admiralId: null,
+                admiralIds: [],
               };
               state.fleets.push(fleet);
             }
@@ -1192,6 +1487,8 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
   const playerFleetHere = state.fleets.find(
     (f) => f.faction === playerFaction && f.sectorId === sectorId && !f.movingToSectorId
   );
+  const playerAdmIds = playerFleetHere ? getFleetAdmiralIds(playerFleetHere) : [];
+  const enemyAdmIds = enemyFleetHere ? getFleetAdmiralIds(enemyFleetHere) : [];
   const sim = new BattleSimulation({
     playerFaction,
     enemyFaction,
@@ -1202,8 +1499,10 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
     nebulaTint: secDef.nebulaTint,
     playerBonus: getResearchBonus(state, playerFaction),
     enemyBonus: getResearchBonus(state, enemyFaction),
-    playerAdmiralId: playerFleetHere?.admiralId ?? null,
-    enemyAdmiralId: enemyFleetHere?.admiralId ?? null,
+    playerAdmiralId: playerAdmIds[0] ?? null,
+    enemyAdmiralId: enemyAdmIds[0] ?? null,
+    playerAdmiralIds: playerAdmIds,
+    enemyAdmiralIds: enemyAdmIds,
   });
   sim.credits[playerFaction] = state.credits[playerFaction];
   sim.credits[enemyFaction] = state.credits[enemyFaction];
@@ -1234,7 +1533,25 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
     }
     const fleet = state.fleets.find((f) => f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId);
     if (!fleet) return;
-    fleet.ships.forEach((sc, idx) => {
+    const cmdShips = fleet.ships.filter((sc) => Boolean(UNITS[sc.unitId]?.isCommandShip));
+    const lineShips = fleet.ships.filter((sc) => !UNITS[sc.unitId]?.isCommandShip);
+
+    // Command Ships default to backline behind main line formation
+    cmdShips.forEach((sc, cIdx) => {
+      const sx = sideX - dir * 320;
+      const sy = WORLD_H / 2 + (cIdx - (cmdShips.length - 1) / 2) * 260;
+      sim.spawnShip(sc.unitId, faction, sx, sy, dir === 1 ? 0 : Math.PI, {
+        campaignShipId: sc.id,
+        hullRatio: sc.hullRatio,
+        armorRatio: sc.armorRatio,
+        shieldRatio: sc.shieldRatio,
+        subsystemEngine: sc.subsystemEngine,
+        subsystemWeapon: sc.subsystemWeapon,
+        admiralId: sc.admiralId ?? getFleetAdmiralIds(fleet)[cIdx] ?? null,
+      });
+    });
+
+    lineShips.forEach((sc, idx) => {
       const def = UNITS[sc.unitId];
       if (!def) return;
       const row = idx % 6;
@@ -1314,6 +1631,8 @@ export function buildDeepSpaceBattle(
           ? 'vanati'
           : 'thanaric';
   const playerFleetObj = state.fleets.find((f) => f.id === playerFleetId);
+  const pAdmIds = playerFleetObj ? getFleetAdmiralIds(playerFleetObj) : [];
+  const eAdmIds = enemyFleetObj ? getFleetAdmiralIds(enemyFleetObj) : [];
   const sim = new BattleSimulation({
     playerFaction,
     enemyFaction,
@@ -1325,8 +1644,10 @@ export function buildDeepSpaceBattle(
     isDeepSpace: true,
     playerBonus: getResearchBonus(state, playerFaction),
     enemyBonus: getResearchBonus(state, enemyFaction),
-    playerAdmiralId: playerFleetObj?.admiralId ?? null,
-    enemyAdmiralId: enemyFleetObj?.admiralId ?? null,
+    playerAdmiralId: pAdmIds[0] ?? null,
+    enemyAdmiralId: eAdmIds[0] ?? null,
+    playerAdmiralIds: pAdmIds,
+    enemyAdmiralIds: eAdmIds,
   });
   sim.battleKind = 'fleet';
   sim.credits[playerFaction] = state.credits[playerFaction];
@@ -1337,7 +1658,24 @@ export function buildDeepSpaceBattle(
   const spawnSide = (fleetId: string, faction: FactionId, sideX: number, dir: 1 | -1) => {
     const fleet = state.fleets.find((f) => f.id === fleetId);
     if (!fleet) return;
-    fleet.ships.forEach((sc, idx) => {
+    const cmdShips = fleet.ships.filter((sc) => Boolean(UNITS[sc.unitId]?.isCommandShip));
+    const lineShips = fleet.ships.filter((sc) => !UNITS[sc.unitId]?.isCommandShip);
+
+    cmdShips.forEach((sc, cIdx) => {
+      const sx = sideX - dir * 320;
+      const sy = WORLD_H / 2 + (cIdx - (cmdShips.length - 1) / 2) * 260;
+      sim.spawnShip(sc.unitId, faction, sx, sy, dir === 1 ? 0 : Math.PI, {
+        campaignShipId: sc.id,
+        hullRatio: sc.hullRatio,
+        armorRatio: sc.armorRatio,
+        shieldRatio: sc.shieldRatio,
+        subsystemEngine: sc.subsystemEngine,
+        subsystemWeapon: sc.subsystemWeapon,
+        admiralId: sc.admiralId ?? getFleetAdmiralIds(fleet)[cIdx] ?? null,
+      });
+    });
+
+    lineShips.forEach((sc, idx) => {
       const def = UNITS[sc.unitId];
       if (!def) return;
       const row = idx % 6;
@@ -1375,15 +1713,45 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
   const enemyFaction: FactionId =
     inferredEnemy ?? (summary.winner !== playerFaction ? summary.winner : playerFaction === 'thanaric' ? 'vanati' : 'thanaric');
 
+  const resolveSurvivingAdmirals = (
+    faction: FactionId,
+    oldAdmiralIds: string[],
+    survivingShips: FleetComposition[],
+  ): string[] => {
+    const survivedAdmIds = new Set<string>();
+    for (const s of survivingShips) {
+      if (s.admiralId && UNITS[s.unitId]?.isCommandShip) {
+        survivedAdmIds.add(s.admiralId);
+      }
+    }
+    const fallen = oldAdmiralIds.filter((id) => !survivedAdmIds.has(id));
+    if (fallen.length > 0 && state.hiredAdmirals?.[faction]) {
+      state.hiredAdmirals[faction] = state.hiredAdmirals[faction].filter((id) => !fallen.includes(id));
+      for (const fid of fallen) {
+        const adm = getAdmiralProfile(fid);
+        if (adm && faction === state.playerFaction) {
+          pushAlert(state, 'siege_started', `${adm.name}'s Command Ship was destroyed — Admiral lost in action!`, {
+            sectorId,
+            ttl: 12,
+          });
+        }
+      }
+    }
+    return oldAdmiralIds.filter((id) => survivedAdmIds.has(id));
+  };
+
   if (isDeepSpace && state.pendingBattleFleetIds) {
     const [pId, eId] = state.pendingBattleFleetIds;
     const pFleetOld = state.fleets.find((f) => f.id === pId);
     const eFleetOld = state.fleets.find((f) => f.id === eId);
     const pReturnSec = pFleetOld?.originSectorId ?? pFleetOld?.sectorId ?? sectorId;
     const eReturnSec = eFleetOld?.originSectorId ?? eFleetOld?.sectorId ?? sectorId;
-    const pAdmiralId = pFleetOld?.admiralId ?? null;
-    const eAdmiralId = eFleetOld?.admiralId ?? null;
+    const pOldAdmIds = pFleetOld ? getFleetAdmiralIds(pFleetOld) : [];
+    const eOldAdmIds = eFleetOld ? getFleetAdmiralIds(eFleetOld) : [];
     state.fleets = state.fleets.filter((f) => f.id !== pId && f.id !== eId);
+
+    const pSurvAdms = resolveSurvivingAdmirals(playerFaction, pOldAdmIds, summary.survivingPlayerShips);
+    const eSurvAdms = resolveSurvivingAdmirals(enemyFaction, eOldAdmIds, summary.survivingEnemyShips);
 
     if (summary.survivingPlayerShips.length > 0) {
       state.fleets.push({
@@ -1396,7 +1764,8 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
         travelProgress: 0,
         travelDuration: 6.0,
         patrolMoonId: null,
-        admiralId: pAdmiralId,
+        admiralId: pSurvAdms[0] ?? null,
+        admiralIds: pSurvAdms,
       });
       mergeFleetsInSector(state, playerFaction, pReturnSec);
     }
@@ -1411,7 +1780,8 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
         travelProgress: 0,
         travelDuration: 6.0,
         patrolMoonId: null,
-        admiralId: eAdmiralId,
+        admiralId: eSurvAdms[0] ?? null,
+        admiralIds: eSurvAdms,
       });
       mergeFleetsInSector(state, enemyFaction, eReturnSec);
     }
@@ -1434,12 +1804,15 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
   const oldEnemyFleet = state.fleets.find(
     (f) => f.sectorId === sectorId && !f.movingToSectorId && f.faction === enemyFaction
   );
-  const pSectorAdmiral = oldPlayerFleet?.admiralId ?? null;
-  const eSectorAdmiral = oldEnemyFleet?.admiralId ?? null;
+  const pOldAdmIds = oldPlayerFleet ? getFleetAdmiralIds(oldPlayerFleet) : [];
+  const eOldAdmIds = oldEnemyFleet ? getFleetAdmiralIds(oldEnemyFleet) : [];
 
   state.fleets = state.fleets.filter(
     (f) => !(f.sectorId === sectorId && !f.movingToSectorId && (f.faction === playerFaction || f.faction === enemyFaction))
   );
+
+  const pSurvAdms = resolveSurvivingAdmirals(playerFaction, pOldAdmIds, summary.survivingPlayerShips);
+  const eSurvAdms = resolveSurvivingAdmirals(enemyFaction, eOldAdmIds, summary.survivingEnemyShips);
 
   if (summary.survivingPlayerShips.length > 0) {
     state.fleets.push({
@@ -1452,7 +1825,8 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
       travelProgress: 0,
       travelDuration: 6.0,
       patrolMoonId: null,
-      admiralId: pSectorAdmiral,
+      admiralId: pSurvAdms[0] ?? null,
+      admiralIds: pSurvAdms,
     });
   }
   if (summary.survivingEnemyShips.length > 0) {
@@ -1466,7 +1840,8 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
       travelProgress: 0,
       travelDuration: 6.0,
       patrolMoonId: null,
-      admiralId: eSectorAdmiral,
+      admiralId: eSurvAdms[0] ?? null,
+      admiralIds: eSurvAdms,
     });
   }
 

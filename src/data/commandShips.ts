@@ -1,0 +1,146 @@
+import type { UnitDef } from './types';
+
+/**
+ * Total War-style Admiral Command Ships (one per faction).
+ * - Automatically accompany each employed Admiral (0 fleet supply, 0 upkeep).
+ * - Deliberately weak in direct combat ("fights horribly") — only light defensive turrets.
+ * - Defaults to holding backline formation behind the allied fleet.
+ * - Maintains fleet morale & projects Admiral bonuses while alive.
+ */
+export const COMMAND_SHIPS: Record<string, UnitDef> = {
+  thanaric_command_ship: {
+    id: 'thanaric_command_ship',
+    faction: 'thanaric',
+    name: 'Imperial Command Barge',
+    role: 'Admiral Command Ship',
+    shipClass: 'frigate',
+    cost: 0,
+    buildTime: 0,
+    fleetSupply: 0,
+    length: 76,
+    width: 34,
+    radius: 26,
+    maxShield: 380,
+    shieldRegenRate: 12,
+    maxArmor: 360,
+    maxHull: 680,
+    speed: 24,
+    turnRate: 0.34,
+    evasion: 0.04,
+    sensorRange: 1380,
+    cloaked: false,
+    stealthFactor: 1,
+    isStarfighter: false,
+    isCommandShip: true,
+    hangars: [],
+    hardpoints: [
+      { weaponId: 'admiral_pd_turret', x: 14, y: 10, arc: 240, hasTurret: true },
+      { weaponId: 'admiral_pd_turret', x: 14, y: -10, arc: 240, hasTurret: true },
+      { weaponId: 'admiral_flare_gun', x: -16, y: 0, arc: 360, hasTurret: true },
+    ],
+    abilities: [
+      {
+        id: 'command_aura',
+        name: 'General’s Standard',
+        description: 'Sustains fleet morale and boosts allied fire rate while alive. Weak in direct combat.',
+        range: 920,
+        cooldown: 1,
+        value: 0.16,
+      },
+    ],
+    description:
+      'Armored ceremonial headquarters of a Thanaric Admiral. Poorly armed for frontline combat — keep it in the backline to sustain fleet morale and doctrine buffs.',
+    spriteKey: 'thanaric_command_ship',
+    threatRating: 6,
+  },
+
+  vanati_command_ship: {
+    id: 'vanati_command_ship',
+    faction: 'vanati',
+    name: 'Republic Command Vessel',
+    role: 'Admiral Command Ship',
+    shipClass: 'frigate',
+    cost: 0,
+    buildTime: 0,
+    fleetSupply: 0,
+    length: 74,
+    width: 36,
+    radius: 25,
+    maxShield: 460,
+    shieldRegenRate: 15,
+    maxArmor: 240,
+    maxHull: 620,
+    speed: 27,
+    turnRate: 0.4,
+    evasion: 0.07,
+    sensorRange: 1460,
+    cloaked: false,
+    stealthFactor: 1,
+    isStarfighter: false,
+    isCommandShip: true,
+    hangars: [],
+    hardpoints: [
+      { weaponId: 'admiral_pd_turret', x: 12, y: 11, arc: 250, hasTurret: true },
+      { weaponId: 'admiral_pd_turret', x: 12, y: -11, arc: 250, hasTurret: true },
+    ],
+    abilities: [
+      {
+        id: 'command_aura',
+        name: 'Republic Tactical Link',
+        description: 'Sustains fleet morale and boosts allied fire rate while alive. Weak in direct combat.',
+        range: 960,
+        cooldown: 1,
+        value: 0.16,
+      },
+    ],
+    description:
+      'Sleek telemetry flagship of a Vanati Republic Admiral. Carries long-range uplink arrays and light escort guns only — keep safe behind the main battleline.',
+    spriteKey: 'vanati_command_ship',
+    threatRating: 6,
+  },
+
+  xyntaria_command_ship: {
+    id: 'xyntaria_command_ship',
+    faction: 'xyntaria',
+    name: 'Federation Neural Command',
+    role: 'Admiral Command Ship',
+    shipClass: 'frigate',
+    cost: 0,
+    buildTime: 0,
+    fleetSupply: 0,
+    length: 75,
+    width: 35,
+    radius: 26,
+    maxShield: 420,
+    shieldRegenRate: 14,
+    maxArmor: 300,
+    maxHull: 650,
+    speed: 26,
+    turnRate: 0.38,
+    evasion: 0.06,
+    sensorRange: 1420,
+    cloaked: false,
+    stealthFactor: 1,
+    isStarfighter: false,
+    isCommandShip: true,
+    hangars: [],
+    hardpoints: [
+      { weaponId: 'admiral_pd_turret', x: 15, y: 9, arc: 240, hasTurret: true },
+      { weaponId: 'admiral_flare_gun', x: -12, y: 0, arc: 360, hasTurret: true },
+    ],
+    abilities: [
+      {
+        id: 'command_aura',
+        name: 'Neural Command Ring',
+        description: 'Sustains fleet morale and boosts allied fire rate while alive. Weak in direct combat.',
+        range: 940,
+        cooldown: 1,
+        value: 0.16,
+      },
+    ],
+    description:
+      'Bio-augmented Federation uplink vessel serving as an Admiral’s mobile bridge. Minimal armaments — designed to orbit the backline and anchor fleet morale.',
+    spriteKey: 'xyntaria_command_ship',
+    threatRating: 6,
+  },
+};

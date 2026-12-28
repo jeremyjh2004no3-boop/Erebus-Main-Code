@@ -4,6 +4,7 @@ import type { CampaignState, TechNodeDef } from '../data/types';
 import { areTechPrereqsMet, TECH_TREE } from '../data/techTree';
 import { UNITS } from '../data/units';
 import { FACTIONS } from '../data/factions';
+import { ADMIRAL_HIERARCHY } from '../engine/admirals';
 import { queueResearch, saveCampaignToStorage } from '../engine/campaign';
 import { audio } from '../engine/audio';
 
@@ -95,7 +96,7 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
               {FACTIONS[pf].shortName} Doctrine &amp; Tech Tree
             </h2>
             <p className="text-[11px] text-slate-400">
-              {totalDone}/{allNodes.length} researched across 5 branches — unlock capital ships, storage caps, upkeep cuts, and fleet bonuses.
+              {totalDone}/{allNodes.length} researched across 5 branches — unlock capital ships, Admiral ranks (Pilots → Councils), caps, and bonuses.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -227,6 +228,16 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
                                     ))}
                                   </div>
                                 )}
+
+                                {node.unlocksAdmiralRole && (() => {
+                                  const spec = ADMIRAL_HIERARCHY[node.unlocksAdmiralRole];
+                                  return (
+                                    <div className="px-1.5 py-1 rounded border border-amber-400/50 bg-amber-950/35 text-[9.5px] font-mono-hud text-amber-200 flex items-center justify-between gap-1">
+                                      <span>Unlocks {spec.label}</span>
+                                      <span className="text-sky-300">Cap {spec.maxCommandPoints}</span>
+                                    </div>
+                                  );
+                                })()}
 
                                 {node.unlocksUnits.length > 0 && (
                                   <div className="text-[9.5px] text-sky-200/90 border-t border-slate-800/80 pt-1">

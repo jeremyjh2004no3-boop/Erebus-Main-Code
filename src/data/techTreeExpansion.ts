@@ -172,6 +172,32 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       tier: 4, branch: 'command', prereqs: ['th_dreadnoughts', 'th_tarkan_carrier'], creditCost: 1280, alloyCost: 420, researchTime: 60,
       unlocksUnits: ['voran'], effect: { weaponDamageBonus: 0.12, shieldBonus: 0.15 },
     },
+
+    // --- ADMIRAL HIERARCHY COMMISSIONS (Soldiers default -> Pilots -> Admins -> Military Command -> Councils) ---
+    {
+      id: 'th_admiral_pilot', faction: 'thanaric', name: 'Flight Corps Commissions',
+      description: 'Unlocks Rank 2 Pilot Admirals (24 Command Pts, +wing & fleet speed).',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 180, alloyCost: 30, researchTime: 14,
+      unlocksUnits: [], unlocksAdmiralRole: 'pilot', effect: { fighterSpeedBonus: 0.06 },
+    },
+    {
+      id: 'th_admiral_admin', faction: 'thanaric', name: 'Imperial Admin Commissions',
+      description: 'Unlocks Rank 3 Admin Admirals (34 Command Pts, shield & upkeep reduction).',
+      tier: 2, branch: 'command', prereqs: ['th_admiral_pilot'], creditCost: 310, alloyCost: 65, researchTime: 20,
+      unlocksUnits: [], unlocksAdmiralRole: 'admin', effect: { upkeepReduction: 0.05 },
+    },
+    {
+      id: 'th_admiral_command', faction: 'thanaric', name: 'Military High Command',
+      description: 'Unlocks Rank 4 Military Command Admirals (46 Command Pts, high firepower & sensors).',
+      tier: 3, branch: 'command', prereqs: ['th_admiral_admin'], creditCost: 520, alloyCost: 120, researchTime: 28,
+      unlocksUnits: [], unlocksAdmiralRole: 'command', effect: { weaponDamageBonus: 0.06 },
+    },
+    {
+      id: 'th_admiral_gov', faction: 'thanaric', name: 'Supreme Council Charters',
+      description: 'Unlocks Rank 5 Council Admirals (64 Command Pts, elite fleet & morale bonuses).',
+      tier: 4, branch: 'command', prereqs: ['th_admiral_command'], creditCost: 820, alloyCost: 220, researchTime: 36,
+      unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
+    },
   ],
 
   vanati: [
@@ -340,6 +366,32 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       tier: 4, branch: 'command', prereqs: ['vx_zanshin_apex', 'vx_zephyr_orion'], creditCost: 1260, alloyCost: 410, researchTime: 58,
       unlocksUnits: ['meridian'], effect: { weaponDamageBonus: 0.14, armorBonus: 0.12 },
     },
+
+    // --- ADMIRAL HIERARCHY COMMISSIONS (Soldiers default -> Pilots -> Admins -> Military Command -> Councils) ---
+    {
+      id: 'vx_admiral_pilot', faction: 'vanati', name: 'Flight Corps Commissions',
+      description: 'Unlocks Rank 2 Pilot Admirals (24 Command Pts, +wing & fleet speed).',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 180, alloyCost: 30, researchTime: 14,
+      unlocksUnits: [], unlocksAdmiralRole: 'pilot', effect: { fighterSpeedBonus: 0.06 },
+    },
+    {
+      id: 'vx_admiral_admin', faction: 'vanati', name: 'Republic Admin Commissions',
+      description: 'Unlocks Rank 3 Admin Admirals (34 Command Pts, shield & upkeep reduction).',
+      tier: 2, branch: 'command', prereqs: ['vx_admiral_pilot'], creditCost: 310, alloyCost: 65, researchTime: 20,
+      unlocksUnits: [], unlocksAdmiralRole: 'admin', effect: { upkeepReduction: 0.05 },
+    },
+    {
+      id: 'vx_admiral_command', faction: 'vanati', name: 'Military High Command',
+      description: 'Unlocks Rank 4 Military Command Admirals (46 Command Pts, high firepower & sensors).',
+      tier: 3, branch: 'command', prereqs: ['vx_admiral_admin'], creditCost: 520, alloyCost: 120, researchTime: 28,
+      unlocksUnits: [], unlocksAdmiralRole: 'command', effect: { weaponDamageBonus: 0.06 },
+    },
+    {
+      id: 'vx_admiral_gov', faction: 'vanati', name: 'Supreme Council Charters',
+      description: 'Unlocks Rank 5 Council Admirals (64 Command Pts, elite fleet & morale bonuses).',
+      tier: 4, branch: 'command', prereqs: ['vx_admiral_command'], creditCost: 820, alloyCost: 220, researchTime: 36,
+      unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
+    },
   ],
 
   xyntaria: [
@@ -461,6 +513,32 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       description: '+12% Weapon damage & +12% armor across capital formations.',
       tier: 3, branch: 'ordnance', prereqs: ['xy_strike_doctrine'], creditCost: 580, alloyCost: 160, researchTime: 32,
       unlocksUnits: [], effect: { weaponDamageBonus: 0.12, armorBonus: 0.12 },
+    },
+
+    // --- ADMIRAL HIERARCHY COMMISSIONS (Soldiers default -> Pilots -> Admins -> Military Command -> Councils) ---
+    {
+      id: 'xy_admiral_pilot', faction: 'xyntaria', name: 'Flight Corps Commissions',
+      description: 'Unlocks Rank 2 Pilot Admirals (24 Command Pts, +wing & fleet speed).',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 180, alloyCost: 30, researchTime: 14,
+      unlocksUnits: [], unlocksAdmiralRole: 'pilot', effect: { fighterSpeedBonus: 0.06 },
+    },
+    {
+      id: 'xy_admiral_admin', faction: 'xyntaria', name: 'Federation Admin Commissions',
+      description: 'Unlocks Rank 3 Admin Admirals (34 Command Pts, shield & upkeep reduction).',
+      tier: 2, branch: 'command', prereqs: ['xy_admiral_pilot'], creditCost: 310, alloyCost: 65, researchTime: 20,
+      unlocksUnits: [], unlocksAdmiralRole: 'admin', effect: { upkeepReduction: 0.05 },
+    },
+    {
+      id: 'xy_admiral_command', faction: 'xyntaria', name: 'Military High Command',
+      description: 'Unlocks Rank 4 Military Command Admirals (46 Command Pts, high firepower & sensors).',
+      tier: 3, branch: 'command', prereqs: ['xy_admiral_admin'], creditCost: 520, alloyCost: 120, researchTime: 28,
+      unlocksUnits: [], unlocksAdmiralRole: 'command', effect: { weaponDamageBonus: 0.06 },
+    },
+    {
+      id: 'xy_admiral_gov', faction: 'xyntaria', name: 'Supreme Council Charters',
+      description: 'Unlocks Rank 5 Council Admirals (64 Command Pts, elite fleet & morale bonuses).',
+      tier: 4, branch: 'command', prereqs: ['xy_admiral_command'], creditCost: 820, alloyCost: 220, researchTime: 36,
+      unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
     },
   ],
 };

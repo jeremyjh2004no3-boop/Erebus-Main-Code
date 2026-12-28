@@ -7,13 +7,20 @@ import { areTechPrereqsMet, isUnitUnlocked, TECH_TREE } from '../data/techTree';
 import { UNITS } from '../data/units';
 import {
   captureMoonOrder,
+  findAvailableAdmiralFleet,
   moveFleetToSector,
   queueMoonUpgrade,
   queueResearch,
   queueStructureBuild,
   queueUnitBuild,
   raidMoon,
+  recruitAdmiral,
 } from '../engine/campaign';
+import {
+  ADMIRAL_HIERARCHY_ORDER,
+  getFactionAdmirals,
+  isAdmiralRoleUnlocked,
+} from '../engine/admirals';
 import {
   calculateFactionFleetCap,
   calculateFactionFleetSupply,
@@ -188,15 +195,21 @@ export class StrategicAI {
       }
     }
 
-    // 2. Fair tech tree progression
+    // 2. Fair tech tree progression (prioritize unlocking higher Admiral tiers when affordable!)
     if (!state.buildQueues[aiFaction].some((q) => q.kind === 'research')) {
-      const nextNode = TECH_TREE[aiFaction].find(
+      const availableTechs = TECH_TREE[aiFaction].filter(
         (n) =>
           !state.completedResearch[aiFaction].includes(n.id) &&
           areTechPrereqsMet(aiFaction, n.id, state.completedResearch[aiFaction]) &&
           credits >= n.creditCost &&
           alloys >= n.alloyCost
       );
+      availableTechs.sort((a, b) => {
+        const scoreA = (a.unlocksAdmiralRole ? 40 : 0) - a.tier * 4;
+        const scoreB = (b.unlocksAdmiralRole ? 40 : 0) - b.tier * 4;
+        return scoreB - scoreA;
+      });
+      const nextNode = availableTechs[0];
       if (nextNode) {
         queueResearch(state, aiFaction, nextNode.id);
         econPlan = `Researching ${nextNode.name}`;
@@ -219,11 +232,57 @@ export class StrategicAI {
       }
     }
 
-    // 4. Build ships strictly countering scouted player composition & honoring upkeep
+    // 4. Recruit Admirals & build ships strictly obeying per-Admiral command limits
     const cap = calculateFactionFleetCap(state, aiFaction);
     const used = calculateFactionFleetSupply(state, aiFaction);
     const reserveCredits = personality === 'cautious' ? 280 : 140;
     const canSustainUpkeep = income.netCredits > (personality === 'cautious' ? 2.5 : 0.8) || credits > reserveCredits + 220;
+
+    // Choose primary recruitment/shipyard planet
+    const forwardShipyard = ownedSectors.find(
+      (s) =>
+        s.id !== homeId &&
+        !state.sectors[s.id]?.isBesieged &&
+        state.sectors[s.id]?.structures.includes('orbital_shipyard')
+    );
+    const buildHome =
+      forwardShipyard && Math.random() < 0.55
+        ? forwardShipyard.id
+        : !home.isBesieged
+        ? homeId
+        : forwardShipyard?.id ?? homeId;
+
+    // Recruit a new Admiral if no Admiral is at buildHome OR faction is nearly at its command point cap
+    const hiredSet = new Set(state.hiredAdmirals?.[aiFaction] ?? []);
+    const needsAdmiralAtHome =
+      !state.sectors[buildHome]?.isBesieged &&
+      !findAvailableAdmiralFleet(state, aiFaction, buildHome, 2).hasAnyAdmiralFleet;
+    const nearlyCapped = used >= cap - 3;
+    const aiAdmiralCount = state.fleets.filter((f) => f.faction === aiFaction && (f.admiralIds?.length ?? 0) > 0).length;
+
+    if ((needsAdmiralAtHome || (nearlyCapped && canSustainUpkeep)) && aiAdmiralCount < 6 && !state.sectors[buildHome]?.isBesieged) {
+      const completed = state.completedResearch[aiFaction] ?? [];
+      const unlockedRanks = [...ADMIRAL_HIERARCHY_ORDER]
+        .reverse()
+        .filter((role) => isAdmiralRoleUnlocked(aiFaction, role, completed));
+      const allOfficers = getFactionAdmirals(aiFaction);
+      let pick = null;
+      for (const role of unlockedRanks) {
+        const candidate = allOfficers.find(
+          (a) => a.role === role && !hiredSet.has(a.id) && state.credits[aiFaction] >= a.hireCost
+        );
+        if (candidate) {
+          pick = candidate;
+          break;
+        }
+      }
+      if (pick) {
+        const res = recruitAdmiral(state, aiFaction, pick.id, buildHome);
+        if (!res.error) {
+          econPlan = `Commissioned ${pick.name} (${pick.rankLabel})`;
+        }
+      }
+    }
 
     // Count scouted enemy ship classes (fair fog of war across all rival factions)
     let scoutedCapitals = 0;
@@ -238,11 +297,12 @@ export class StrategicAI {
       }
     }
 
-    if (canSustainUpkeep && used < cap - 1 && state.buildQueues[aiFaction].filter((q) => q.kind === 'unit').length < 4) {
+    if (canSustainUpkeep && !state.sectors[buildHome]?.isBesieged && state.buildQueues[aiFaction].filter((q) => q.kind === 'unit').length < 4) {
       const unlockedList = Object.values(UNITS).filter(
         (u) =>
           u.faction === aiFaction &&
           !u.isStarfighter &&
+          !u.isCommandShip &&
           u.shipClass !== 'base' &&
           u.shipClass !== 'structure' &&
           isUnitUnlocked(aiFaction, u.id, state.completedResearch[aiFaction])
@@ -250,7 +310,12 @@ export class StrategicAI {
       const affordable = unlockedList.filter((u) => {
         const price = getUnitEffectiveCost(u, countOwnedAndQueuedUnit(state, aiFaction, u.id));
         const sup = ECONOMY_CONFIG.supplyOverrides[u.id] ?? u.fleetSupply;
-        return state.credits[aiFaction] >= price.credits && (state.alloys?.[aiFaction] ?? 0) >= price.alloys && used + sup <= cap;
+        const { fleet: host } = findAvailableAdmiralFleet(state, aiFaction, buildHome, sup);
+        return (
+          Boolean(host) &&
+          state.credits[aiFaction] >= price.credits &&
+          (state.alloys?.[aiFaction] ?? 0) >= price.alloys
+        );
       });
       if (affordable.length > 0) {
         // Counter scouted enemy fleet mix
@@ -265,23 +330,8 @@ export class StrategicAI {
           };
           return score(b) - score(a);
         });
-        // Build at forward orbital shipyards when available so reinforcements hit the frontier fast
-        const forwardShipyard = ownedSectors.find(
-          (s) =>
-            s.id !== homeId &&
-            !state.sectors[s.id]?.isBesieged &&
-            state.sectors[s.id]?.structures.includes('orbital_shipyard')
-        );
-        const buildHome =
-          forwardShipyard && Math.random() < 0.55
-            ? forwardShipyard.id
-            : !home.isBesieged
-            ? homeId
-            : forwardShipyard?.id ?? homeId;
-        if (!state.sectors[buildHome]?.isBesieged) {
-          queueUnitBuild(state, aiFaction, affordable[0].id, buildHome);
-          econPlan = `Building ${affordable[0].name}`;
-        }
+        queueUnitBuild(state, aiFaction, affordable[0].id, buildHome);
+        econPlan = `Building ${affordable[0].name}`;
       }
     }
 

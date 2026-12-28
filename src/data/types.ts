@@ -70,6 +70,7 @@ export interface KillFeedEntry {
   victimUnitId: string;
   victimFaction: FactionId;
   victimShipClass: ShipClass;
+  admiralName?: string;
 }
 
 export interface MvpShipReport {
@@ -132,6 +133,7 @@ export interface TechNodeDef {
   alloyCost: number;
   researchTime: number;
   unlocksUnits: string[];
+  unlocksAdmiralRole?: 'soldier' | 'pilot' | 'admin' | 'command' | 'gov';
   effect: {
     shieldBonus?: number;
     armorBonus?: number;
@@ -265,6 +267,8 @@ export interface UnitDef {
   threatRating: number;
   /** Featured in top spotlight of Ship Gallery */
   featured?: boolean;
+  /** True for Total War-style faction Admiral Command Ships (weak combat, backline, morale aura). */
+  isCommandShip?: boolean;
 }
 
 export interface StructureDef {
@@ -343,6 +347,8 @@ export interface FleetComposition {
   shieldRatio: number;
   subsystemEngine: number;
   subsystemWeapon: number;
+  /** Set on Admiral Command Ships to tie this hull directly to its commanding officer. */
+  admiralId?: string | null;
 }
 
 export interface BuildQueueItem {
@@ -356,6 +362,7 @@ export interface BuildQueueItem {
   alloyCost?: number;
   sectorId: string;
   moonId?: string;
+  targetFleetId?: string;
 }
 
 export interface SectorState {
@@ -385,6 +392,8 @@ export interface StrategicFleet {
   travelDuration: number;
   patrolMoonId?: string | null;
   admiralId?: string | null;
+  /** All Admirals currently attached to this fleet (supports combining & splitting like Total War). */
+  admiralIds?: string[];
 }
 
 export interface CampaignState {
@@ -398,6 +407,8 @@ export interface CampaignState {
   fleets: StrategicFleet[];
   buildQueues: Record<FactionId, BuildQueueItem[]>;
   completedResearch: Record<FactionId, string[]>;
+  /** All Admirals currently employed by each faction. */
+  hiredAdmirals?: Record<FactionId, string[]>;
   selectedSectorId: string | null;
   selectedMoonId: string | null;
   selectedFleetId: string | null;

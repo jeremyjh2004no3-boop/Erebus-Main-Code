@@ -20,7 +20,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { GraphicsPresetId } from '../render3d/graphicsSettings';
+import { DEFAULT_SCROLL_SENSITIVITY, type GraphicsPresetId } from '../render3d/graphicsSettings';
 import type { FactionId } from '../data/types';
 import { DebugPanel } from './DebugPanel';
 import { EconomyDebugPanel } from './EconomyDebugPanel';
@@ -44,6 +44,8 @@ export interface PauseMenuSettingsProps {
   onToggleSensors: () => void;
   devModeEnabled: boolean;
   onToggleDevMode: () => void;
+  scrollSensitivity: number;
+  onChangeScrollSensitivity: (val: number) => void;
 }
 
 interface PauseMenuModalProps {
@@ -279,6 +281,57 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                       {p}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Camera Scroll Sensitivity */}
+              <div className="rounded-lg border border-slate-800 bg-[#0f1625]/70 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Sliders className="w-4 h-4 text-sky-400" />
+                    <div>
+                      <label
+                        htmlFor="settings-scroll-sensitivity"
+                        className="block text-xs font-bold uppercase tracking-wider text-slate-100"
+                      >
+                        Scroll Zoom Sensitivity
+                      </label>
+                      <div className="text-[11px] text-slate-400">
+                        Adjust mouse wheel zoom speed in tactical battles and the galaxy map.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      data-testid="scroll-sensitivity-value"
+                      className="text-xs font-mono font-bold tabular-nums text-sky-300 w-12 text-right"
+                    >
+                      {Math.round(settings.scrollSensitivity * 100)}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => settings.onChangeScrollSensitivity(DEFAULT_SCROLL_SENSITIVITY)}
+                      className="px-2 py-1 rounded border border-slate-700 bg-slate-900 text-[10px] uppercase tracking-wider text-slate-300 hover:text-white hover:border-slate-500 cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+                <input
+                  id="settings-scroll-sensitivity"
+                  data-testid="scroll-sensitivity-slider"
+                  type="range"
+                  min={0.5}
+                  max={3.5}
+                  step={0.1}
+                  value={settings.scrollSensitivity}
+                  onChange={(e) => settings.onChangeScrollSensitivity(parseFloat(e.target.value))}
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] font-mono text-slate-500 tabular-nums">
+                  <span>50%</span>
+                  <span>Default ({Math.round(DEFAULT_SCROLL_SENSITIVITY * 100)}%)</span>
+                  <span>350%</span>
                 </div>
               </div>
 

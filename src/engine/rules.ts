@@ -19,7 +19,7 @@ import { MOON_BY_ID, MOONS } from '../data/moons';
 import { STRUCTURES } from '../data/structures';
 import { getTechNodeById } from '../data/techTree';
 import { UNITS } from '../data/units';
-import { getAdmiralProfile } from './admirals';
+import { combineAdmiralBonuses, getAdmiralProfile, getFleetAdmiralIds, getFleetCommandCap } from './admirals';
 
 export const SHIELD_REGEN_DELAY = 6.0;
 export const BASE_FLEET_CAP = ECONOMY_CONFIG.baseFleetCap;
@@ -339,11 +339,14 @@ export function calculateFactionIncomeBreakdown(
   let upkeep = 0;
   for (const fleet of campaign.fleets) {
     if (fleet.faction !== faction) continue;
-    const admiral = getAdmiralProfile(fleet.admiralId);
-    const fleetUpkeepMult = admiral ? Math.max(0.5, 1 - admiral.bonus.upkeepReduction) : 1;
+    const admProfiles = getFleetAdmiralIds(fleet)
+      .map((id) => getAdmiralProfile(id))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+    const fleetBonus = combineAdmiralBonuses(admProfiles);
+    const fleetUpkeepMult = Math.max(0.5, 1 - fleetBonus.upkeepReduction);
     for (const ship of fleet.ships) {
       const def = UNITS[ship.unitId];
-      if (def) upkeep += getUnitUpkeep(def) * fleetUpkeepMult;
+      if (def && !def.isCommandShip) upkeep += getUnitUpkeep(def) * fleetUpkeepMult;
     }
   }
 
@@ -382,33 +385,38 @@ export function calculateFactionUpkeep(campaign: CampaignState, faction: Faction
 }
 
 /**
- * Calculates fleet supply cap from base cap + owned territory + Orbital Shipyards + Habitat moons.
+ * Calculates total fleet command points across ALL active Admiral fleets for a faction.
+ * Faction-wide static ship caps have been removed: more employed Admirals (and higher ranks)
+ * provide more command capacity.
  */
 export function calculateFactionFleetCap(campaign: CampaignState, faction: FactionId): number {
-  let cap = ECONOMY_CONFIG.baseFleetCap;
-  for (const sector of GALAXY_SECTORS) {
-    const state = campaign.sectors[sector.id];
-    if (!state || state.owner !== faction) continue;
-    cap += ECONOMY_CONFIG.fleetCapPerSector;
-    for (const stId of state.structures) {
-      cap += STRUCTURES[stId]?.fleetCapBonus ?? 0;
-    }
-  }
-  const moonsMap = campaign.moons ?? {};
-  for (const mDef of MOONS) {
-    const mState = moonsMap[mDef.id];
-    if (!mState) continue;
-    const parent = campaign.sectors[mDef.parentSectorId];
-    if (!parent || parent.owner !== faction) continue;
-    const enemyHeldOrRaided = mState.owner !== faction || Boolean(mState.raidedBy && mState.raidedBy !== faction);
-    const y = getMoonYield(mDef.type, mState.upgraded, mState.integrity / 100, mState.unrestTimer, enemyHeldOrRaided);
-    cap += y.fleetCap;
-  }
-  for (const rId of campaign.completedResearch?.[faction] ?? []) {
-    const node = getTechNodeById(faction, rId);
-    if (node?.effect.fleetCapBonus) cap += node.effect.fleetCapBonus;
+  let cap = 0;
+  for (const fleet of campaign.fleets) {
+    if (fleet.faction !== faction) continue;
+    cap += getFleetCommandCap(fleet);
   }
   return cap;
+}
+
+/**
+ * Calculates supply used by warships currently inside a single fleet (excluding Admiral Command Ships).
+ */
+export function calculateFleetSupplyUsed(
+  fleet: CampaignState['fleets'][number],
+  queuedItems: CampaignState['buildQueues'][FactionId] = [],
+): number {
+  let used = 0;
+  for (const ship of fleet.ships) {
+    const def = UNITS[ship.unitId];
+    if (def && !def.isCommandShip) used += getUnitFleetSupply(def);
+  }
+  for (const item of queuedItems) {
+    if (item.kind === 'unit' && item.targetFleetId === fleet.id) {
+      const def = UNITS[item.targetId];
+      if (def && !def.isCommandShip) used += getUnitFleetSupply(def);
+    }
+  }
+  return used;
 }
 
 /**
@@ -454,13 +462,13 @@ export function calculateFactionFleetSupply(campaign: CampaignState, faction: Fa
     if (fleet.faction !== faction) continue;
     for (const ship of fleet.ships) {
       const def = UNITS[ship.unitId];
-      if (def) used += getUnitFleetSupply(def);
+      if (def && !def.isCommandShip) used += getUnitFleetSupply(def);
     }
   }
   for (const item of campaign.buildQueues[faction]) {
     if (item.kind === 'unit') {
       const def = UNITS[item.targetId];
-      if (def) used += getUnitFleetSupply(def);
+      if (def && !def.isCommandShip) used += getUnitFleetSupply(def);
     }
   }
   return used;

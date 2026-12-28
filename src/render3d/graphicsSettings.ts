@@ -30,7 +30,11 @@ export interface GraphicsSettings {
   filmGrain: number; // 0 .. 0.10
   /** Screen shake intensity multiplier. */
   screenShake: number; // 0 .. 1.5
+  /** Camera wheel zoom sensitivity multiplier across battle and galaxy views. */
+  scrollSensitivity: number; // 0.5 .. 3.5
 }
+
+export const DEFAULT_SCROLL_SENSITIVITY = 1.8;
 
 export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsSettings> = {
   low: {
@@ -48,6 +52,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsSettings> = {
     vignette: 0.0,
     filmGrain: 0.0,
     screenShake: 0.7,
+    scrollSensitivity: DEFAULT_SCROLL_SENSITIVITY,
   },
   medium: {
     preset: 'medium',
@@ -64,6 +69,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsSettings> = {
     vignette: 0.16,
     filmGrain: 0.0,
     screenShake: 0.9,
+    scrollSensitivity: DEFAULT_SCROLL_SENSITIVITY,
   },
   high: {
     preset: 'high',
@@ -80,6 +86,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsSettings> = {
     vignette: 0.22,
     filmGrain: 0.015,
     screenShake: 1.0,
+    scrollSensitivity: DEFAULT_SCROLL_SENSITIVITY,
   },
   cinematic: {
     preset: 'cinematic',
@@ -96,6 +103,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsSettings> = {
     vignette: 0.34,
     filmGrain: 0.028,
     screenShake: 1.15,
+    scrollSensitivity: DEFAULT_SCROLL_SENSITIVITY,
   },
 };
 
@@ -130,6 +138,7 @@ export function sanitizeGraphicsSettings(raw: Partial<GraphicsSettings> | null |
     vignette: clamp(raw.vignette as number, 0, 0.75, base.vignette),
     filmGrain: clamp(raw.filmGrain as number, 0, 0.1, base.filmGrain),
     screenShake: clamp(raw.screenShake as number, 0, 1.5, base.screenShake),
+    scrollSensitivity: clamp(raw.scrollSensitivity as number, 0.5, 3.5, base.scrollSensitivity),
   };
 }
 

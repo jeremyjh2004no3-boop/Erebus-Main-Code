@@ -20,6 +20,7 @@ import {
 } from './galaxyFleetFormation';
 import { CONCEPT_SHIP_BUILDERS, getConceptShipTurretDeckY } from './conceptShipModels';
 import { XYNTARIA_SHIP_BUILDERS, getXyntariaShipTurretDeckY } from './xyntariaShipModels';
+import { COMMAND_SHIP_BUILDERS, getCommandShipTurretDeckY } from './commandShipModels';
 
 export interface ShipTurretRig {
   pivot: THREE.Group;
@@ -2685,11 +2686,19 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       addEngineNozzle(parent, x, y, z, r, len, mats, engineGlows)
     );
   }
+  else if (COMMAND_SHIP_BUILDERS[unitId]) {
+    COMMAND_SHIP_BUILDERS[unitId](rawUnit, body, mats, (parent, x, y, z, r, len) =>
+      addEngineNozzle(parent, x, y, z, r, len, mats, engineGlows)
+    );
+  }
   else if (CONCEPT_SHIP_BUILDERS[unitId]) CONCEPT_SHIP_BUILDERS[unitId](rawUnit, body, mats, engineGlows);
   else buildGenericUnitSilhouette(rawUnit, body, mats, engineGlows);
 
   // Mount real rotating 3D turrets matching unit.hardpoints (in body's unscaled local space)
-  const conceptTurretY = getXyntariaShipTurretDeckY(unitId) ?? getConceptShipTurretDeckY(unitId);
+  const conceptTurretY =
+    getCommandShipTurretDeckY(unitId) ??
+    getXyntariaShipTurretDeckY(unitId) ??
+    getConceptShipTurretDeckY(unitId);
   const baseTurretY =
     conceptTurretY ??
     (unit.shipClass === 'base'

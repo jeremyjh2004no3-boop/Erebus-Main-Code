@@ -4,6 +4,7 @@ import { UNITS } from '../data/units';
 import { WEAPONS } from '../data/weapons';
 import { BattleSimulation, WORLD_H, WORLD_W, type ShipEntity } from '../engine/simulation';
 import { classifyKillCamTarget } from '../engine/rules';
+import { getAdmiralProfile } from '../engine/admirals';
 import { generateMoonTextureSet, generatePlanetTextureSet, type PlanetArchetype } from './proceduralTextures';
 import { buildShipModel, getMergedFighterGeometry, type BuiltShipModel } from './shipModels';
 import { loadGraphicsSettings, subscribeGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
@@ -174,6 +175,7 @@ export class BattleRenderer3D {
   private killCamEnabled: boolean;
   private killCamShot: KillCamShot | null = null;
   private triggeredKillIds = new Set<number>();
+  private portraitImgCache = new Map<string, HTMLImageElement>();
 
   private starfield: THREE.Points | null = null;
   private backdropGroup = new THREE.Group();
@@ -1960,6 +1962,98 @@ export class BattleRenderer3D {
         ctx.textAlign = 'center';
         ctx.fillText(`RETREAT ${s.retreatTimer.toFixed(0)}s`, sx, by - 5);
       }
+    }
+
+    // Total War-style floating Admiral portrait banners above Command Ships
+    for (const s of sim.ships) {
+      if (!s.isCommandShip || s.dyingTimer > 0) continue;
+      if (s.faction === sim.enemyFaction && !s.detected && !sim.revealAll) continue;
+      const adm = getAdmiralProfile(s.admiralId);
+      if (!adm) continue;
+
+      this.tmpVec.set(s.x, 82, s.y);
+      this.tmpVec.project(this.camera);
+      if (this.tmpVec.z < -1 || this.tmpVec.z > 1) continue;
+      const px = (this.tmpVec.x * 0.5 + 0.5) * this.width;
+      const py = (-this.tmpVec.y * 0.5 + 0.5) * this.height;
+      if (px < -48 || px > this.width + 48 || py < -64 || py > this.height + 64) continue;
+
+      let img = this.portraitImgCache.get(adm.src);
+      if (!img) {
+        img = new Image();
+        img.src = adm.src;
+        this.portraitImgCache.set(adm.src, img);
+      }
+
+      const size = 40;
+      const bx = px - size / 2;
+      const by = py - size - 14;
+      const hullRatio = Math.max(0, Math.min(1, s.hull / Math.max(1, s.maxHull)));
+      const isPlayer = s.faction === sim.playerFaction;
+
+      ctx.save();
+      // Soft drop shadow + pointer arrow down to the Command Ship
+      ctx.fillStyle = 'rgba(4, 8, 16, 0.9)';
+      ctx.strokeStyle = adm.accentColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px - 6, by + size + 2);
+      ctx.lineTo(px + 6, by + size + 2);
+      ctx.lineTo(px, by + size + 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Banner frame
+      ctx.fillStyle = '#070c14';
+      ctx.fillRect(bx - 2, by - 2, size + 4, size + 9);
+      ctx.strokeStyle = isPlayer ? adm.accentColor : '#f87171';
+      ctx.lineWidth = s.selected ? 2.6 : 2;
+      ctx.strokeRect(bx - 2, by - 2, size + 4, size + 9);
+
+      // Portrait image (clipped cleanly)
+      if (img.complete && img.naturalWidth > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(bx, by, size, size);
+        ctx.clip();
+        ctx.drawImage(img, bx, by, size, size);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(bx, by, size, size);
+      }
+
+      // Rank pips (1..5) along top edge
+      const pipW = 4;
+      const pipGap = 2;
+      const totalPipW = adm.rankTier * pipW + (adm.rankTier - 1) * pipGap;
+      let pipX = px - totalPipW / 2;
+      for (let i = 0; i < adm.rankTier; i++) {
+        ctx.fillStyle = adm.accentColor;
+        ctx.fillRect(pipX, by - 8, pipW, 4);
+        pipX += pipW + pipGap;
+      }
+
+      // Mini hull bar embedded below portrait
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(bx, by + size + 1, size, 4);
+      ctx.fillStyle = hullRatio > 0.5 ? '#22c55e' : hullRatio > 0.25 ? '#f59e0b' : '#ef4444';
+      ctx.fillRect(bx, by + size + 1, size * hullRatio, 4);
+
+      // Name label when selected or reasonably zoomed in
+      if (s.selected || this.distance < 3000) {
+        ctx.font = 'bold 10px ui-sans-serif, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = 'rgba(4, 8, 16, 0.8)';
+        const label = adm.name;
+        const tw = ctx.measureText(label).width + 8;
+        ctx.fillRect(px - tw / 2, by - 25, tw, 14);
+        ctx.fillStyle = isPlayer ? '#f8fafc' : '#fecaca';
+        ctx.fillText(label, px, by - 13);
+      }
+      ctx.restore();
     }
 
     // Left-drag tactical selection marquee rectangle

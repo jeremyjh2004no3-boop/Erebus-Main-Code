@@ -18,7 +18,7 @@ import { WEAPONS } from '../data/weapons';
 import type { MultiSkirmishConfig } from '../data/skirmishPresets';
 import { appendBattleLog, BATTLE_CONFIG, type BattleKind } from '../data/battleConfig';
 import { audio } from './audio';
-import { getAdmiralProfile } from './admirals';
+import { combineAdmiralBonuses, getAdmiralProfile } from './admirals';
 import {
   canFireInArc,
   computeFleetSpeedCap,
@@ -169,6 +169,10 @@ export interface ShipEntity {
   kills: number;
   /** Ship entity id of most recent enemy attacker that damaged this hull. */
   lastAttackerId: number | null;
+  /** Attached Admiral portrait/profile ID when this hull is a Command Ship. */
+  admiralId?: string | null;
+  /** True when this vessel is a Total War-style Admiral Command Ship. */
+  isCommandShip?: boolean;
 }
 
 export interface Projectile {
@@ -285,6 +289,8 @@ export interface BattleSummary {
   casualties: CasualtyReportEntry[];
   killFeed: KillFeedEntry[];
   playerAdmiralId?: string | null;
+  playerAdmiralIds?: string[];
+  fallenAdmiralIds?: string[];
 }
 
 export interface OrderPing {
@@ -342,7 +348,11 @@ export class BattleSimulation {
   private fallenMvpCandidates: MvpShipReport[] = [];
   public activeTargetPriority: SubsystemTargetPriority = 'balanced';
   public playerAdmiralId: string | null = null;
+  public playerAdmiralIds: string[] = [];
   public enemyAdmiralId: string | null = null;
+  public enemyAdmiralIds: string[] = [];
+  public morale: Record<FactionId, number> = makeFactionRecord(() => 100);
+  public fallenAdmiralIds: string[] = [];
   public fighterAutoRebuild = true;
   public revealAll = false;
   public activeFormation: FormationType = 'line_of_battle';
@@ -372,6 +382,8 @@ export class BattleSimulation {
     enemyBonus?: Partial<BattleResearchBonus>;
     playerAdmiralId?: string | null;
     enemyAdmiralId?: string | null;
+    playerAdmiralIds?: string[];
+    enemyAdmiralIds?: string[];
   }) {
     this.playerFaction = options.playerFaction;
     this.enemyFaction =
@@ -387,8 +399,23 @@ export class BattleSimulation {
     this.nebulaTint = options.nebulaTint ?? 'rgba(56, 130, 185, 0.16)';
     this.isDemo = options.isDemo ?? false;
     this.isDeepSpace = options.isDeepSpace ?? false;
-    this.playerAdmiralId = options.playerAdmiralId ?? null;
-    this.enemyAdmiralId = options.enemyAdmiralId ?? null;
+    this.playerAdmiralIds = Array.from(
+      new Set([
+        ...(options.playerAdmiralIds ?? []),
+        ...(options.playerAdmiralId ? [options.playerAdmiralId] : []),
+      ])
+    );
+    this.enemyAdmiralIds = Array.from(
+      new Set([
+        ...(options.enemyAdmiralIds ?? []),
+        ...(options.enemyAdmiralId ? [options.enemyAdmiralId] : []),
+      ])
+    );
+    this.playerAdmiralId = this.playerAdmiralIds[0] ?? null;
+    this.enemyAdmiralId = this.enemyAdmiralIds[0] ?? null;
+
+    this.morale[this.playerFaction] = this.playerAdmiralIds.length > 0 ? 100 : 78;
+    this.morale[this.enemyFaction] = this.enemyAdmiralIds.length > 0 ? 100 : 78;
 
     if (options.playerBonus) {
       this.research[this.playerFaction] = { ...this.research[this.playerFaction], ...options.playerBonus };
@@ -397,19 +424,22 @@ export class BattleSimulation {
       this.research[this.enemyFaction] = { ...this.research[this.enemyFaction], ...options.enemyBonus };
     }
 
-    const applyAdmiral = (fac: FactionId, admiralId: string | null) => {
-      const adm = getAdmiralProfile(admiralId);
-      if (!adm) return;
+    const applyAdmirals = (fac: FactionId, admiralIds: string[]) => {
+      const profiles = admiralIds
+        .map((id) => getAdmiralProfile(id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p));
+      if (profiles.length === 0) return;
+      const combined = combineAdmiralBonuses(profiles);
       const cur = this.research[fac];
-      cur.weaponDamageBonus += adm.bonus.weaponDamageBonus;
-      cur.shieldBonus += adm.bonus.shieldBonus;
-      cur.armorBonus += adm.bonus.armorBonus;
-      cur.fighterSpeedBonus += adm.bonus.fighterSpeedBonus;
-      cur.sensorBonus += adm.bonus.sensorBonus;
-      cur.shipSpeedBonus = (cur.shipSpeedBonus ?? 0) + adm.bonus.shipSpeedBonus;
+      cur.weaponDamageBonus += combined.weaponDamageBonus;
+      cur.shieldBonus += combined.shieldBonus;
+      cur.armorBonus += combined.armorBonus;
+      cur.fighterSpeedBonus += combined.fighterSpeedBonus;
+      cur.sensorBonus += combined.sensorBonus;
+      cur.shipSpeedBonus = (cur.shipSpeedBonus ?? 0) + combined.shipSpeedBonus;
     };
-    applyAdmiral(this.playerFaction, this.playerAdmiralId);
-    applyAdmiral(this.enemyFaction, this.enemyAdmiralId);
+    applyAdmirals(this.playerFaction, this.playerAdmiralIds);
+    applyAdmirals(this.enemyFaction, this.enemyAdmiralIds);
 
     for (let i = 0; i < MAX_PARTICLES; i++) {
       this.particles.push({
@@ -468,6 +498,7 @@ export class BattleSimulation {
       spawnWings?: boolean;
       isAlliedAi?: boolean;
       slotId?: string;
+      admiralId?: string | null;
     } = {}
   ): ShipEntity | null {
     const def = UNITS[unitId];
@@ -571,6 +602,8 @@ export class BattleSimulation {
       damageDealt: 0,
       kills: 0,
       lastAttackerId: null,
+      admiralId: opts.admiralId ?? null,
+      isCommandShip: Boolean(def.isCommandShip),
     };
 
     this.ships.push(ship);
@@ -1074,6 +1107,7 @@ export class BattleSimulation {
     }
 
     this.updateSensorDetection();
+    this.updateMorale(dt);
     this.updateAbilities(dt);
     this.updateHangars(dt);
     this.updateShips(dt);
@@ -1081,6 +1115,27 @@ export class BattleSimulation {
     this.updateProjectiles(dt);
     this.updateVisualFX(dt);
     this.checkWinCondition(clampedDt);
+  }
+
+  private updateMorale(dt: number): void {
+    for (const fac of [this.playerFaction, this.enemyFaction] as FactionId[]) {
+      const aliveCmds = this.ships.filter(
+        (s) => s.faction === fac && s.isCommandShip && s.dyingTimer <= 0
+      );
+      if (aliveCmds.length > 0) {
+        const moraleAura = aliveCmds.reduce((acc, s) => {
+          const p = getAdmiralProfile(s.admiralId);
+          return acc + (p ? p.moraleBonus : 4);
+        }, 0);
+        const recoveryRate = 1.8 + moraleAura * 0.09;
+        this.morale[fac] = Math.min(100, this.morale[fac] + recoveryRate * dt);
+      } else {
+        // Without a living Admiral Command Ship, morale cannot recover past 72 and slowly erodes when under fire
+        if (this.morale[fac] > 72) {
+          this.morale[fac] = Math.max(72, this.morale[fac] - 1.2 * dt);
+        }
+      }
+    }
   }
 
   private updateSensorDetection(): void {
@@ -1648,6 +1703,31 @@ export class BattleSimulation {
             targetY = base.y;
           }
         }
+      } else if (def.isCommandShip && s.order === 'idle') {
+        // Total War General default: hold backline behind allied combat ships away from nearest threat
+        const allies = this.ships.filter(
+          (a) => a.faction === s.faction && a.id !== s.id && a.dyingTimer <= 0 && !UNITS[a.unitId].isStarfighter && !UNITS[a.unitId].isCommandShip && UNITS[a.unitId].shipClass !== 'base' && UNITS[a.unitId].shipClass !== 'structure'
+        );
+        const enemies = this.ships.filter(
+          (e) => e.faction !== s.faction && e.dyingTimer <= 0 && !UNITS[e.unitId].isStarfighter
+        );
+        if (allies.length > 0 && enemies.length > 0) {
+          const ax = allies.reduce((acc, a) => acc + a.x, 0) / allies.length;
+          const ay = allies.reduce((acc, a) => acc + a.y, 0) / allies.length;
+          const ex = enemies.reduce((acc, e) => acc + e.x, 0) / enemies.length;
+          const ey = enemies.reduce((acc, e) => acc + e.y, 0) / enemies.length;
+          const awayAngle = Math.atan2(ay - ey, ax - ex);
+          const holdDist = 520;
+          targetX = Math.max(260, Math.min(WORLD_W - 260, ax + Math.cos(awayAngle) * holdDist));
+          targetY = Math.max(260, Math.min(WORLD_H - 260, ay + Math.sin(awayAngle) * holdDist));
+          desiredHeading = awayAngle + Math.PI;
+          // Actively pull back if an enemy closes in too tightly
+          const nearestEnemyDist = Math.min(...enemies.map((e) => Math.hypot(e.x - s.x, e.y - s.y)));
+          if (nearestEnemyDist < 620) {
+            targetX = Math.max(240, Math.min(WORLD_W - 240, s.x + Math.cos(awayAngle) * 380));
+            targetY = Math.max(240, Math.min(WORLD_H - 240, s.y + Math.sin(awayAngle) * 380));
+          }
+        }
       } else if ((s.order === 'attack' || s.order === 'idle' || s.order === 'defend') && target && target.dyingTimer <= 0) {
         const d = Math.hypot(target.x - s.x, target.y - s.y);
         if (s.order === 'defend' && Math.hypot(target.x - s.orderX, target.y - s.orderY) > 960) {
@@ -1813,9 +1893,21 @@ export class BattleSimulation {
   }
 
   private updateTurrets(s: ShipEntity, def: UnitDef, dt: number): void {
+    const moraleVal = this.morale[s.faction] ?? 100;
+    const hasAliveCmd = this.ships.some(
+      (a) => a.faction === s.faction && a.isCommandShip && a.dyingTimer <= 0
+    );
+    const moraleDmgMult =
+      moraleVal >= 90 && hasAliveCmd ? 1.08 : moraleVal >= 75 ? 1.0 : moraleVal >= 45 ? 0.9 : 0.8;
+    const moraleFireMult =
+      moraleVal >= 90 && hasAliveCmd ? 1.08 : moraleVal >= 75 ? 1.0 : moraleVal >= 45 ? 0.88 : 0.75;
+
     const weaponEfficiency = s.boardedTimer > 0 ? 0.15 : s.subsystemWeapon > 35 ? 0.6 + (s.subsystemWeapon / 100) * 0.4 : 0.35;
-    const fireRateMult = (s.commandBuffTimer > 0 ? 1 + COMMAND_AURA_FIRE_RATE_BONUS : 1) * weaponEfficiency;
-    const damageBonus = (1 + this.research[s.faction].weaponDamageBonus) * (s.fighterBuffTimer > 0 && def.isStarfighter ? 1.2 : 1);
+    const fireRateMult = (s.commandBuffTimer > 0 ? 1 + COMMAND_AURA_FIRE_RATE_BONUS : 1) * weaponEfficiency * moraleFireMult;
+    const damageBonus =
+      (1 + this.research[s.faction].weaponDamageBonus) *
+      (s.fighterBuffTimer > 0 && def.isStarfighter ? 1.2 : 1) *
+      moraleDmgMult;
 
     const cosA = Math.cos(s.angle);
     const sinA = Math.sin(s.angle);
@@ -2485,6 +2577,18 @@ export class BattleSimulation {
             survived: false,
           });
         }
+        let admiralFallLabel: string | undefined;
+        if (target.isCommandShip) {
+          this.morale[target.faction] = Math.max(15, (this.morale[target.faction] ?? 100) - 32);
+          this.morale[killerFaction] = Math.min(100, (this.morale[killerFaction] ?? 100) + 15);
+          if (target.admiralId) {
+            this.fallenAdmiralIds.push(target.admiralId);
+            const fallenAdm = getAdmiralProfile(target.admiralId);
+            admiralFallLabel = fallenAdm ? `${fallenAdm.name} (FALL)` : 'ADMIRAL (FALL)';
+          } else {
+            admiralFallLabel = 'ADMIRAL (FALL)';
+          }
+        }
         this.killFeed.unshift({
           id: `kf_${this.nextId++}`,
           timestamp: this.elapsed,
@@ -2493,6 +2597,7 @@ export class BattleSimulation {
           victimUnitId: target.unitId,
           victimFaction: target.faction,
           victimShipClass: def.shipClass,
+          ...(admiralFallLabel ? { admiralName: admiralFallLabel } : {}),
         });
         if (this.killFeed.length > 16) this.killFeed.length = 16;
       }
@@ -2855,6 +2960,7 @@ export class BattleSimulation {
       shieldRatio: s.maxShield > 0 ? Math.max(0, s.shield / s.maxShield) : 0,
       subsystemEngine: s.subsystemEngine,
       subsystemWeapon: s.subsystemWeapon,
+      ...(s.admiralId ? { admiralId: s.admiralId } : {}),
     });
 
     const pBase = this.ships.find((s) => s.faction === this.playerFaction && UNITS[s.unitId].shipClass === 'base');
@@ -2903,6 +3009,8 @@ export class BattleSimulation {
       casualties,
       killFeed: [...this.killFeed],
       playerAdmiralId: this.playerAdmiralId,
+      playerAdmiralIds: [...this.playerAdmiralIds],
+      fallenAdmiralIds: [...this.fallenAdmiralIds],
     };
   }
 }

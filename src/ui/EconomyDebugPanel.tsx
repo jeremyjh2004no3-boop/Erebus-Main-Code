@@ -26,7 +26,7 @@ export function EconomyDebugPanel({ campaign, onClose }: EconomyDebugPanelProps)
   const alloys = campaign.alloys?.[pf] ?? 0;
   const queuedCredits = campaign.buildQueues[pf].reduce((sum, q) => sum + q.cost, 0);
   const queuedAlloys = campaign.buildQueues[pf].reduce((sum, q) => sum + (q.alloyCost ?? 0), 0);
-  const units = getFactionUnits(pf, false).filter((u) => !u.isStarfighter);
+  const units = getFactionUnits(pf, false).filter((u) => !u.isStarfighter && !u.isCommandShip);
   const completedTechs = campaign.completedResearch[pf];
 
   const formatTime = (sec: number): string => {
@@ -95,10 +95,10 @@ export function EconomyDebugPanel({ campaign, onClose }: EconomyDebugPanelProps)
             </div>
 
             <div className="border border-slate-800 bg-slate-900/60 p-3">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Fleet Supply Cap</div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-400">Admiral Command Cap</div>
               <div className="text-lg font-bold text-slate-100 mt-0.5">{fleetUsed} / {fleetCap}</div>
               <div className="text-[11px] text-slate-400 mt-1">
-                Base {ECONOMY_CONFIG.baseFleetCap} + {ECONOMY_CONFIG.fleetCapPerSector}/sector
+                Sum of employed Admirals ({campaign.hiredAdmirals?.[pf]?.length ?? 0} active)
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
                 Moon Credits +{bd.moonCredits.toFixed(1)}/s

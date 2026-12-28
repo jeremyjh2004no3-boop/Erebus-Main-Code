@@ -67,7 +67,7 @@ export function GraphicsSettingsModal({ open, onClose, onQualityPreset }: Graphi
 
   const applyPreset = (id: GraphicsPresetId) => {
     audio.playUiClick(620);
-    const preset = { ...GRAPHICS_PRESETS[id] };
+    const preset = { ...GRAPHICS_PRESETS[id], scrollSensitivity: settings.scrollSensitivity };
     apply(preset);
     if (onQualityPreset) {
       onQualityPreset(id === 'cinematic' ? 'high' : id);

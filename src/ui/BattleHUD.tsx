@@ -88,6 +88,9 @@ export interface BattleHUDSnapshot {
   damageDealtByFaction: Record<FactionId, number>;
   enemyFaction: FactionId;
   playerAdmiralId?: string | null;
+  playerAdmiralIds?: string[];
+  playerMorale?: number;
+  playerAdmiralAlive?: boolean;
   canAutoResolve?: boolean;
   autoResolveFavored?: FactionId | null;
   autoResolveRatio?: number;
@@ -194,6 +197,10 @@ export function BattleHUD({
   const commsAnim = useAnimatedPresence(commsEnabled ? commsMessage : null, 220);
   const killCamAnim = useAnimatedPresence(killCamActive && snap.killCam ? snap.killCam : null, 240);
   const admiral = getAdmiralProfile(snap.playerAdmiralId);
+  const admiralCount = snap.playerAdmiralIds?.length ?? (admiral ? 1 : 0);
+  const moraleVal = Math.max(0, Math.min(100, Math.round(snap.playerMorale ?? 100)));
+  const moraleColor = moraleVal >= 75 ? 'bg-emerald-400' : moraleVal >= 45 ? 'bg-amber-400' : 'bg-red-500';
+  const moraleText = moraleVal >= 90 && snap.playerAdmiralAlive ? 'Steady+' : moraleVal >= 75 ? 'Steady' : moraleVal >= 45 ? 'Shaken' : 'Wavering';
   const alliedDmg = snap.damageDealtByFaction?.[playerFaction] ?? 0;
   const hostileDmg = snap.damageDealtByFaction?.[snap.enemyFaction] ?? 0;
   const totalDmg = Math.max(1, alliedDmg + hostileDmg);
@@ -338,22 +345,44 @@ export function BattleHUD({
               </div>
             </>
           )}
+          <>
+            <div className="h-6 w-px bg-slate-700/70" />
+            <div className="flex flex-col gap-0.5 min-w-[68px]" title={`Fleet Morale: ${moraleVal}% (${moraleText})`}>
+              <div className="flex items-center justify-between gap-2 text-[9px] font-mono-hud uppercase tracking-wider">
+                <span className="text-slate-400">Morale</span>
+                <span className={moraleVal >= 75 ? 'text-emerald-300' : moraleVal >= 45 ? 'text-amber-300' : 'text-red-400'}>
+                  {moraleVal}%
+                </span>
+              </div>
+              <div className="h-1.5 w-full bg-slate-900 border border-slate-700/80 overflow-hidden">
+                <div className={`h-full transition-all duration-300 ${moraleColor}`} style={{ width: `${moraleVal}%` }} />
+              </div>
+            </div>
+          </>
           {admiral && (
             <>
               <div className="h-6 w-px bg-slate-700/70" />
               <div
-                className="flex items-center gap-2"
-                title={`${admiral.name} (${admiral.archetype}): ${admiral.perkLabels.join(', ')}`}
+                className={`flex items-center gap-2 ${snap.playerAdmiralAlive === false ? 'opacity-50 grayscale' : ''}`}
+                title={`${admiral.name} (${admiral.rankLabel}): ${admiral.perkLabels.join(', ')}${snap.playerAdmiralAlive === false ? ' — Command Ship Lost' : ''}`}
               >
-                <img
-                  src={admiral.src}
-                  alt={admiral.name}
-                  className="w-7 h-7 object-cover object-top border border-slate-600 shrink-0 bg-slate-900"
-                />
+                <div className="relative shrink-0">
+                  <img
+                    src={admiral.src}
+                    alt={admiral.name}
+                    className="w-7 h-7 object-cover object-top border border-slate-500 bg-slate-900"
+                    style={{ borderColor: snap.playerAdmiralAlive === false ? '#64748b' : admiral.accentColor }}
+                  />
+                  {admiralCount > 1 && (
+                    <span className="absolute -bottom-1 -right-1 px-1 text-[8px] font-mono-hud font-bold bg-slate-950 border border-slate-500 text-amber-300 leading-tight">
+                      +{admiralCount - 1}
+                    </span>
+                  )}
+                </div>
                 <div className="leading-tight">
                   <div className="text-[10px] font-semibold text-slate-100 max-w-[110px] truncate">{admiral.name}</div>
-                  <div className="text-[9px] font-mono-hud text-emerald-300/90 max-w-[110px] truncate">
-                    {admiral.perkLabels[0]}
+                  <div className={`text-[9px] font-mono-hud max-w-[110px] truncate ${snap.playerAdmiralAlive === false ? 'text-red-400' : 'text-emerald-300/90'}`}>
+                    {snap.playerAdmiralAlive === false ? 'FLAG FALLEN' : admiral.rankLabel}
                   </div>
                 </div>
               </div>
@@ -493,8 +522,8 @@ export function BattleHUD({
                             {kDef?.name ?? kf.killerUnitId}
                           </span>
                           <span className="text-slate-500 mx-1">destroyed</span>
-                          <span className={`${factionTextClass(kf.victimFaction)} font-medium`}>
-                            {vDef?.name ?? kf.victimUnitId}
+                          <span className={`${kf.admiralName ? 'text-amber-300 font-bold' : `${factionTextClass(kf.victimFaction)} font-medium`}`}>
+                            {kf.admiralName ?? vDef?.name ?? kf.victimUnitId}
                           </span>
                         </div>
                         <span className="font-mono-hud text-[9px] text-slate-500 shrink-0">{km}:{ks}</span>

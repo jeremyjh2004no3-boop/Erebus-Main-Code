@@ -38,8 +38,8 @@ import {
 } from './campaign';
 import type { CampaignState } from '../data/types';
 
-test('all 70 playable units across 3 factions have valid weapon, hangar, and stat references', () => {
-  assert.equal(PLAYABLE_UNIT_IDS.length, 70);
+test('all 73 playable units across 3 factions have valid weapon, hangar, and stat references', () => {
+  assert.equal(PLAYABLE_UNIT_IDS.length, 73);
   for (const id of PLAYABLE_UNIT_IDS) {
     const u = UNITS[id];
     assert.ok(u, `Missing unit ${id}`);
@@ -251,10 +251,23 @@ test('galaxy connectivity, halved credit economy, upkeep, alloys, and fleet cap 
   assert.equal(bd.grossCredits, (18 + 14) * ECONOMY_CONFIG.creditIncomeMultiplier);
   assert.equal(calculateFactionIncome(mockCampaign, 'thanaric'), bd.netCredits);
   assert.ok(bd.alloys > 0, 'Should generate alloys from sector and mining station');
-  assert.equal(
-    calculateFactionFleetCap(mockCampaign, 'thanaric'),
-    ECONOMY_CONFIG.baseFleetCap + ECONOMY_CONFIG.fleetCapPerSector + ECONOMY_CONFIG.structures.orbital_shipyard.fleetCapBonus
-  );
+  assert.equal(calculateFactionFleetCap(mockCampaign, 'thanaric'), 0);
+  mockCampaign.fleets = [
+    {
+      id: 'f1',
+      faction: 'thanaric',
+      sectorId: 'thanaric_prime',
+      ships: [],
+      originSectorId: null,
+      movingToSectorId: null,
+      travelProgress: 0,
+      travelDuration: 6,
+      patrolMoonId: null,
+      admiralId: 'thanaric_soldier_0',
+      admiralIds: ['thanaric_soldier_0'],
+    },
+  ];
+  assert.equal(calculateFactionFleetCap(mockCampaign, 'thanaric'), 16);
 });
 
 test('capital/cruiser cost multipliers, +25% escalating cost, and 60-150s capital build time', () => {
@@ -284,6 +297,7 @@ test('tech tree ships are locked at start and starter fleet only uses unlocked u
   assert.equal(isUnitUnlocked('thanaric', 'vindicator', c.completedResearch.thanaric), true);
 
   for (const s of c.fleets.filter((f) => f.faction === 'thanaric')[0].ships) {
+    if (UNITS[s.unitId]?.isCommandShip) continue;
     assert.ok(
       STARTER_UNLOCKED_UNITS.thanaric.includes(s.unitId),
       `Starter fleet contains locked ship ${s.unitId}`
@@ -304,9 +318,24 @@ test('capital slot limit is 1 per facility and planet flip transfers moons with 
   const slots = getFacilityCapitalSlotCount(c, 'thanaric', 'thanaric_prime');
   assert.equal(slots.max, 1);
 
-  const err1 = queueUnitBuild(c, 'thanaric', 'aurelius', 'thanaric_prime');
+  // Add a Council Admiral so capital ship fits under per-Admiral command capacity
+  c.fleets.push({
+    id: 'flt_gov_cap',
+    faction: 'thanaric',
+    sectorId: 'thanaric_prime',
+    ships: [],
+    originSectorId: null,
+    movingToSectorId: null,
+    travelProgress: 0,
+    travelDuration: 6,
+    patrolMoonId: null,
+    admiralId: 'thanaric_gov_0',
+    admiralIds: ['thanaric_gov_0'],
+  });
+
+  const err1 = queueUnitBuild(c, 'thanaric', 'aurelius', 'thanaric_prime', 'flt_gov_cap');
   assert.equal(err1, null);
-  const err2 = queueUnitBuild(c, 'thanaric', 'imperator', 'thanaric_prime');
+  const err2 = queueUnitBuild(c, 'thanaric', 'imperator', 'thanaric_prime', 'flt_gov_cap');
   assert.ok(err2, 'Second concurrent capital at same facility must be blocked');
 
   transferPlanetMoons(c, 'thanaric_prime', 'vanati');

@@ -224,6 +224,69 @@ interface ArrivalShockwave {
   duration: number;
 }
 
+interface AmbientTrafficShip {
+  mesh: THREE.Group;
+  bodyMat: THREE.MeshBasicMaterial;
+  tailMat: THREE.MeshBasicMaterial;
+  laneIdx: number;
+  u: number;
+  dir: 1 | -1;
+  speed: number;
+}
+
+interface AmbientComet {
+  group: THREE.Group;
+  headMat: THREE.SpriteMaterial;
+  tailMat: THREE.MeshBasicMaterial;
+  angle: number;
+  radius: number;
+  height: number;
+  speed: number;
+  tilt: number;
+  phase: number;
+}
+
+function createNebulaCloudTexture(
+  seed: number,
+  innerRgb: string,
+  midRgb: string,
+  size = 256,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  let s = seed >>> 0;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  for (let i = 0; i < 16; i++) {
+    const angle = rand() * Math.PI * 2;
+    const dist = Math.pow(rand(), 0.75) * size * 0.28;
+    const cx = size * 0.5 + Math.cos(angle) * dist;
+    const cy = size * 0.5 + Math.sin(angle) * dist;
+    const r = size * (0.14 + rand() * 0.24);
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    const alpha = 0.14 + rand() * 0.14;
+    g.addColorStop(0, `rgba(${innerRgb}, ${alpha.toFixed(3)})`);
+    g.addColorStop(0.45, `rgba(${midRgb}, ${(alpha * 0.5).toFixed(3)})`);
+    g.addColorStop(1, `rgba(${midRgb}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 const MAX_WARP_PARTICLES = 420;
 const DEFAULT_CAM_POS = new THREE.Vector3(0, 690, 1080);
 
@@ -256,6 +319,16 @@ export class GalaxyMap3D {
   private isSoftwareGl: boolean;
 
   private centralSunMat: THREE.ShaderMaterial | null = null;
+  private centralCorona: THREE.Sprite | null = null;
+  private centralRingGroup: THREE.Group | null = null;
+  private innerDustBelt: THREE.InstancedMesh | null = null;
+  private outerIceBeltMesh: THREE.InstancedMesh | null = null;
+  private nebulaGroup: THREE.Group | null = null;
+  private twinklingStarsMat: THREE.ShaderMaterial | null = null;
+  private dustMotes: THREE.Points | null = null;
+  private ambientTraffic: AmbientTrafficShip[] = [];
+  private ambientComets: AmbientComet[] = [];
+  private spaceTextures: THREE.Texture[] = [];
   private nodes = new Map<string, SectorNodeRig>();
   private pickables: THREE.Object3D[] = [];
   private moonPickables: THREE.Object3D[] = [];
@@ -372,6 +445,7 @@ export class GalaxyMap3D {
     this.controls.maxPolarAngle = 1.38;
     this.controls.minDistance = 12;
     this.controls.maxDistance = 2400;
+    this.controls.zoomSpeed = 1.9 * this.gfxSettings.scrollSensitivity;
     this.controls.target.copy(DEFAULT_TARGET);
     this.controls.addEventListener('start', () => {
       this.flyTargetPos = null;
@@ -401,6 +475,8 @@ export class GalaxyMap3D {
 
     this.buildSectors();
     this.buildHyperlanes();
+    this.buildAmbientTraffic();
+    this.buildAmbientComets();
     this.initWarpParticles();
     this.scene.add(this.fleetGroup);
 
@@ -422,6 +498,7 @@ export class GalaxyMap3D {
 
     this.unsubscribeGfx = subscribeGraphicsSettings((next) => {
       this.gfxSettings = next;
+      this.controls.zoomSpeed = 1.9 * next.scrollSensitivity;
       this.renderer.toneMappingExposure = next.exposure;
       if (this.postPipeline) {
         this.postPipeline.updateSettings(next);
@@ -484,10 +561,12 @@ export class GalaxyMap3D {
         depthWrite: false,
       })
     );
-    corona.scale.setScalar(72);
+    corona.scale.setScalar(76);
+    this.centralCorona = corona;
     this.scene.add(corona);
 
     // Subtle concentric orbital reference rings around the central star
+    const ringGroup = new THREE.Group();
     for (const r of [85, 165, 250, 315]) {
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(r - 0.35, r + 0.35, 128),
@@ -501,8 +580,163 @@ export class GalaxyMap3D {
       );
       ring.rotation.x = Math.PI / 2;
       ring.position.y = -34;
-      this.scene.add(ring);
+      ringGroup.add(ring);
     }
+    this.centralRingGroup = ringGroup;
+    this.scene.add(ringGroup);
+
+    // Tilted delicate accretion dust ring framing the central star
+    const coreDust = new THREE.Mesh(
+      new THREE.RingGeometry(19, 44, 96),
+      new THREE.MeshBasicMaterial({
+        map: getRadialGlowTexture(),
+        color: 0xffb86b,
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    coreDust.rotation.x = Math.PI * 0.44;
+    coreDust.rotation.y = 0.22;
+    this.scene.add(coreDust);
+
+    // Multi-layered galactic nebula arms (procedural CanvasTexture, zero external files)
+    const nebGroup = new THREE.Group();
+    nebGroup.position.y = -48;
+    const nebulaSpecs = [
+      { x: -240, z: -130, scale: 520, seed: 101, inner: '185, 62, 54', mid: '92, 24, 38', opacity: 0.22, rot: 0.4 },
+      { x: 250, z: -110, scale: 500, seed: 202, inner: '56, 148, 224', mid: '22, 62, 118', opacity: 0.24, rot: 1.5 },
+      { x: -10, z: 275, scale: 520, seed: 303, inner: '42, 188, 128', mid: '16, 82, 62', opacity: 0.22, rot: 2.3 },
+      { x: 0, z: 0, scale: 620, seed: 404, inner: '132, 110, 210', mid: '38, 42, 96', opacity: 0.16, rot: 0.9 },
+      { x: -340, z: 120, scale: 420, seed: 505, inner: '148, 92, 168', mid: '56, 30, 88', opacity: 0.14, rot: 3.1 },
+      { x: 320, z: 165, scale: 430, seed: 606, inner: '58, 168, 198', mid: '24, 62, 92', opacity: 0.14, rot: 4.0 },
+    ];
+    for (const ns of nebulaSpecs) {
+      const tex = createNebulaCloudTexture(ns.seed, ns.inner, ns.mid, 256);
+      this.spaceTextures.push(tex);
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(ns.scale, ns.scale),
+        new THREE.MeshBasicMaterial({
+          map: tex,
+          transparent: true,
+          opacity: ns.opacity,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      plane.rotation.x = -Math.PI / 2;
+      plane.rotation.z = ns.rot;
+      plane.position.set(ns.x, (ns.seed % 3) * -6, ns.z);
+      nebGroup.add(plane);
+    }
+    this.nebulaGroup = nebGroup;
+    this.scene.add(nebGroup);
+
+    // Twinkling multi-color hero starfield driven by shader uTime
+    const starCount = 720;
+    const starPos = new Float32Array(starCount * 3);
+    const starCol = new Float32Array(starCount * 3);
+    const starPhase = new Float32Array(starCount);
+    const starSize = new Float32Array(starCount);
+    let seed = 9941;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const cWarm = new THREE.Color(0xffe1b5);
+    const cCool = new THREE.Color(0x9fd0ff);
+    const cMint = new THREE.Color(0xb8ffe2);
+    const cWhite = new THREE.Color(0xffffff);
+    const cTmp = new THREE.Color();
+    for (let i = 0; i < starCount; i++) {
+      const r = 980 + rand() * 1950;
+      const theta = rand() * Math.PI * 2;
+      const phi = Math.acos(2 * rand() - 1);
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+      const pick = rand();
+      cTmp.copy(pick < 0.3 ? cWarm : pick < 0.72 ? cCool : pick < 0.88 ? cMint : cWhite);
+      starCol[i * 3] = cTmp.r;
+      starCol[i * 3 + 1] = cTmp.g;
+      starCol[i * 3 + 2] = cTmp.b;
+      starPhase[i] = rand() * Math.PI * 2;
+      starSize[i] = 3.2 + rand() * 5.8;
+    }
+    const twinkleGeo = new THREE.BufferGeometry();
+    twinkleGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    twinkleGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+    twinkleGeo.setAttribute('aPhase', new THREE.BufferAttribute(starPhase, 1));
+    twinkleGeo.setAttribute('aSize', new THREE.BufferAttribute(starSize, 1));
+    this.twinklingStarsMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: `
+        attribute vec3 color;
+        attribute float aPhase;
+        attribute float aSize;
+        varying vec3 vColor;
+        varying float vAlpha;
+        uniform float uTime;
+        void main() {
+          vColor = color;
+          float tw = 0.52 + 0.48 * sin(uTime * (0.9 + fract(aPhase) * 2.1) + aPhase * 6.2831);
+          vAlpha = tw;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * (0.78 + tw * 0.34) * (900.0 / max(240.0, -mvPosition.z));
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          vec2 c = gl_PointCoord - vec2(0.5);
+          float d = length(c) * 2.0;
+          if (d > 1.0) discard;
+          float glow = pow(1.0 - d, 2.2);
+          gl_FragColor = vec4(vColor, glow * vAlpha * 0.9);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.scene.add(new THREE.Points(twinkleGeo, this.twinklingStarsMat));
+
+    // Drifting ambient mid-plane dust motes for living depth parallax
+    const moteCount = 320;
+    const motePos = new Float32Array(moteCount * 3);
+    const moteCol = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      const r = 70 + rand() * 540;
+      const a = rand() * Math.PI * 2;
+      motePos[i * 3] = Math.cos(a) * r;
+      motePos[i * 3 + 1] = (rand() - 0.5) * 90;
+      motePos[i * 3 + 2] = Math.sin(a) * r;
+      cTmp.setHSL(0.55 + (rand() - 0.5) * 0.25, 0.35, 0.72);
+      moteCol[i * 3] = cTmp.r;
+      moteCol[i * 3 + 1] = cTmp.g;
+      moteCol[i * 3 + 2] = cTmp.b;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    moteGeo.setAttribute('color', new THREE.BufferAttribute(moteCol, 3));
+    this.dustMotes = new THREE.Points(
+      moteGeo,
+      new THREE.PointsMaterial({
+        size: 3.1,
+        vertexColors: true,
+        map: getSoftCircleTexture(),
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    this.scene.add(this.dustMotes);
 
     // Soft nebula pools beneath each planet hub
     const softTex = getSoftCircleTexture();
@@ -514,23 +748,117 @@ export class GalaxyMap3D {
           map: softTex,
           color: col,
           transparent: true,
-          opacity: s.richness === 'high' ? 0.10 : 0.06,
+          opacity: s.richness === 'high' ? 0.12 : 0.075,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         })
       );
       sp.position.set(pos.x, pos.y - 6, pos.z);
-      sp.scale.setScalar(s.richness === 'high' ? 76 : 54);
+      sp.scale.setScalar(s.richness === 'high' ? 84 : 58);
       this.scene.add(sp);
     }
 
     // Wide outer asteroid & ice-debris belts framing the vast system
-    const innerDust = createInstancedAsteroidBelt(130, 210, 18, 6.5, 0x6b778a, 0.45, 1.35, 5150);
+    const innerDust = createInstancedAsteroidBelt(145, 210, 18, 6.5, 0x6b778a, 0.45, 1.35, 5150);
     innerDust.position.y = -18;
+    this.innerDustBelt = innerDust;
     this.scene.add(innerDust);
-    const outerIceBelt = createInstancedAsteroidBelt(160, 338, 22, 9.0, 0x6b8aa6, 0.55, 1.65, 9021);
+    const outerIceBelt = createInstancedAsteroidBelt(175, 338, 22, 9.0, 0x6b8aa6, 0.55, 1.65, 9021);
     outerIceBelt.position.y = -24;
+    this.outerIceBeltMesh = outerIceBelt;
     this.scene.add(outerIceBelt);
+  }
+
+  private buildAmbientTraffic(): void {
+    if (this.lanes.length === 0) return;
+    const bodyGeo = new THREE.ConeGeometry(0.42, 1.5, 5);
+    bodyGeo.rotateX(Math.PI / 2);
+    const tailGeo = new THREE.PlaneGeometry(0.55, 4.4);
+    tailGeo.rotateX(-Math.PI / 2);
+    tailGeo.translate(0, 0, -2.6);
+    const glowTex = getRadialGlowTexture();
+    const shipCount = Math.min(20, this.lanes.length);
+    for (let i = 0; i < shipCount; i++) {
+      const laneIdx = Math.floor((i / shipCount) * this.lanes.length);
+      const group = new THREE.Group();
+      const bodyMat = new THREE.MeshBasicMaterial({
+        color: 0xdbeafe,
+        transparent: true,
+        opacity: 0.72,
+      });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      group.add(body);
+      const tailMat = new THREE.MeshBasicMaterial({
+        map: glowTex,
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.52,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const tail = new THREE.Mesh(tailGeo, tailMat);
+      group.add(tail);
+      this.scene.add(group);
+      this.ambientTraffic.push({
+        mesh: group,
+        bodyMat,
+        tailMat,
+        laneIdx,
+        u: (i * 0.37) % 1,
+        dir: i % 2 === 0 ? 1 : -1,
+        speed: 0.045 + (i % 5) * 0.011,
+      });
+    }
+  }
+
+  private buildAmbientComets(): void {
+    const glowTex = getRadialGlowTexture();
+    const tailGeo = new THREE.PlaneGeometry(3.2, 64);
+    tailGeo.rotateX(-Math.PI / 2);
+    tailGeo.translate(0, 0, -32);
+    const configs = [
+      { radius: 520, height: 115, speed: 0.085, tilt: 0.24, phase: 0.4, color: 0xbce6ff },
+      { radius: 640, height: -95, speed: -0.062, tilt: -0.18, phase: 2.8, color: 0xffd7a8 },
+      { radius: 460, height: 170, speed: 0.072, tilt: 0.35, phase: 4.7, color: 0xa7f3d0 },
+    ];
+    for (const cfg of configs) {
+      const group = new THREE.Group();
+      const headMat = new THREE.SpriteMaterial({
+        map: glowTex,
+        color: cfg.color,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const head = new THREE.Sprite(headMat);
+      head.scale.setScalar(16);
+      group.add(head);
+      const tailMat = new THREE.MeshBasicMaterial({
+        map: glowTex,
+        color: cfg.color,
+        transparent: true,
+        opacity: 0.36,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const tail = new THREE.Mesh(tailGeo, tailMat);
+      group.add(tail);
+      this.scene.add(group);
+      this.ambientComets.push({
+        group,
+        headMat,
+        tailMat,
+        angle: cfg.phase,
+        radius: cfg.radius,
+        height: cfg.height,
+        speed: cfg.speed,
+        tilt: cfg.tilt,
+        phase: cfg.phase,
+      });
+    }
   }
 
   private buildSectors(): void {
@@ -1926,6 +2254,77 @@ export class GalaxyMap3D {
       }
 
       if (this.centralSunMat) this.centralSunMat.uniforms.uTime.value = t;
+      if (this.centralCorona) {
+        const pulse = 1 + Math.sin(t * 0.72) * 0.055;
+        this.centralCorona.scale.setScalar(76 * pulse);
+        (this.centralCorona.material as THREE.SpriteMaterial).opacity = 0.58 + Math.sin(t * 1.1) * 0.07;
+      }
+      if (this.centralRingGroup) this.centralRingGroup.rotation.y = t * 0.008;
+      if (this.innerDustBelt) this.innerDustBelt.rotation.y = t * 0.014;
+      if (this.outerIceBeltMesh) this.outerIceBeltMesh.rotation.y = -t * 0.009;
+      if (this.nebulaGroup) this.nebulaGroup.rotation.y = t * 0.006;
+      if (this.dustMotes) this.dustMotes.rotation.y = -t * 0.011;
+      if (this.twinklingStarsMat) this.twinklingStarsMat.uniforms.uTime.value = t;
+
+      // Update autonomous civilian convoys traveling explored lanes
+      const pf = this.campaign.playerFaction;
+      for (const ship of this.ambientTraffic) {
+        const lane = this.lanes[ship.laneIdx];
+        if (!lane) continue;
+        const secA = this.campaign.sectors[lane.a];
+        const secB = this.campaign.sectors[lane.b];
+        const visibleLane = Boolean(secA?.exploredBy?.[pf] || secB?.exploredBy?.[pf]);
+        ship.mesh.visible = visibleLane;
+        if (!visibleLane) continue;
+        ship.u += ship.dir * ship.speed * dt;
+        if (ship.u >= 1) {
+          ship.u = 1;
+          ship.dir = -1;
+        } else if (ship.u <= 0) {
+          ship.u = 0;
+          ship.dir = 1;
+        }
+        lane.curve.getPoint(ship.u, this.scratchPos);
+        lane.curve.getTangent(ship.u, this.scratchTan);
+        if (ship.dir < 0) this.scratchTan.negate();
+        ship.mesh.position.set(this.scratchPos.x, this.scratchPos.y + 0.55, this.scratchPos.z);
+        ship.mesh.lookAt(
+          ship.mesh.position.x + this.scratchTan.x,
+          ship.mesh.position.y + this.scratchTan.y,
+          ship.mesh.position.z + this.scratchTan.z,
+        );
+        const owner = secA?.owner ?? secB?.owner ?? null;
+        if (owner === 'thanaric') {
+          ship.tailMat.color.setHex(0xfbbf24);
+          ship.bodyMat.color.setHex(0xfef3c7);
+        } else if (owner === 'xyntaria') {
+          ship.tailMat.color.setHex(0x34d399);
+          ship.bodyMat.color.setHex(0xd1fae5);
+        } else if (owner === 'vanati') {
+          ship.tailMat.color.setHex(0x38bdf8);
+          ship.bodyMat.color.setHex(0xe0f2fe);
+        } else {
+          ship.tailMat.color.setHex(0x94a3b8);
+          ship.bodyMat.color.setHex(0xe2e8f0);
+        }
+      }
+
+      // Advance distant streaking comets sweeping across the galaxy skybox
+      for (const c of this.ambientComets) {
+        c.angle += c.speed * dt;
+        const x = Math.cos(c.angle) * c.radius;
+        const z = Math.sin(c.angle) * c.radius;
+        const y = c.height + Math.sin(c.angle * 2 + c.phase) * c.radius * c.tilt * 0.28;
+        c.group.position.set(x, y, z);
+        const nextA = c.angle + (c.speed >= 0 ? 0.05 : -0.05);
+        const nx = Math.cos(nextA) * c.radius;
+        const nz = Math.sin(nextA) * c.radius;
+        const ny = c.height + Math.sin(nextA * 2 + c.phase) * c.radius * c.tilt * 0.28;
+        c.group.lookAt(nx, ny, nz);
+        const fade = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.45 + c.phase));
+        c.headMat.opacity = fade;
+        c.tailMat.opacity = fade * 0.5;
+      }
 
       // Track 3 smooth zoom levels: system / sector / closeup
       const camDist = this.camera.position.distanceTo(this.controls.target);
@@ -2152,6 +2551,10 @@ export class GalaxyMap3D {
       this.previewRouteMesh = null;
     }
     this.shockwaveGeo.dispose();
+    for (const tex of this.spaceTextures) tex.dispose();
+    this.spaceTextures = [];
+    this.ambientTraffic = [];
+    this.ambientComets = [];
     this.controls.dispose();
     disposeObject3D(this.scene);
     this.envTex.dispose();

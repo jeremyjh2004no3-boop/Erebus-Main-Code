@@ -1,6 +1,7 @@
 import type { FactionId, UnitDef } from './types';
 import { CONCEPT_SHIPS } from './conceptShips';
 import { XYNTARIA_SHIPS } from './xyntariaShips';
+import { COMMAND_SHIPS } from './commandShips';
 
 export const UNITS: Record<string, UnitDef> = {
   // =========================================================================
@@ -1390,6 +1391,9 @@ export const UNITS: Record<string, UnitDef> = {
 
   // United Federation of Xyntaria (18 warships + Starbase + Defense Station)
   ...XYNTARIA_SHIPS,
+
+  // Faction Admiral Command Ships (Total War-style General units, 0 supply, 0 upkeep)
+  ...COMMAND_SHIPS,
 };
 
 /** Visual & collision scale factor applied to all non-starfighter warships, bases, and stations. */
