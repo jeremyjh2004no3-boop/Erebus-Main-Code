@@ -212,7 +212,7 @@ export function TitleScreen({
           setSkirmishConfig((prev) => {
             const curEnemy = prev.enemies[0]?.faction;
             const nextEnemy = curEnemy && curEnemy !== nextFac ? curEnemy : undefined;
-            return createDefaultMultiSkirmishConfig(nextFac, prev.teamSize, undefined, undefined, nextEnemy);
+            return createDefaultMultiSkirmishConfig(nextFac, 1, undefined, undefined, nextEnemy);
           });
         }}
         onDifficultyChange={onDifficultyChange}
@@ -920,7 +920,7 @@ export function TitleScreen({
                   Skirmish Mode
                 </div>
                 <div className="text-[10px] text-slate-400 font-mono-hud uppercase tracking-wider">
-                  1v1 to 6v6 · Custom Fleets &amp; 3D Previews
+                  Custom Fleets · 5 Admirals &amp; 3D Previews
                 </div>
               </div>
             </div>

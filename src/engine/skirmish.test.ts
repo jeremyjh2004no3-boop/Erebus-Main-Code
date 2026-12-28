@@ -80,12 +80,25 @@ test('BattleSimulation.setupSkirmish spawns custom fleets on both sides and supp
   assert.ok(sim.ships.filter((s) => s.faction === 'vanati' && s.unitId === 'defiler').length === 1);
   assert.equal(getDefaultSkirmishFleet('vanati').length > 0, true);
 
-  // Xyntaria vs Vanati multi-skirmish with explicit enemyFactionOverride
-  const baseCfg = createDefaultMultiSkirmishConfig('xyntaria', 2);
-  const resized = resizeMultiSkirmishConfig(baseCfg, 2, 'xyntaria', 'vanati');
+  // Xyntaria vs Vanati skirmish with explicit enemyFactionOverride spawns 5 hierarchy admirals + command ships per side
+  const baseCfg = createDefaultMultiSkirmishConfig('xyntaria', 1);
+  const resized = resizeMultiSkirmishConfig(baseCfg, 1, 'xyntaria', 'vanati');
   const xynSim = new BattleSimulation({ playerFaction: 'xyntaria', enemyFaction: 'vanati', difficulty: 'normal' });
   xynSim.setupMultiSkirmish(resized);
   assert.ok(xynSim.ships.some((s) => s.faction === 'xyntaria' && s.unitId === 'xyntaria_base'));
   assert.ok(xynSim.ships.some((s) => s.faction === 'vanati' && s.unitId === 'vanati_base'));
   assert.ok(!xynSim.ships.some((s) => s.faction === 'thanaric'));
+  assert.equal(xynSim.playerAdmiralIds.length, 5, 'Player should have 5 hierarchy admirals');
+  assert.equal(xynSim.enemyAdmiralIds.length, 5, 'Enemy should have 5 hierarchy admirals');
+  assert.equal(
+    xynSim.ships.filter((s) => s.faction === 'xyntaria' && UNITS[s.unitId]?.isCommandShip).length,
+    5,
+    'Player should spawn 5 command ships',
+  );
+  assert.equal(
+    xynSim.ships.filter((s) => s.faction === 'vanati' && UNITS[s.unitId]?.isCommandShip).length,
+    5,
+    'Enemy should spawn 5 command ships',
+  );
 });
+

@@ -584,8 +584,7 @@ export default function App() {
         [f]: cfg.allies[0]?.avatarId ?? defaultAvatar(f),
         [enemyFaction]: cfg.enemies[0]?.avatarId ?? defaultAvatar(enemyFaction),
       } as Record<FactionId, string>;
-      const sectorLabel =
-        cfg.teamSize > 1 ? `Erebus ${cfg.teamSize}v${cfg.teamSize} Fleet Engagement` : 'Erebus Skirmish Zone';
+      const sectorLabel = 'Erebus Skirmish Zone';
       runSceneTransition(sectorLabel, 'battle', (report) => {
         const sim = new BattleSimulation({
           playerFaction: f,
@@ -603,7 +602,7 @@ export default function App() {
                 ? 'rgba(22, 163, 74, 0.16)'
                 : 'rgba(56, 138, 198, 0.16)',
         });
-        sim.setupMultiSkirmish(cfg);
+        sim.setupMultiSkirmish({ ...cfg, teamSize: 1 });
         sim.speed = gameSettingsRef.current.defaultBattleSpeed;
         sim.paused = gameSettingsRef.current.autoPauseOnBattleStart;
         report(68);
@@ -612,8 +611,7 @@ export default function App() {
         setDifficulty(d);
         tacticalAIRef.current.setPersonality(Math.random() < 0.5 ? 'aggressive' : 'cautious');
         renderer3dRef.current?.clearDynamicShips();
-        const extraDist = (cfg.teamSize - 1) * 260;
-        renderer3dRef.current?.setCameraPose(1420 + (cfg.teamSize - 1) * 80, WORLD_H / 2, 1650 + extraDist, 0.88, -0.2);
+        renderer3dRef.current?.setCameraPose(1420, WORLD_H / 2, 1650, 0.88, -0.2);
         setIsTopDown(false);
         setBattleOver(false);
         setPauseMenuOpen(false);

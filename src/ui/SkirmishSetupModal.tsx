@@ -21,7 +21,6 @@ import {
   type MultiSkirmishConfig,
   type SkirmishPresetId,
   type SkirmishSlotConfig,
-  type SkirmishTeamSize,
 } from '../data/skirmishPresets';
 import { WEAPONS, getWeaponTag } from '../data/weapons';
 import { getCachedShipThumbnail, requestShipThumbnail } from '../render3d/shipThumbnailCache';
@@ -47,7 +46,6 @@ const ROLE_TABS: Array<{ id: 'all' | PortraitRole; label: string }> = [
   { id: 'soldier', label: 'Infantry' },
 ];
 
-const TEAM_SIZES: SkirmishTeamSize[] = [1, 2, 3, 4, 5, 6];
 
 function findPortrait(faction: FactionId, id: string): PortraitEntry {
   return (
@@ -340,34 +338,6 @@ export function SkirmishSetupView({
       >
         <div className={`h-[1px] w-full shrink-0 ${topRim}`} />
 
-        {/* Multi-Commander Slot Selector Tabs (1v1..6v6) */}
-        {config.teamSize > 1 && (
-          <div className="flex items-center gap-1 px-2.5 py-1.5 border-b border-slate-800 bg-[#050911] overflow-x-auto shrink-0">
-            {slots.map((s, idx) => {
-              const tCount = computeSkirmishFleetTotals(s.fleet).totalShips;
-              const active = idx === slotIdx;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  data-testid={`skirmish-slot-${side}-${idx}`}
-                  onClick={() => {
-                    audio.playUiClick(active ? 500 : 620);
-                    setSlotIdx(idx);
-                  }}
-                  className={`px-2 py-1 text-[10px] font-mono-hud uppercase tracking-wider border whitespace-nowrap cursor-pointer transition-colors ${
-                    active
-                      ? theme.activeTab
-                      : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {s.isPlayer ? 'You' : isAllied ? `Ally ${idx + 1}` : `Enemy ${idx + 1}`} · {tCount}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {/* Column Header with Avatar Picker */}
         <div className={`flex items-center gap-3 px-3.5 py-2.5 border-b border-slate-800/90 ${theme.headerBg}`}>
           <button
@@ -421,9 +391,7 @@ export function SkirmishSetupView({
 
           <div className="text-right font-mono-hud shrink-0">
             <div className={`text-lg font-bold leading-none ${accentText}`}>{slotTotals.totalShips}</div>
-            <div className="text-[9px] text-slate-400 uppercase mt-0.5">
-              {config.teamSize > 1 ? `team ${teamTotals.totalShips}` : 'ships'}
-            </div>
+            <div className="text-[9px] text-slate-400 uppercase mt-0.5">ships</div>
           </div>
         </div>
 
@@ -490,7 +458,7 @@ export function SkirmishSetupView({
                   data-testid={`skirmish-enemy-faction-${fid}`}
                   onClick={() => {
                     audio.playUiClick(ft.toneHz);
-                    onConfigChange(resizeMultiSkirmishConfig(config, config.teamSize, playerFaction, fid));
+                    onConfigChange(resizeMultiSkirmishConfig(config, 1, playerFaction, fid));
                   }}
                   className={`px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider border cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${
                     isSelectedEnemy ? ft.activeBtn : 'hud-btn text-slate-400'
@@ -891,40 +859,13 @@ export function SkirmishSetupView({
               Custom Naval Engagement · On-Demand 3D Roster
             </div>
             <h2 className="text-xl md:text-2xl font-bold uppercase tracking-[0.08em] text-slate-50 leading-none">
-              Skirmish Mode ({config.teamSize}v{config.teamSize})
+              Skirmish Mode
             </h2>
           </div>
         </div>
 
-        {/* Team Size + Faction + AI */}
+        {/* Faction + AI */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1" role="group" aria-label="Skirmish team size">
-            <span className="text-[10px] font-mono-hud uppercase tracking-[0.14em] text-slate-400 mr-1">
-              Mode
-            </span>
-            {TEAM_SIZES.map((sz) => (
-              <button
-                key={sz}
-                type="button"
-                data-testid={`skirmish-mode-${sz}v${sz}`}
-                onClick={() => {
-                  audio.playUiClick(520 + sz * 40);
-                  onConfigChange(resizeMultiSkirmishConfig(config, sz, playerFaction));
-                  setAllySlotIdx((prev) => Math.min(prev, sz - 1));
-                  setEnemySlotIdx((prev) => Math.min(prev, sz - 1));
-                }}
-                className={`px-2 py-1 text-[11px] font-mono-hud font-bold border cursor-pointer transition-colors ${
-                  config.teamSize === sz
-                    ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                    : 'hud-btn text-slate-300'
-                }`}
-              >
-                {sz}v{sz}
-              </button>
-            ))}
-          </div>
-
-          <div className="h-5 w-px bg-slate-800 hidden md:block" />
 
           <div className="flex items-center gap-1">
             {(['thanaric', 'xyntaria', 'vanati'] as FactionId[]).map((fid) => {
@@ -1051,7 +992,7 @@ export function SkirmishSetupView({
               audio.playUiClick();
               onConfigChange(resizeMultiSkirmishConfig(
                 { ...config, allies: [], enemies: [] },
-                config.teamSize,
+                1,
                 playerFaction,
                 enemyFaction,
               ));
@@ -1073,7 +1014,7 @@ export function SkirmishSetupView({
             className={`px-7 py-2.5 text-sm font-bold uppercase tracking-[0.12em] flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${playerTheme.primaryCta}`}
           >
             <Swords className="w-4 h-4" />
-            Launch {config.teamSize}v{config.teamSize}
+            Launch Skirmish
           </button>
         </div>
       </footer>

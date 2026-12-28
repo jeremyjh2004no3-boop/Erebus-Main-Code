@@ -96,6 +96,8 @@ interface ShipVisualEntry {
   dieRollSeed: number;
   forwardBarrier?: THREE.Mesh;
   forwardBarrierMat?: THREE.MeshBasicMaterial;
+  damageMatsCloned?: boolean;
+  clonedMats?: THREE.MeshStandardMaterial[];
 }
 
 interface FighterPool {
@@ -956,6 +958,10 @@ export class BattleRenderer3D {
       this.shipLayer.remove(entry.orderLine);
       this.shipLayer.remove(entry.lodIcon);
       disposeObject3D(entry.model.root);
+      if (entry.clonedMats) {
+        for (const m of entry.clonedMats) m.dispose();
+        entry.clonedMats = undefined;
+      }
       entry.orderLine.geometry.dispose();
       entry.orderLineMat.dispose();
     }
@@ -1314,29 +1320,48 @@ export class BattleRenderer3D {
         }
 
         // Progressive hull scorch darkening & fiery breach glow for damaged/dead hulls
+        // Clone shared faction materials once per damaged ship so healthy ships stay pristine
         const hpFrac = s.maxHull > 0 ? Math.max(0, Math.min(1, s.hull / s.maxHull)) : 1;
         if (hpFrac < 0.72 || s.dyingTimer > 0) {
+          if (!entry.damageMatsCloned) {
+            entry.damageMatsCloned = true;
+            const matMap = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+            const clonedList: THREE.MeshStandardMaterial[] = [];
+            entry.model.body.traverse((obj) => {
+              const mesh = obj as THREE.Mesh;
+              if (!mesh.isMesh || !mesh.material || Array.isArray(mesh.material)) return;
+              const orig = mesh.material as THREE.MeshStandardMaterial;
+              if (orig.isMeshStandardMaterial && orig.color && !orig.transparent) {
+                let clone = matMap.get(orig);
+                if (!clone) {
+                  clone = orig.clone();
+                  clone.userData.__baseColor = orig.color.getHex();
+                  matMap.set(orig, clone);
+                  clonedList.push(clone);
+                }
+                mesh.material = clone;
+              }
+            });
+            entry.clonedMats = clonedList;
+          }
           const damageAmt = s.dyingTimer > 0 ? 1 : (0.72 - hpFrac) / 0.72;
           const flickerEmber =
             s.dyingTimer > 0 || hpFrac < 0.35
               ? Math.max(0, 0.14 + Math.sin(t * 16 + s.id * 2.3) * 0.11) * damageAmt
               : 0;
-          entry.model.body.traverse((obj) => {
-            const mesh = obj as THREE.Mesh;
-            if (!mesh.isMesh || !mesh.material) return;
-            const mat = mesh.material as THREE.MeshStandardMaterial;
-            if (mat.isMeshStandardMaterial && mat.color && !mat.transparent) {
-              if (mat.userData.__baseColor === undefined) {
-                mat.userData.__baseColor = mat.color.getHex();
+          const scorch = s.dyingTimer > 0 ? 0.34 : 1 - damageAmt * 0.42;
+          if (entry.clonedMats) {
+            for (const mat of entry.clonedMats) {
+              const baseHex = mat.userData.__baseColor as number | undefined;
+              if (baseHex !== undefined) {
+                this.tmpColor.setHex(baseHex).multiplyScalar(scorch);
+                mat.color.copy(this.tmpColor);
               }
-              const base = new THREE.Color(mat.userData.__baseColor);
-              const scorch = s.dyingTimer > 0 ? 0.34 : 1 - damageAmt * 0.42;
-              mat.color.copy(base).multiplyScalar(scorch);
               if (mat.emissive && flickerEmber > 0) {
                 mat.emissive.setRGB(flickerEmber * 1.4, flickerEmber * 0.42, flickerEmber * 0.08);
               }
             }
-          });
+          }
         }
       }
 
@@ -1431,6 +1456,10 @@ export class BattleRenderer3D {
         this.shipLayer.remove(entry.orderLine);
         this.shipLayer.remove(entry.lodIcon);
         disposeObject3D(entry.model.root);
+        if (entry.clonedMats) {
+          for (const m of entry.clonedMats) m.dispose();
+          entry.clonedMats = undefined;
+        }
         entry.orderLine.geometry.dispose();
         entry.orderLineMat.dispose();
         this.shipVisuals.delete(id);
@@ -1481,7 +1510,7 @@ export class BattleRenderer3D {
     for (const s of sim.ships) {
       const def = UNITS[s.unitId];
       if (!def || s.dyingTimer > 0) continue;
-      if (s.faction === sim.enemyFaction && !s.identified && !sim.revealAll) continue;
+      if (s.faction !== sim.playerFaction && !s.identified && !sim.revealAll) continue;
       const speedMag = Math.hypot(s.vx, s.vy);
       if (speedMag < 5) continue;
 
