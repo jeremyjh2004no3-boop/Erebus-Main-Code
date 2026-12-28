@@ -272,7 +272,7 @@ export interface UnitDef {
 }
 
 export interface StructureDef {
-  id: 'defense_station' | 'orbital_shipyard' | 'sensor_array' | 'mining_station' | 'storage_vault';
+  id: 'defense_station' | 'orbital_shipyard' | 'sensor_array' | 'mining_station' | 'storage_vault' | 'military_academy';
   name: string;
   cost: number;
   alloyCost: number;

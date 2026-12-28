@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BookOpen,
   Check,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
   Swords,
   UserPlus,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { CampaignState, FleetComposition, ShipClass } from '../data/types';
@@ -37,9 +39,12 @@ import {
 } from '../data/economyConfig';
 import {
   assignFleetPatrolMoon,
+  buildAlloyCorvette,
+  buyAlloysWithCredits,
   captureMoonOrder,
   combineFleetsInSector,
   findAvailableAdmiralFleet,
+  fortifySectorWithAlloys,
   getFacilityCapitalSlotCount,
   getProductionMultiplier,
   joinAiBattle,
@@ -50,9 +55,11 @@ import {
   raidMoon,
   recallMovingFleet,
   recruitAdmiral,
+  repairFleetWithAlloys,
   saveCampaignToStorage,
   splitAdmiralFromFleet,
   toggleFleetDelegation,
+  tradeAlloysForCredits,
 } from '../engine/campaign';
 import {
   calculateFactionFleetCap,
@@ -78,6 +85,7 @@ import {
   getFleetAdmiralIds,
   getFleetCommandCap,
   isAdmiralRoleUnlocked,
+  MAX_ADMIRALS_PER_FLEET,
 } from '../engine/admirals';
 import type { PortraitRole } from '../data/portraits';
 import { TechTreePanel } from './TechTreePanel';
@@ -136,6 +144,7 @@ export function GalaxyView({
   const [splitShipIds, setSplitShipIds] = useState<Record<string, boolean>>({});
   const [showSplitList, setShowSplitList] = useState(false);
   const [showRecruitModal, setShowRecruitModal] = useState(false);
+  const [showAlloyMarket, setShowAlloyMarket] = useState(false);
   const [admiralRoleFilter, setAdmiralRoleFilter] = useState<PortraitRole>('soldier');
   const [openAiBattleId, setOpenAiBattleId] = useState<string | null>(null);
 
@@ -192,6 +201,10 @@ export function GalaxyView({
 
   const canBuildShipsHere =
     selectedSec.owner === pf && (selectedSec.hasBase || selectedSec.structures.includes('orbital_shipyard'));
+  const canRecruitAdmiralsHere =
+    selectedSec.owner === pf &&
+    !selectedSec.isBesieged &&
+    (selectedSec.hasBase || selectedSec.structures.includes('military_academy'));
   const capSlots = canBuildShipsHere
     ? getFacilityCapitalSlotCount(campaign, pf, selectedSecDef.id)
     : { max: 0, used: 0 };
@@ -640,11 +653,24 @@ export function GalaxyView({
               </span>
             </div>
             <div className="h-3.5 w-px bg-slate-700" />
-            <div title={`Alloy Storage Cap ${storageCaps.alloyCap}`}>
-              <span className="text-slate-400 mr-1">Alloys</span>
+            <div className="flex items-center gap-1.5" title={`Aluminum / Alloy Storage Cap ${storageCaps.alloyCap}`}>
+              <span className="text-slate-400">Al</span>
               <span className="text-cyan-300 font-semibold">{Math.floor(alloys)}</span>
               <span className="text-slate-500">/{storageCaps.alloyCap}</span>
-              <span className="text-cyan-400 ml-1">+{incomeBd.alloys.toFixed(1)}/s</span>
+              <span className="text-cyan-400">+{incomeBd.alloys.toFixed(1)}/s</span>
+              <button
+                type="button"
+                data-testid="alloy-market-btn"
+                onClick={() => {
+                  audio.playUiClick();
+                  setShowAlloyMarket(true);
+                }}
+                className="ml-0.5 px-1.5 py-0.5 text-[9px] uppercase tracking-wider border border-cyan-500/70 bg-cyan-950/60 hover:bg-cyan-900/75 text-cyan-200 flex items-center gap-1 cursor-pointer"
+                title="Open Aluminum / Alloy Exchange"
+              >
+                <ArrowLeftRight className="w-2.5 h-2.5" />
+                Trade
+              </button>
             </div>
             <div className="h-3.5 w-px bg-slate-700" />
             <div title={`Total Admiral Command Capacity (${campaign.hiredAdmirals?.[pf]?.length ?? 0} employed Admirals)`}>
@@ -1060,13 +1086,20 @@ export function GalaxyView({
                 )
               : [];
             const canCombineHere = !isDelegated && friendlyStationedSameSector.length >= 2;
+            const hasMergeablePartner =
+              canCombineHere &&
+              friendlyStationedSameSector.some((f) => {
+                if (f.id === selectedFleet.id) return false;
+                const merged = new Set([...getFleetAdmiralIds(selectedFleet), ...getFleetAdmiralIds(f)]);
+                return merged.size <= MAX_ADMIRALS_PER_FLEET;
+              });
             const fleetSec = campaign.sectors[selectedFleet.sectorId];
             const canRecruitHere =
               !isDelegated &&
               !selectedFleet.movingToSectorId &&
               fleetSec?.owner === pf &&
               !fleetSec?.isBesieged &&
-              (fleetSec?.hasBase || fleetSec?.structures.includes('orbital_shipyard'));
+              (fleetSec?.hasBase || fleetSec?.structures.includes('military_academy'));
 
             return (
             <div
@@ -1082,7 +1115,15 @@ export function GalaxyView({
                       Cmd {fltUsed}/{fltCap}
                     </span>
                     {selectedFleet.delegated && (
-                      <span className="px-1.5 py-0.5 text-[9px] font-mono-hud uppercase tracking-wider border border-emerald-400/70 bg-emerald-950/75 text-emerald-200">
+                      <span
+                        className={`px-1.5 py-0.5 text-[9px] font-mono-hud uppercase tracking-wider border ${
+                          pf === 'thanaric'
+                            ? 'border-orange-400/80 bg-orange-950/75 text-orange-200'
+                            : pf === 'xyntaria'
+                              ? 'border-lime-400/80 bg-lime-950/75 text-lime-200'
+                              : 'border-teal-400/80 bg-teal-950/75 text-teal-200'
+                        }`}
+                      >
                         AUTONOMOUS AI
                       </span>
                     )}
@@ -1115,7 +1156,13 @@ export function GalaxyView({
                           }
                           onCampaignChange();
                         }}
-                        className="px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 border border-emerald-400 bg-emerald-950/75 hover:bg-emerald-900/80 text-emerald-100 font-semibold cursor-pointer"
+                        className={`px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 border font-semibold cursor-pointer ${
+                          pf === 'thanaric'
+                            ? 'border-orange-400 bg-orange-950/75 hover:bg-orange-900/80 text-orange-100'
+                            : pf === 'xyntaria'
+                              ? 'border-lime-400 bg-lime-950/75 hover:bg-lime-900/80 text-lime-100'
+                              : 'border-teal-400 bg-teal-950/75 hover:bg-teal-900/80 text-teal-100'
+                        }`}
                       >
                         AI Active (Manual)
                       </button>
@@ -1168,22 +1215,57 @@ export function GalaxyView({
                         <button
                           type="button"
                           data-testid="combine-fleets-btn"
+                          disabled={!hasMergeablePartner}
+                          title={
+                            hasMergeablePartner
+                              ? `Combine fleets in this sector (max ${MAX_ADMIRALS_PER_FLEET} Admirals per fleet)`
+                              : `Fleet limit is ${MAX_ADMIRALS_PER_FLEET} Admirals max per fleet`
+                          }
                           onClick={() => {
                             const err = combineFleetsInSector(campaign, pf, selectedFleet.sectorId, selectedFleet.id);
                             if (err) notify(err);
                             else {
                               audio.playOrderConfirm();
                               saveCampaignToStorage(campaign);
-                              notify(`Combined ${friendlyStationedSameSector.length} fleets under one command.`);
+                              notify(`Combined fleets under one command (max ${MAX_ADMIRALS_PER_FLEET} Admirals).`);
                             }
                             onCampaignChange();
                           }}
-                          className="px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 border border-emerald-400/70 bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-100 cursor-pointer"
+                          className="px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 border border-emerald-400/70 bg-emerald-950/60 hover:bg-emerald-900/70 disabled:opacity-40 text-emerald-100 cursor-pointer disabled:cursor-not-allowed"
                         >
                           <Users className="w-3.5 h-3.5" />
                           Combine ({friendlyStationedSameSector.length})
                         </button>
                       )}
+                      {(() => {
+                        const needsRepair = selectedFleet.ships.some(
+                          (s) => s.hullRatio < 0.99 || s.armorRatio < 0.99 || s.shieldRatio < 0.99 || s.subsystemEngine < 99 || s.subsystemWeapon < 99
+                        );
+                        const repairCost = ECONOMY_CONFIG.alloyActions.fieldRepairCost;
+                        if (!needsRepair) return null;
+                        return (
+                          <button
+                            type="button"
+                            data-testid="fleet-alloy-repair-btn"
+                            disabled={alloys < repairCost}
+                            onClick={() => {
+                              const err = repairFleetWithAlloys(campaign, selectedFleet.id);
+                              if (err) notify(err);
+                              else {
+                                audio.playOrderConfirm();
+                                saveCampaignToStorage(campaign);
+                                notify(`Field repairs completed (-${repairCost} Al).`);
+                              }
+                              onCampaignChange();
+                            }}
+                            className="px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 border border-cyan-400/80 bg-cyan-950/65 hover:bg-cyan-900/75 disabled:opacity-40 text-cyan-100 cursor-pointer disabled:cursor-not-allowed"
+                            title="Spend Aluminum to restore hull, armor, shields, and subsystems anywhere"
+                          >
+                            <Wrench className="w-3.5 h-3.5" />
+                            Repair ({repairCost} Al)
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => {
@@ -1255,7 +1337,7 @@ export function GalaxyView({
               <div className="mt-2 pt-2 border-t border-slate-800 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-mono-hud uppercase tracking-wider text-slate-400">
-                    Admirals ({fleetAdmirals.length}) · Command Limit {fltUsed}/{fltCap}
+                    Admirals ({fleetAdmirals.length}/{MAX_ADMIRALS_PER_FLEET}) · Command Limit {fltUsed}/{fltCap}
                   </span>
                   {canRecruitHere && (
                     <button
@@ -1358,7 +1440,13 @@ export function GalaxyView({
               {isDelegated && (
                 <div
                   data-testid="delegated-fleet-lock-banner"
-                  className="mt-2 pt-2 border-t border-emerald-900/70 text-[11px] text-emerald-200/95 flex items-center justify-between gap-2"
+                  className={`mt-2 pt-2 border-t text-[11px] flex items-center justify-between gap-2 ${
+                    pf === 'thanaric'
+                      ? 'border-orange-900/70 text-orange-200/95'
+                      : pf === 'xyntaria'
+                        ? 'border-lime-900/70 text-lime-200/95'
+                        : 'border-teal-900/70 text-teal-200/95'
+                  }`}
                 >
                   <span>
                     Locked under Autonomous AI — deactivate Auto AI to move, combine, split, or customize this fleet.
@@ -1775,22 +1863,38 @@ export function GalaxyView({
                         <div>
                           {playerFleetsHere.some((f) => getFleetAdmiralIds(f).length > 0 && f.delegated)
                             ? 'Stationed Admiral fleets are on Autonomous AI. Deactivate Auto AI or employ another Admiral to build ships manually.'
-                            : 'Employ an Admiral at this planet first to command newly built ships.'}
+                            : canRecruitAdmiralsHere
+                              ? 'Employ an Admiral at this planet first to command newly built ships.'
+                              : 'Build a Military Academy in the Structures tab (or use your Home Base) to employ Admirals on this planet.'}
                         </div>
-                        <button
-                          type="button"
-                          data-testid="ships-tab-recruit-admiral-btn"
-                          onClick={() => {
-                            audio.playUiClick();
-                            setShowRecruitModal(true);
-                          }}
-                          className="w-full py-1.5 text-[10px] font-bold uppercase tracking-wider border border-amber-400 bg-amber-900/60 hover:bg-amber-800/70 text-amber-100 flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <UserPlus className="w-3.5 h-3.5" />
-                          Employ Admiral
-                        </button>
+                        {canRecruitAdmiralsHere ? (
+                          <button
+                            type="button"
+                            data-testid="ships-tab-recruit-admiral-btn"
+                            onClick={() => {
+                              audio.playUiClick();
+                              setShowRecruitModal(true);
+                            }}
+                            className="w-full py-1.5 text-[10px] font-bold uppercase tracking-wider border border-amber-400 bg-amber-900/60 hover:bg-amber-800/70 text-amber-100 flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            Employ Admiral
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid="ships-tab-open-structures-btn"
+                            onClick={() => {
+                              audio.playUiClick();
+                              setBuildTab('structures');
+                            }}
+                            className="w-full py-1.5 text-[10px] font-bold uppercase tracking-wider border border-slate-500 bg-slate-900/70 hover:border-amber-400/70 text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            Open Structures (Military Academy)
+                          </button>
+                        )}
                       </div>
-                    ) : (
+                    ) : canRecruitAdmiralsHere ? (
                       <button
                         type="button"
                         data-testid="ships-tab-recruit-admiral-btn"
@@ -1803,6 +1907,10 @@ export function GalaxyView({
                         <UserPlus className="w-3 h-3" />
                         Recruit Another Admiral (+Cmd Cap)
                       </button>
+                    ) : (
+                      <div className="px-2 py-1 text-[10px] text-slate-400 border border-slate-800 bg-slate-950/50 text-center">
+                        Requires a Military Academy on this planet to employ more Admirals.
+                      </div>
                     )}
                   </div>
                 )}
@@ -1972,6 +2080,60 @@ export function GalaxyView({
                 {selectedSec.owner !== pf && (
                   <div className="text-xs text-slate-500 p-3 border border-slate-800 text-center">
                     Capture this world to construct orbital installations.
+                  </div>
+                )}
+                {selectedSec.owner === pf && (
+                  <div className="p-2.5 border border-cyan-500/45 bg-cyan-950/25 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-mono-hud uppercase tracking-wider text-cyan-300">
+                      <span>Aluminum Requisition (0 Cr)</span>
+                      <span>{Math.floor(alloys)} Al</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="alloy-build-corvette-btn"
+                        disabled={
+                          selectedSec.isBesieged ||
+                          (!selectedSec.hasBase && !selectedSec.structures.includes('orbital_shipyard')) ||
+                          alloys < ECONOMY_CONFIG.alloyActions.corvetteFabricateCost
+                        }
+                        onClick={() => {
+                          const err = buildAlloyCorvette(campaign, pf, selectedSecDef.id);
+                          if (err) notify(err);
+                          else {
+                            audio.playOrderConfirm();
+                            saveCampaignToStorage(campaign);
+                            notify(`Aluminum corvette deployed (-${ECONOMY_CONFIG.alloyActions.corvetteFabricateCost} Al).`);
+                          }
+                          onCampaignChange();
+                        }}
+                        className="px-2 py-1.5 border border-cyan-400/70 bg-cyan-950/60 hover:bg-cyan-900/75 disabled:opacity-40 text-[10px] text-cyan-100 uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        Corvette ({ECONOMY_CONFIG.alloyActions.corvetteFabricateCost} Al)
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="alloy-fortify-base-btn"
+                        disabled={
+                          alloys < ECONOMY_CONFIG.alloyActions.fortifyBaseCost ||
+                          (!(selectedSec.hasBase && (selectedSec.baseHpRatio ?? 1) < 0.99) &&
+                            !(selectedSec.isBesieged && (selectedSec.siegeProgress ?? 0) > 0))
+                        }
+                        onClick={() => {
+                          const err = fortifySectorWithAlloys(campaign, pf, selectedSecDef.id);
+                          if (err) notify(err);
+                          else {
+                            audio.playOrderConfirm();
+                            saveCampaignToStorage(campaign);
+                            notify(`Starbase reinforced (-${ECONOMY_CONFIG.alloyActions.fortifyBaseCost} Al).`);
+                          }
+                          onCampaignChange();
+                        }}
+                        className="px-2 py-1.5 border border-cyan-400/70 bg-cyan-950/60 hover:bg-cyan-900/75 disabled:opacity-40 text-[10px] text-cyan-100 uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        Fortify ({ECONOMY_CONFIG.alloyActions.fortifyBaseCost} Al)
+                      </button>
+                    </div>
                   </div>
                 )}
                 {STRUCTURE_LIST.map((st) => {
@@ -2204,14 +2366,23 @@ export function GalaxyView({
       <AnimatedPanel open={showRecruitModal} direction="modal" exitMs={200} className="fixed inset-0 z-40 pointer-events-none">
         <div className="fixed inset-0 flex items-center justify-center bg-black/75 p-4 pointer-events-auto" role="dialog" aria-modal="true" aria-label="Recruit Admiral">
           {(() => {
-            const recruitSectorId = canBuildShipsHere ? selectedSecDef.id : fallbackSectorId;
+            const recruitSectorId = canRecruitAdmiralsHere
+              ? selectedSecDef.id
+              : selectedFleet &&
+                  !selectedFleet.movingToSectorId &&
+                  campaign.sectors[selectedFleet.sectorId]?.owner === pf &&
+                  !campaign.sectors[selectedFleet.sectorId]?.isBesieged &&
+                  (campaign.sectors[selectedFleet.sectorId]?.hasBase ||
+                    campaign.sectors[selectedFleet.sectorId]?.structures.includes('military_academy'))
+                ? selectedFleet.sectorId
+                : fallbackSectorId;
             const recruitSecDef = SECTOR_BY_ID[recruitSectorId];
             const recruitSec = campaign.sectors[recruitSectorId];
             const sectorValid =
               Boolean(recruitSec) &&
               recruitSec.owner === pf &&
               !recruitSec.isBesieged &&
-              (recruitSec.hasBase || recruitSec.structures.includes('orbital_shipyard'));
+              (recruitSec.hasBase || recruitSec.structures.includes('military_academy'));
             const hiredSet = new Set(campaign.hiredAdmirals?.[pf] ?? []);
             const allFactionAdms = getFactionAdmirals(pf);
             const activeSpec = ADMIRAL_HIERARCHY[admiralRoleFilter];
@@ -2319,7 +2490,7 @@ export function GalaxyView({
 
                 {!sectorValid && (
                   <div className="mx-5 mt-3 p-2.5 border border-red-500/50 bg-red-950/35 text-xs text-red-200">
-                    Select an unbesieged Home Base or Orbital Shipyard planet to commission Admirals.
+                    Select an unbesieged Home Base or Military Academy planet to commission Admirals.
                   </div>
                 )}
 
@@ -2391,6 +2562,116 @@ export function GalaxyView({
           })()}
         </div>
       </AnimatedPanel>
+
+      {/* Aluminum / Alloy Exchange Modal */}
+      {showAlloyMarket && (
+        <div
+          data-testid="alloy-market-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-4"
+        >
+          <div className="w-full max-w-[440px] bg-[#080f1c] border border-cyan-400/60 shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-800 bg-[#0c1626] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ArrowLeftRight className="w-4 h-4 text-cyan-300" />
+                <div>
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-slate-100">
+                    Aluminum / Alloy Exchange
+                  </h3>
+                  <div className="text-[10px] font-mono-hud text-slate-400">
+                    Treasury: {Math.floor(campaign.credits[pf])} Cr · Stock: {Math.floor(alloys)} Al
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Aluminum Exchange"
+                onClick={() => setShowAlloyMarket(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5">
+              <button
+                type="button"
+                data-testid="sell-alloy-50-btn"
+                disabled={alloys < ECONOMY_CONFIG.alloyActions.sellSmallAmount}
+                onClick={() => {
+                  const err = tradeAlloysForCredits(campaign, pf, ECONOMY_CONFIG.alloyActions.sellSmallAmount);
+                  if (err) notify(err);
+                  else {
+                    audio.playOrderConfirm();
+                    saveCampaignToStorage(campaign);
+                    notify(`Sold ${ECONOMY_CONFIG.alloyActions.sellSmallAmount} Al for +${ECONOMY_CONFIG.alloyActions.sellSmallCredits} Cr.`);
+                  }
+                  onCampaignChange();
+                }}
+                className="w-full px-3 py-2.5 border border-amber-400/60 bg-amber-950/35 hover:bg-amber-900/50 disabled:opacity-40 flex items-center justify-between text-xs cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span className="font-semibold text-slate-100">
+                  Sell {ECONOMY_CONFIG.alloyActions.sellSmallAmount} Aluminum
+                </span>
+                <span className="font-mono-hud font-bold text-amber-300">
+                  +{ECONOMY_CONFIG.alloyActions.sellSmallCredits} Cr
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="sell-alloy-150-btn"
+                disabled={alloys < ECONOMY_CONFIG.alloyActions.sellBulkAmount}
+                onClick={() => {
+                  const err = tradeAlloysForCredits(campaign, pf, ECONOMY_CONFIG.alloyActions.sellBulkAmount);
+                  if (err) notify(err);
+                  else {
+                    audio.playOrderConfirm();
+                    saveCampaignToStorage(campaign);
+                    notify(`Bulk sale: -${ECONOMY_CONFIG.alloyActions.sellBulkAmount} Al for +${ECONOMY_CONFIG.alloyActions.sellBulkCredits} Cr.`);
+                  }
+                  onCampaignChange();
+                }}
+                className="w-full px-3 py-2.5 border border-amber-400/80 bg-amber-950/50 hover:bg-amber-900/65 disabled:opacity-40 flex items-center justify-between text-xs cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span className="font-semibold text-amber-100">
+                  Bulk Sell {ECONOMY_CONFIG.alloyActions.sellBulkAmount} Aluminum
+                </span>
+                <span className="font-mono-hud font-bold text-amber-300">
+                  +{ECONOMY_CONFIG.alloyActions.sellBulkCredits} Cr
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="buy-alloy-50-btn"
+                disabled={campaign.credits[pf] < ECONOMY_CONFIG.alloyActions.buyCreditCost || alloys >= storageCaps.alloyCap}
+                onClick={() => {
+                  const err = buyAlloysWithCredits(campaign, pf);
+                  if (err) notify(err);
+                  else {
+                    audio.playOrderConfirm();
+                    saveCampaignToStorage(campaign);
+                    notify(`Bought +${ECONOMY_CONFIG.alloyActions.buyAmount} Al for ${ECONOMY_CONFIG.alloyActions.buyCreditCost} Cr.`);
+                  }
+                  onCampaignChange();
+                }}
+                className="w-full px-3 py-2.5 border border-cyan-400/60 bg-cyan-950/35 hover:bg-cyan-900/50 disabled:opacity-40 flex items-center justify-between text-xs cursor-pointer disabled:cursor-not-allowed"
+              >
+                <span className="font-semibold text-slate-100">
+                  Buy {ECONOMY_CONFIG.alloyActions.buyAmount} Aluminum
+                </span>
+                <span className="font-mono-hud font-bold text-cyan-300">
+                  -{ECONOMY_CONFIG.alloyActions.buyCreditCost} Cr
+                </span>
+              </button>
+
+              <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400 leading-relaxed">
+                Aluminum is also spent on all warship classes (Corvettes through Capitals), orbital structures, moon upgrades, instant Fleet Field Repairs ({ECONOMY_CONFIG.alloyActions.fieldRepairCost} Al), Starbase Fortification ({ECONOMY_CONFIG.alloyActions.fortifyBaseCost} Al), and pure-Aluminum Corvettes ({ECONOMY_CONFIG.alloyActions.corvetteFabricateCost} Al).
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

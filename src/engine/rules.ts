@@ -21,7 +21,7 @@ import { getTechNodeById } from '../data/techTree';
 import { UNITS } from '../data/units';
 import { combineAdmiralBonuses, getAdmiralProfile, getFleetAdmiralIds, getFleetCommandCap } from './admirals';
 
-export const SHIELD_REGEN_DELAY = 6.0;
+export const SHIELD_REGEN_DELAY = 10.0;
 export const BASE_FLEET_CAP = ECONOMY_CONFIG.baseFleetCap;
 export const TARGET_MARK_DAMAGE_MULT = 1.25;
 export const COMMAND_AURA_FIRE_RATE_BONUS = 0.2;

@@ -1,20 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAlloyCorvette,
+  buyAlloysWithCredits,
+  combineFleetsInSector,
   createInitialCampaign,
+  fortifySectorWithAlloys,
   moveFleetToSector,
+  recruitAdmiral,
+  repairFleetWithAlloys,
   stepCampaign,
+  tradeAlloysForCredits,
 } from './campaign';
 import {
   calculateFactionIncomeBreakdown,
   canMoveFleetAlongLane,
   computeFleetSiegeSpeedMult,
   computeSiegeDurationSec,
+  SHIELD_REGEN_DELAY,
 } from './rules';
-import { BattleSimulation } from './simulation';
+import { getCommandShipUnitId, getFactionAdmirals, MAX_ADMIRALS_PER_FLEET } from './admirals';
+import {
+  BattleSimulation,
+  MAX_ACTIVE_WARSHIPS_PER_SIDE,
+  REINFORCEMENT_WAVE_INTERVAL_SEC,
+} from './simulation';
 import { StrategicAI } from '../ai/strategicAI';
 import { TacticalAI } from '../ai/tacticalAI';
 import { BATTLE_CONFIG } from '../data/battleConfig';
+import { ECONOMY_CONFIG } from '../data/economyConfig';
 import { GALAXY_SECTORS, getSectorSystemPos, getSunSafeLanePoints, SECTOR_BY_ID, SUN_SAFE_RADIUS } from '../data/galaxy';
 import { MOONS } from '../data/moons';
 
@@ -103,14 +117,98 @@ test('capital ships are durable for long naval duels and auto-resolve activates 
   for (let i = 0; i < 400; i++) sim.step(0.05);
   assert.ok(a.dyingTimer <= 0 && b.dyingTimer <= 0, 'Equal capitals should survive far past 20s');
 
-  // Adding overwhelming force unlocks auto-resolve
+  // Adding overwhelming force is still locked before 60s elapsed
   sim.spawnShip('imperator', 'thanaric', 900, 1200, 0);
   sim.spawnShip('imperator', 'thanaric', 900, 800, 0);
+  const earlyCheck = sim.canAutoResolve();
+  assert.equal(earlyCheck.available, false);
+  assert.ok(earlyCheck.cooldownRemaining > 0);
+
+  // After 60s elapses, overwhelming force unlocks auto-resolve
+  sim.elapsed = 60;
   const check = sim.canAutoResolve();
   assert.equal(check.available, true);
+  assert.equal(check.cooldownRemaining, 0);
   assert.equal(check.favored, 'thanaric');
   assert.equal(sim.autoResolve(), 'thanaric');
   assert.equal(sim.winner, 'thanaric');
+});
+
+test('retreat requires 10s shield delay, forces return to spawn, command tiers scale stats, and fighter recon toggles cleanly', () => {
+  assert.equal(SHIELD_REGEN_DELAY, 10.0);
+  const sim = new BattleSimulation({ playerFaction: 'thanaric', difficulty: 'normal' });
+  const adms = getFactionAdmirals('thanaric');
+  const lowAdm = adms.find((a) => a.rankTier === 1)!;
+  const highAdm = adms.find((a) => a.rankTier === 5)!;
+  const cmdUnitId = getCommandShipUnitId('thanaric');
+  const lowCmd = sim.spawnShip(cmdUnitId, 'thanaric', 500, 500, 0, { admiralId: lowAdm.id });
+  const highCmd = sim.spawnShip(cmdUnitId, 'thanaric', 500, 900, 0, { admiralId: highAdm.id });
+  assert.ok(lowCmd && highCmd);
+  assert.ok((highCmd!.commandStatMult ?? 1) > (lowCmd!.commandStatMult ?? 1), 'Higher command rank tier should boost stats');
+  assert.ok((highCmd!.commandTierScale ?? 1) > (lowCmd!.commandTierScale ?? 1), 'Higher command rank tier should scale hull size');
+  assert.equal(highCmd!.maxHull > lowCmd!.maxHull, true);
+
+  const carrier = sim.spawnShip('aurelius', 'thanaric', 400, 1200, 0)!;
+  assert.ok(carrier.hangars.length > 0);
+  carrier.selected = true;
+  const nextRecon = sim.toggleFighterRecon([carrier]);
+  assert.equal(typeof nextRecon, 'boolean');
+
+  // Retreating ship cannot be stopped halfway and must travel back toward spawn
+  const cruiser = sim.spawnShip('mars', 'thanaric', 1800, 1000, 0)!;
+  cruiser.spawnX = 400;
+  cruiser.spawnY = 1000;
+  cruiser.selected = true;
+  sim.issueOrder('retreat', 400, 1000);
+  assert.equal(cruiser.order, 'retreat');
+  sim.issueOrder('attack', 2200, 1000);
+  assert.equal(cruiser.order, 'retreat', 'Retreating warship cannot cancel retreat halfway');
+});
+
+test('aluminum exchange, field repair, starbase fortify, alloy corvette, and firm delegated hold work properly', () => {
+  const c = createInitialCampaign('thanaric', 'normal');
+  const pf = c.playerFaction;
+  c.credits[pf] = 400;
+  c.alloys[pf] = 300;
+
+  // Sell 50 Al -> +150 Cr
+  assert.equal(tradeAlloysForCredits(c, pf, 50), null);
+  assert.equal(c.alloys[pf], 250);
+  assert.equal(c.credits[pf], 550);
+
+  // Buy 50 Al <- -200 Cr
+  assert.equal(buyAlloysWithCredits(c, pf), null);
+  assert.equal(c.alloys[pf], 300);
+  assert.equal(c.credits[pf], 350);
+
+  // Pure-Aluminum Corvette deployment
+  const home = 'thanaric_prime';
+  const pfFleet = c.fleets.find((f) => f.faction === pf && f.sectorId === home)!;
+  const beforeShips = pfFleet.ships.length;
+  assert.equal(buildAlloyCorvette(c, pf, home), null);
+  assert.equal(pfFleet.ships.length, beforeShips + 1);
+  assert.equal(c.alloys[pf], 300 - ECONOMY_CONFIG.alloyActions.corvetteFabricateCost);
+
+  // Field Repair with Aluminum
+  pfFleet.ships[0].hullRatio = 0.4;
+  assert.equal(repairFleetWithAlloys(c, pfFleet.id), null);
+  assert.ok(pfFleet.ships[0].hullRatio > 0.7);
+
+  // Fortify Starbase with Aluminum
+  c.sectors[home].baseHpRatio = 0.5;
+  assert.equal(fortifySectorWithAlloys(c, pf, home), null);
+  assert.ok(c.sectors[home].baseHpRatio > 0.8);
+
+  // Delegated fleet stays firm on a neutral planet even when damaged (does not leave before capture completes)
+  const neutralNb = SECTOR_BY_ID[home].neighbors.find((id) => c.sectors[id].owner === null);
+  if (neutralNb) {
+    pfFleet.sectorId = neutralNb;
+    pfFleet.delegated = true;
+    pfFleet.ships[0].hullRatio = 0.25;
+    const sAI = new StrategicAI();
+    sAI.updateDelegatedFriendlyFleets(c, 5.0);
+    assert.equal(pfFleet.movingToSectorId, null, 'Delegated fleet must hold firm to capture neutral planet');
+  }
 });
 
 test('StrategicAI and TacticalAI obey staggered ticks and pick sensible plans', () => {
@@ -276,3 +374,87 @@ test('Providence Cruiser forward barrier blocks frontal hits, allows rear hits, 
   assert.ok(prov.forwardBarrierHp >= Math.round(prov.maxForwardBarrierHp * 0.65));
 });
 
+test('40-warship battle cap queues excess ships in rear reserves, deploys on wave/casualty, and preserves them in summary', () => {
+  assert.equal(MAX_ACTIVE_WARSHIPS_PER_SIDE, 40);
+  assert.equal(REINFORCEMENT_WAVE_INTERVAL_SEC, 90);
+
+  const sim = new BattleSimulation({
+    playerFaction: 'thanaric',
+    enemyFaction: 'vanati',
+    difficulty: 'normal',
+  });
+  sim.isSkirmishLoadoutBattle = true;
+  sim.skirmishLoadouts.thanaric = ['mars'];
+  sim.credits.thanaric = 50000;
+  for (let i = 0; i < MAX_ACTIVE_WARSHIPS_PER_SIDE; i++) {
+    sim.spawnShip('mars', 'thanaric', 300, 400 + (i % 10) * 60, 0);
+  }
+  sim.spawnShip('falk', 'vanati', 2400, 1000, Math.PI);
+  assert.equal(sim.getActiveWarshipCount('thanaric'), MAX_ACTIVE_WARSHIPS_PER_SIDE);
+
+  // Summoning ship #41 must queue it in rear reserves instead of exceeding the 40-warship cap
+  const res = sim.summonSkirmishReinforcement('thanaric', 'mars');
+  assert.equal(res.error, undefined);
+  assert.equal(res.queued, true);
+  assert.equal(sim.getActiveWarshipCount('thanaric'), MAX_ACTIVE_WARSHIPS_PER_SIDE);
+  assert.equal(sim.reinforcementReserves.thanaric.length, 1);
+
+  // getSummary preserves reserve ships while waiting
+  sim.winner = 'thanaric';
+  const summaryWithReserve = sim.getSummary();
+  assert.ok(summaryWithReserve);
+  assert.equal(summaryWithReserve.survivingPlayerShips.length, MAX_ACTIVE_WARSHIPS_PER_SIDE + 1);
+
+  // Reset winner and clear active ships -> reserve ship deploys immediately on next tick
+  sim.winner = null;
+  sim.ships = sim.ships.filter((s) => s.faction !== 'thanaric');
+  sim.step(0.1);
+  assert.equal(sim.getActiveWarshipCount('thanaric'), 1, 'Reserve ship should deploy immediately when field hits 0');
+  assert.equal(sim.reinforcementReserves.thanaric.length, 0);
+});
+
+test('fleets cap at 5 Admirals and Military Academy is required outside Home Base to recruit Admirals', () => {
+  assert.equal(MAX_ADMIRALS_PER_FLEET, 5);
+  const c = createInitialCampaign('thanaric', 'normal');
+  const pf = 'thanaric';
+  c.credits[pf] = 20000;
+
+  // Bare orbital shipyard without Military Academy must reject recruiting Admirals
+  const nb = SECTOR_BY_ID['thanaric_prime'].neighbors[0];
+  c.sectors[nb].owner = pf;
+  c.sectors[nb].hasBase = false;
+  c.sectors[nb].structures = ['orbital_shipyard'];
+  const adms = getFactionAdmirals(pf);
+  const failRes = recruitAdmiral(c, pf, adms[0].id, nb);
+  assert.ok(failRes.error && /Military Academy/i.test(failRes.error));
+
+  // Adding a Military Academy allows recruiting Admirals on that planet
+  c.sectors[nb].structures.push('military_academy');
+  const okRes = recruitAdmiral(c, pf, adms[0].id, nb);
+  assert.equal(okRes.error, null);
+
+  // Combining fleets must stop at 5 unique Admirals per fleet
+  const f1 = c.fleets.find((f) => f.faction === pf && f.sectorId === nb)!;
+  f1.admiralIds = adms.slice(0, 3).map((a) => a.id);
+  const f2 = {
+    ...f1,
+    id: 'test_overflow_fleet',
+    admiralIds: adms.slice(3, 6).map((a) => a.id),
+    ships: [
+      {
+        id: 'test_overflow_ship_1',
+        unitId: 'mars',
+        hullRatio: 1,
+        armorRatio: 1,
+        shieldRatio: 1,
+        subsystemEngine: 100,
+        subsystemWeapon: 100,
+      },
+    ],
+  };
+  c.fleets.push(f2);
+
+  const err = combineFleetsInSector(c, pf, nb, f1.id);
+  assert.ok(err && /5 Admirals/i.test(err));
+  assert.ok((f1.admiralIds?.length ?? 0) <= MAX_ADMIRALS_PER_FLEET);
+});

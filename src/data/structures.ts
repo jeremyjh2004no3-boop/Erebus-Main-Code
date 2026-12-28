@@ -78,6 +78,21 @@ export const STRUCTURES: Record<StructureDef['id'], StructureDef> = {
     creditCapBonus: ECONOMY_CONFIG.structures.storage_vault.creditCapBonus,
     alloyCapBonus: ECONOMY_CONFIG.structures.storage_vault.alloyCapBonus,
   },
+  military_academy: {
+    id: 'military_academy',
+    name: 'Military Academy',
+    cost: ECONOMY_CONFIG.structures.military_academy.credits,
+    alloyCost: ECONOMY_CONFIG.structures.military_academy.alloys,
+    buildTime: ECONOMY_CONFIG.structures.military_academy.buildTime,
+    description: 'Enables employing Admirals on this planet and grants +5 fleet cap.',
+    incomeBonus: halveCredits(ECONOMY_CONFIG.structures.military_academy.incomeCredits),
+    alloyBonus: ECONOMY_CONFIG.structures.military_academy.incomeAlloys,
+    fleetCapBonus: ECONOMY_CONFIG.structures.military_academy.fleetCapBonus,
+    sensorBonus: ECONOMY_CONFIG.structures.military_academy.sensorBonus,
+    productionSpeedBonus: ECONOMY_CONFIG.structures.military_academy.prodSpeedBonus,
+    creditCapBonus: ECONOMY_CONFIG.structures.military_academy.creditCapBonus,
+    alloyCapBonus: ECONOMY_CONFIG.structures.military_academy.alloyCapBonus,
+  },
 };
 
 export const STRUCTURE_LIST: StructureDef[] = Object.values(STRUCTURES);

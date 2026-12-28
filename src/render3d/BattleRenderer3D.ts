@@ -14,19 +14,26 @@ import {
   createBlackHoleGroup,
   createInstancedAsteroidBelt,
   createPostPipeline,
-  createStarfield,
   createStudioEnvironment,
   createSunShaderMaterial,
   createThreeRenderer,
   disposeObject3D,
   releaseWebGLContext,
   getRadialGlowTexture,
-  getSoftCircleTexture,
   getStormEyeTexture,
   type CinematicPostBundle,
   type GraphicsQuality,
   type OrbitingMoonRef,
 } from './threeCore';
+import {
+  createAmbientSpaceDust,
+  createDistantSystemStar,
+  createLayeredStarfield,
+  createSpaceSkyDome,
+  getNebulaRibbonTexture,
+  getSpacePaletteForSector,
+  type SpaceBackdropPalette,
+} from './spaceBackdrop';
 
 interface DragRect {
   x1: number;
@@ -186,7 +193,11 @@ export class BattleRenderer3D {
   private triggeredKillIds = new Set<number>();
   private portraitImgCache = new Map<string, HTMLImageElement>();
 
+  private skyDome: THREE.Mesh | null = null;
   private starfield: THREE.Points | null = null;
+  private distantStarGroup: THREE.Group | null = null;
+  private spaceDust: THREE.Points | null = null;
+  private backdropPalette: SpaceBackdropPalette | null = null;
   private backdropGroup = new THREE.Group();
   private backdropSectorKey = '';
   private backdropSunMat: THREE.ShaderMaterial | null = null;
@@ -464,11 +475,16 @@ export class BattleRenderer3D {
       this.scene.remove(this.starfield);
       this.starfield.geometry.dispose();
       (this.starfield.material as THREE.Material).dispose();
+      this.starfield = null;
     }
-    const baseCount = this.quality === 'low' ? 750 : this.quality === 'medium' ? 1400 : 2100;
-    const count = Math.max(250, Math.round(baseCount * (this.gameSettings.starfieldDensity ?? 1)));
-    this.starfield = createStarfield(count, 6200, 15500, 22, 7071, 0xd8e8ff);
-    this.starfield.position.set(WORLD_W / 2, 0, WORLD_H / 2);
+    const palette = this.backdropPalette ?? getSpacePaletteForSector(null, 212, false);
+    this.backdropPalette = palette;
+    const baseCount = this.quality === 'low' ? 1400 : this.quality === 'medium' ? 2800 : 4500;
+    const count = Math.max(400, Math.round(baseCount * (this.gameSettings.starfieldDensity ?? 1)));
+    this.starfield = createLayeredStarfield(count, palette, 7000, 23500);
+    const mat = this.starfield.material as THREE.ShaderMaterial;
+    mat.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
+    this.starfield.position.copy(this.camera.position);
     this.scene.add(this.starfield);
   }
 
@@ -702,7 +718,7 @@ export class BattleRenderer3D {
   }
 
   private syncBackdrop(sim: BattleSimulation): void {
-    const key = `${sim.isDeepSpace ? 'deep_space' : sim.sectorId ?? 'skirmish'}_${sim.planetHue}`;
+    const key = `${sim.isDeepSpace ? 'deep_space' : sim.sectorId ?? 'skirmish'}_${sim.planetHue}_${Math.round(sim.worldW)}`;
     if (key === this.backdropSectorKey) return;
     this.backdropSectorKey = key;
 
@@ -711,28 +727,75 @@ export class BattleRenderer3D {
       this.backdropGroup.remove(ch);
       disposeObject3D(ch);
     }
+    if (this.skyDome) {
+      this.scene.remove(this.skyDome);
+      disposeObject3D(this.skyDome);
+      this.skyDome = null;
+    }
+    if (this.distantStarGroup) {
+      this.scene.remove(this.distantStarGroup);
+      disposeObject3D(this.distantStarGroup);
+      this.distantStarGroup = null;
+    }
+    if (this.spaceDust) {
+      this.scene.remove(this.spaceDust);
+      disposeObject3D(this.spaceDust);
+      this.spaceDust = null;
+    }
     this.backdropSunMat = null;
     this.backdropBhUpdate = null;
     this.backdropSpinner = null;
     this.backdropMoons = [];
 
-    // Pure deep-space hyperlane intercept: open starfield & faint cosmic dust veil (zero planet landmark)
+    // Sector-reactive procedural Milky Way sky dome, spectral starfield & parallax dust
+    const palette = getSpacePaletteForSector(sim.sectorId, sim.planetHue, sim.isDeepSpace);
+    this.backdropPalette = palette;
+    this.skyDome = createSpaceSkyDome(palette);
+    this.skyDome.position.copy(this.camera.position);
+    this.scene.add(this.skyDome);
+
+    this.rebuildStarfield();
+
+    if (palette.showDistantSun) {
+      const keyLightDir = new THREE.Vector3(2600, 3200, 1800).normalize();
+      this.distantStarGroup = createDistantSystemStar(
+        keyLightDir,
+        palette.sunColor,
+        palette.sunGlowColor,
+        24500
+      );
+      this.distantStarGroup.position.copy(this.camera.position);
+      this.scene.add(this.distantStarGroup);
+    }
+
+    const dustCount = this.quality === 'low' ? 160 : this.quality === 'medium' ? 320 : 480;
+    this.spaceDust = createAmbientSpaceDust(
+      dustCount,
+      sim.worldW,
+      sim.worldH,
+      palette.coreColor.getHex(),
+      palette.seed ^ 0x22af
+    );
+    (this.spaceDust.material as THREE.ShaderMaterial).uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
+    this.scene.add(this.spaceDust);
+
+    // Pure deep-space hyperlane intercept: open rift starfield & wispy drifting cosmic gas veil
     if (sim.isDeepSpace) {
-      const softTex = getSoftCircleTexture();
-      const nebulaCol = new THREE.Color().setHSL(220 / 360, 0.35, 0.16);
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         const sp = new THREE.Sprite(
           new THREE.SpriteMaterial({
-            map: softTex,
-            color: nebulaCol,
+            map: getNebulaRibbonTexture(i),
+            color: i % 2 === 0 ? palette.nebulaPrimary : palette.nebulaSecondary,
             transparent: true,
-            opacity: 0.04,
+            opacity: 0.08 + (i % 2) * 0.03,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
+            fog: false,
           })
         );
-        sp.position.set(1600 + i * 2400, -1400 - (i % 2) * 320, 1200 + i * 1100);
-        sp.scale.setScalar(3800 + i * 420);
+        sp.position.set(1400 + i * 2100, -1450 - (i % 2) * 380, 900 + i * 1050);
+        sp.scale.set(5200 + i * 650, 3600 + i * 480, 1);
+        sp.material.rotation = i * 0.85;
         this.backdropGroup.add(sp);
       }
       return;
@@ -741,27 +804,48 @@ export class BattleRenderer3D {
     const sid = sim.sectorId;
     const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
 
-    // Soft distant nebula glow clouds tinted by sector nebulaTint
-    const softTex = getSoftCircleTexture();
-    const nebulaCol = new THREE.Color().setHSL(sim.planetHue / 360, 0.42, 0.22);
-    for (let i = 0; i < 4; i++) {
+    // Multi-layered wispy emission nebula clouds tinted to harmonize with sector sky dome
+    for (let i = 0; i < 6; i++) {
+      const tint =
+        i % 3 === 0 ? palette.nebulaPrimary : i % 3 === 1 ? palette.nebulaSecondary : palette.coreColor;
       const sp = new THREE.Sprite(
         new THREE.SpriteMaterial({
-          map: softTex,
-          color: nebulaCol,
+          map: getNebulaRibbonTexture(i),
+          color: tint,
           transparent: true,
-          opacity: 0.055,
+          opacity: i % 3 === 2 ? 0.07 : 0.11,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          fog: false,
         })
       );
-      sp.position.set(1100 + i * 1150, -1080 - (i % 2) * 260, -820 + i * 860);
-      sp.scale.setScalar(3100 + i * 380);
+      sp.position.set(
+        sim.worldW * (0.15 + (i % 3) * 0.36) + (i - 2.5) * 420,
+        -1220 - (i % 2) * 360,
+        sim.worldH * (0.05 + Math.floor(i / 3) * 0.62) - 520 + (i % 3) * 340
+      );
+      sp.scale.set(4400 + i * 520, 3000 + (i % 3) * 620, 1);
+      sp.material.rotation = i * 0.72 + (palette.seed % 10) * 0.11;
       this.backdropGroup.add(sp);
     }
 
     // Landmark matching current sector!
     const anchor = new THREE.Vector3(WORLD_W * 0.72, -1350, WORLD_H * 0.08);
+    // Subtle rim backlight halo behind sector landmark for strong silhouette framing
+    const landmarkBackGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: getRadialGlowTexture(),
+        color: sid === 'erebus_core' ? 0xc056ff : sid === 'helios_drift' ? 0xff9d3b : palette.nebulaPrimary,
+        transparent: true,
+        opacity: sid === 'erebus_core' ? 0.24 : 0.16,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    landmarkBackGlow.position.copy(anchor).add(new THREE.Vector3(240, -120, -480));
+    landmarkBackGlow.scale.setScalar(3400);
+    this.backdropGroup.add(landmarkBackGlow);
     if (sid === 'erebus_core') {
       const bh = createBlackHoleGroup(440);
       bh.group.position.copy(anchor);
@@ -990,6 +1074,25 @@ export class BattleRenderer3D {
 
     this.syncBackdrop(sim);
     const t = sim.elapsed;
+    const pr = this.renderer.getPixelRatio();
+    if (this.skyDome) {
+      this.skyDome.position.copy(this.camera.position);
+      (this.skyDome.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
+    }
+    if (this.starfield) {
+      this.starfield.position.copy(this.camera.position);
+      const sm = this.starfield.material as THREE.ShaderMaterial;
+      sm.uniforms.uTime.value = t;
+      sm.uniforms.uPixelRatio.value = pr;
+    }
+    if (this.distantStarGroup) {
+      this.distantStarGroup.position.copy(this.camera.position);
+    }
+    if (this.spaceDust) {
+      const dm = this.spaceDust.material as THREE.ShaderMaterial;
+      dm.uniforms.uTime.value = t;
+      dm.uniforms.uPixelRatio.value = pr;
+    }
     if (this.backdropSunMat) this.backdropSunMat.uniforms.uTime.value = t;
     if (this.backdropBhUpdate) this.backdropBhUpdate(t);
     if (this.backdropSpinner) this.backdropSpinner.rotation.y = t * 0.014;
@@ -1279,7 +1382,7 @@ export class BattleRenderer3D {
       entry.model.root.rotation.y = -s.angle;
       entry.model.body.rotation.x = rollRot;
       entry.model.body.rotation.z = pitchRot;
-      entry.model.root.scale.setScalar(alphaScale);
+      entry.model.root.scale.setScalar(alphaScale * (s.commandTierScale ?? 1));
 
       if (!skipDetailAnim) {
         // Live rotating turrets aligned to sim turret states
@@ -2318,6 +2421,26 @@ export class BattleRenderer3D {
       mats.forEach((m) => m.dispose());
     }
     this.fighterPools.clear();
+    if (this.skyDome) {
+      this.scene.remove(this.skyDome);
+      disposeObject3D(this.skyDome);
+      this.skyDome = null;
+    }
+    if (this.starfield) {
+      this.scene.remove(this.starfield);
+      disposeObject3D(this.starfield);
+      this.starfield = null;
+    }
+    if (this.distantStarGroup) {
+      this.scene.remove(this.distantStarGroup);
+      disposeObject3D(this.distantStarGroup);
+      this.distantStarGroup = null;
+    }
+    if (this.spaceDust) {
+      this.scene.remove(this.spaceDust);
+      disposeObject3D(this.spaceDust);
+      this.spaceDust = null;
+    }
     disposeObject3D(this.backdropGroup);
     disposeObject3D(this.beamGroup);
     disposeObject3D(this.ringGroup);

@@ -1,6 +1,7 @@
 import type { BattleSimulation } from '../engine/simulation';
 import type { FormationType } from '../data/types';
 import { UNITS } from '../data/units';
+import { WEAPONS } from '../data/weapons';
 
 export type TacticalPlan = 'hold' | 'advance' | 'flank' | 'kite' | 'retreat';
 
@@ -105,17 +106,18 @@ export class TacticalAI {
     const hasCarriers = enemyShips.some((s) => UNITS[s.unitId].hangars.length > 0 && UNITS[s.unitId].shipClass === 'capital');
     const enemyBase = enemyShips.find((s) => UNITS[s.unitId].shipClass === 'base');
     const enemyAvgHp = enemyShips.reduce((a, s) => a + s.hull / Math.max(1, s.maxHull), 0) / enemyShips.length;
-    const retreatRatio = this.personality === 'cautious' ? 0.52 : 0.36;
+    // All AI units stay firm and only retreat when defeat odds reach >= 80% (enemy power >= 4x ours)
+    const defeatOdds = enemyPower / Math.max(1, myPower + enemyPower);
 
     // Commander chooses overarching plan
     let plan: TacticalPlan = 'advance';
     let reason = 'Advancing into weapon envelope';
     let formation: FormationType = 'line_of_battle';
 
-    if (sim.difficulty !== 'easy' && powerRatio < retreatRatio && !enemyBase) {
+    if (sim.difficulty !== 'easy' && defeatOdds >= 0.8 && !enemyBase) {
       plan = 'retreat';
       formation = 'screen';
-      reason = `Outmatched (${powerRatio.toFixed(2)}x power) — withdrawing`;
+      reason = `Overwhelming defeat odds (${Math.round(defeatOdds * 100)}%) — withdrawing`;
     } else if (hasCarriers && (enemyAvgHp < 0.72 || this.personality === 'cautious')) {
       plan = powerRatio < 0.85 ? 'kite' : 'hold';
       formation = 'screen';
@@ -182,6 +184,12 @@ export class TacticalAI {
         continue;
       }
 
+      // Forced retreat: do not cancel a retreating warship until it reaches spawn
+      if (s.order === 'retreat') {
+        retreatingCount++;
+        continue;
+      }
+
       // Send agile corvettes/frigates to contest neutral or enemy capture zones in Skirmish
       if (
         openZones.length > 0 &&
@@ -198,33 +206,54 @@ export class TacticalAI {
         continue;
       }
 
-      // Pull damaged capitals/cruisers out of the line to regenerate shields
-      const pullThreshold = this.personality === 'cautious' ? 0.42 : 0.28;
-      if (
-        (def.shipClass === 'capital' || def.shipClass === 'cruiser') &&
-        shieldRatio < 0.12 &&
-        hpRatio < pullThreshold + 0.28 &&
-        sim.difficulty !== 'easy'
-      ) {
+      // Hold firm in combat! Individual warships only fall back if overall defeat odds >= 80%.
+      if (defeatOdds >= 0.8 && !enemyBase && (def.shipClass === 'capital' || def.shipClass === 'cruiser')) {
         s.order = 'retreat';
-        s.orderX = s.x - dir * 780;
-        s.orderY = s.y + (Math.sin(s.id) * 260);
-        s.retreatTimer = Math.max(s.retreatTimer, 3.2);
+        s.orderX = retreatAnchorX;
+        s.orderY = retreatAnchorY;
+        s.retreatTimer = Math.max(s.retreatTimer, 4.0);
         retreatingCount++;
         continue;
       }
 
-      // Carriers hold back and keep squadrons operating
-      if (def.hangars.length > 0 && def.shipClass === 'capital') {
-        if (s.fightersRecalled) sim.launchAllWings(s);
+      // Command Ships stay far back behind the battle line and flee closing threats
+      if (def.isCommandShip) {
+        const backX = focusTarget ? focusTarget.x - dir * 1650 : retreatAnchorX + dir * 320;
+        const backY = enemyBase ? enemyBase.y + Math.sin(s.id) * 260 : s.y;
         s.order = 'defend';
-        s.orderX = enemyBase ? enemyBase.x + dir * 640 : focusTarget.x - dir * 1350;
-        s.orderY = enemyBase ? enemyBase.y : s.y;
+        s.orderX = Math.max(260, Math.min(sim.worldW - 260, backX));
+        s.orderY = Math.max(260, Math.min(sim.worldH - 260, backY));
         escortCount++;
         continue;
       }
 
-      // Escorts protect carriers / flagship
+      // ALL carrier-type ships stay in the rear and continuously launch starfighters ahead
+      if (def.hangars.length > 0) {
+        if (s.fightersRecalled) sim.launchAllWings(s);
+        s.order = 'defend';
+        s.orderX = Math.max(260, Math.min(sim.worldW - 260, enemyBase ? enemyBase.x + dir * 560 : focusTarget.x - dir * 1450));
+        s.orderY = Math.max(260, Math.min(sim.worldH - 260, enemyBase ? enemyBase.y + Math.sin(s.id) * 320 : s.y));
+        escortCount++;
+        continue;
+      }
+
+      // Long-range weapon ships hold rear standoff behind the durable vanguard line
+      const maxRange = def.hardpoints.reduce((m, hp) => {
+        const w = WEAPONS[hp.weaponId];
+        return w && w.kind !== 'pointDefense' && w.kind !== 'flak' && w.range > m ? w.range : m;
+      }, 0);
+      const totalDurability = s.maxShield + s.maxArmor + s.maxHull;
+      const isTank = def.shipClass === 'capital' || (def.shipClass === 'cruiser' && totalDurability >= 1400);
+      if (maxRange >= 920 && !isTank && hpRatio > 0.25) {
+        s.order = 'attack';
+        s.orderTargetId = focusTarget.id;
+        s.orderX = Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * (maxRange * 0.88)));
+        s.orderY = Math.max(260, Math.min(sim.worldH - 260, s.y));
+        lineCount++;
+        continue;
+      }
+
+      // Escorts protect carriers / command ships
       if (
         s.unitId === 'vindicator' ||
         s.unitId === 'bastion' ||
@@ -236,12 +265,13 @@ export class TacticalAI {
         const vip = enemyShips.find(
           (a) =>
             a.id !== s.id &&
-            UNITS[a.unitId].shipClass === 'capital' &&
-            (UNITS[a.unitId].hangars.length > 0 ||
-              a.unitId === 'imperator' ||
-              a.unitId === 'alpha' ||
-              a.unitId === 'resolute' ||
-              a.unitId === 'sovereign')
+            (UNITS[a.unitId].isCommandShip ||
+              (UNITS[a.unitId].shipClass === 'capital' &&
+                (UNITS[a.unitId].hangars.length > 0 ||
+                  a.unitId === 'imperator' ||
+                  a.unitId === 'alpha' ||
+                  a.unitId === 'resolute' ||
+                  a.unitId === 'sovereign')))
         );
         if (vip && (formation === 'screen' || def.shipClass === 'corvette')) {
           s.order = 'escort';
@@ -251,20 +281,25 @@ export class TacticalAI {
         }
       }
 
-      // Flanking / kiting / line engagement
+      // High-durability tank ships push forward to anchor the battle line; lighter ships skirmish flanks
       lineCount++;
-      if (plan === 'flank') {
+      if (isTank) {
+        s.order = 'attack';
+        s.orderTargetId = focusTarget.id;
+        s.orderX = focusTarget.x - dir * 420;
+        s.orderY = focusTarget.y + (s.id % 3 - 1) * 210;
+      } else if (plan === 'flank' || def.shipClass === 'frigate') {
         const flankOffsetY = s.id % 2 === 0 ? -520 : 520;
         s.order = 'attack';
         s.orderTargetId = focusTarget.id;
-        s.orderX = focusTarget.x;
-        s.orderY = Math.max(300, Math.min(3900, focusTarget.y + flankOffsetY));
+        s.orderX = focusTarget.x - dir * Math.max(460, maxRange * 0.72);
+        s.orderY = Math.max(300, Math.min(sim.worldH - 300, focusTarget.y + flankOffsetY));
       } else if (plan === 'kite') {
         s.order = 'attack';
         s.orderTargetId = focusTarget.id;
-        s.orderX = focusTarget.x - dir * 980;
+        s.orderX = focusTarget.x - dir * Math.max(820, maxRange * 0.85);
         s.orderY = s.y;
-      } else if (s.order === 'idle' || s.order === 'retreat') {
+      } else if (s.order === 'idle') {
         if (hpRatio > 0.5 || !enemyBase) {
           s.order = 'attack';
           s.orderTargetId = focusTarget.id;
@@ -287,7 +322,8 @@ export class TacticalAI {
 
   /**
    * Commands friendly ships that the player explicitly delegated to an Admiral
-   * inside the tactical battle scene.
+   * inside the tactical battle scene, following layered defense-line doctrine:
+   * tanks forward, long-range artillery & carriers rear, command ships backline, light ships skirmish.
    */
   private updateDelegatedPlayerShips(sim: BattleSimulation): void {
     const delegated = sim.ships.filter(
@@ -296,12 +332,13 @@ export class TacticalAI {
     if (delegated.length === 0) return;
 
     const visibleEnemies = sim.ships.filter(
-      (s) => s.faction === sim.enemyFaction && s.dyingTimer <= 0 && (s.detected || sim.revealAll)
+      (s) => s.faction !== sim.playerFaction && s.dyingTimer <= 0 && (s.detected || sim.revealAll)
     );
     const openZones = sim.captureZones.filter((z) => z.owner !== sim.playerFaction);
     const playerBase = sim.ships.find(
       (s) => s.faction === sim.playerFaction && UNITS[s.unitId].shipClass === 'base' && s.dyingTimer <= 0
     );
+    const dir = playerBase ? (playerBase.x < sim.worldW / 2 ? 1 : -1) : 1;
 
     const focusTarget =
       visibleEnemies.length > 0
@@ -318,32 +355,53 @@ export class TacticalAI {
           })[0]
         : null;
 
+    const playerPow = sim.getFleetPower(sim.playerFaction);
+    const hostilePow =
+      sim.getFleetPower(sim.enemyFaction) +
+      (sim.thirdFaction ? sim.getFleetPower(sim.thirdFaction) : 0);
+    const delegatedDefeatOdds = hostilePow / Math.max(1, playerPow + hostilePow);
+
     let zoneIdx = 0;
     for (const s of delegated) {
       const def = UNITS[s.unitId];
       if (!def || def.shipClass === 'base' || def.shipClass === 'structure' || def.isStarfighter) continue;
 
-      const hpRatio = s.hull / Math.max(1, s.maxHull);
-      const shieldRatio = s.maxShield > 0 ? s.shield / s.maxShield : 1;
+      // Forced retreat: never interrupt a ship already retreating to spawn
+      if (s.order === 'retreat') continue;
 
-      // Retreat severely damaged capitals/cruisers to recover shields
-      if ((def.shipClass === 'capital' || def.shipClass === 'cruiser') && hpRatio < 0.35 && shieldRatio < 0.15) {
+      // Firm commitment: delegated warships only retreat when defeat odds reach >= 80%
+      if (delegatedDefeatOdds >= 0.8 && !playerBase) {
         s.order = 'retreat';
-        s.orderX = playerBase ? playerBase.x + 280 : Math.max(260, s.x - 800);
+        s.orderX = s.spawnX ?? Math.max(260, s.x - dir * 800);
+        s.orderY = s.spawnY ?? s.y;
+        continue;
+      }
+
+      // Command ships stay well back behind the delegated line
+      if (def.isCommandShip) {
+        s.order = 'defend';
+        s.orderX = focusTarget ? Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * 1650)) : (playerBase ? playerBase.x + dir * 420 : s.x);
         s.orderY = playerBase ? playerBase.y : s.y;
         continue;
       }
 
-      // Carriers hold back and keep wings deployed
-      if (def.hangars.length > 0 && def.shipClass === 'capital') {
+      // ALL carrier-type ships stay rear and keep launching wings ahead
+      if (def.hangars.length > 0) {
         if (s.fightersRecalled) sim.launchAllWings(s);
         s.order = 'defend';
-        s.orderX = focusTarget ? Math.max(360, focusTarget.x - 1250) : playerBase ? playerBase.x + 620 : s.x;
+        s.orderX = focusTarget ? Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * 1450)) : (playerBase ? playerBase.x + dir * 620 : s.x);
         s.orderY = focusTarget ? s.y : playerBase?.y ?? s.y;
         continue;
       }
 
-      // Agile delegated ships contest open Skirmish capture zones
+      const maxRange = def.hardpoints.reduce((m, hp) => {
+        const w = WEAPONS[hp.weaponId];
+        return w && w.kind !== 'pointDefense' && w.kind !== 'flak' && w.range > m ? w.range : m;
+      }, 0);
+      const totalDurability = s.maxShield + s.maxArmor + s.maxHull;
+      const isTank = def.shipClass === 'capital' || (def.shipClass === 'cruiser' && totalDurability >= 1400);
+
+      // Agile skirmishers contest open capture zones or flank at safe range
       if (openZones.length > 0 && (def.shipClass === 'corvette' || def.shipClass === 'frigate') && zoneIdx < 3) {
         const z = openZones[zoneIdx % openZones.length];
         zoneIdx++;
@@ -356,8 +414,20 @@ export class TacticalAI {
       if (focusTarget) {
         s.order = 'attack';
         s.orderTargetId = focusTarget.id;
-        s.orderX = focusTarget.x;
-        s.orderY = focusTarget.y;
+        if (isTank) {
+          // High-durability ships form the front defensive line
+          s.orderX = Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * 420));
+          s.orderY = focusTarget.y + (s.id % 3 - 1) * 200;
+        } else if (maxRange >= 920) {
+          // Long-range weapon ships fire from rear standoff
+          s.orderX = Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * (maxRange * 0.88)));
+          s.orderY = s.y;
+        } else {
+          // Mid/light skirmishers angle around flanks at optimal weapon distance
+          const flankY = s.id % 2 === 0 ? -420 : 420;
+          s.orderX = Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * Math.max(480, maxRange * 0.72)));
+          s.orderY = Math.max(260, Math.min(sim.worldH - 260, focusTarget.y + flankY));
+        }
       } else if (openZones.length > 0) {
         const z = openZones[zoneIdx % openZones.length];
         zoneIdx++;

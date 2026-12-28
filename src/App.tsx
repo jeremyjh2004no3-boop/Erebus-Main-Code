@@ -46,7 +46,7 @@ import {
   stepCampaign,
 } from './engine/campaign';
 import { calculateFactionStorageCaps } from './engine/rules';
-import { BattleSimulation, WORLD_H, WORLD_W } from './engine/simulation';
+import { BattleSimulation, MAX_ACTIVE_WARSHIPS_PER_SIDE, WORLD_H, WORLD_W } from './engine/simulation';
 import { StrategicAI } from './ai/strategicAI';
 import { TacticalAI } from './ai/tacticalAI';
 import { BattleRenderer } from './render/battleRenderer';
@@ -71,6 +71,7 @@ import { CodexScreen } from './ui/CodexScreen';
 import type { CodexTabId } from './data/codex';
 import { GalaxyView } from './ui/GalaxyView';
 import { BattleHUD, type BattleHUDSnapshot } from './ui/BattleHUD';
+import { BattlePrepModal } from './ui/BattlePrepModal';
 import { PauseMenuModal, type PauseTab } from './ui/PauseMenuModal';
 import { GameOverModal } from './ui/GameOverModal';
 import { LoadingOverlay } from './ui/LoadingOverlay';
@@ -104,6 +105,10 @@ const EMPTY_HUD: BattleHUDSnapshot = {
   playerMorale: 100,
   playerAdmiralAlive: false,
   killCam: null,
+  playerReserveCount: 0,
+  enemyReserveCount: 0,
+  rearWaveTimer: 0,
+  maxActiveWarships: MAX_ACTIVE_WARSHIPS_PER_SIDE,
 };
 
 export default function App() {
@@ -127,6 +132,7 @@ export default function App() {
   const [, setCampaignTick] = useState<number>(0);
   const [hudSnap, setHudSnap] = useState<BattleHUDSnapshot>(EMPTY_HUD);
   const [battleOver, setBattleOver] = useState<boolean>(false);
+  const [battlePrepSectorId, setBattlePrepSectorId] = useState<string | null>(null);
   const [campaignWinner, setCampaignWinner] = useState<FactionId | null>(null);
   const [isTopDown, setIsTopDown] = useState<boolean>(false);
   const [killCamEnabled, setKillCamEnabled] = useState<boolean>(() => {
@@ -202,6 +208,7 @@ export default function App() {
   } | null>(null);
   const activeOrderModeRef = useRef<OrderType | null>(null);
   const campaignPausedRef = useRef<boolean>(false);
+  const battlePrepSectorIdRef = useRef<string | null>(null);
   const pauseMenuOpenRef = useRef<boolean>(false);
   const devModeEnabledRef = useRef<boolean>(false);
   const dirtyRef = useRef<boolean>(true);
@@ -260,6 +267,7 @@ export default function App() {
   screenRef.current = screen;
   activeOrderModeRef.current = activeOrderMode;
   campaignPausedRef.current = campaignPaused;
+  battlePrepSectorIdRef.current = battlePrepSectorId;
   pauseMenuOpenRef.current = pauseMenuOpen;
   devModeEnabledRef.current = devModeEnabled;
   qualityRef.current = quality;
@@ -459,6 +467,7 @@ export default function App() {
             boarded: p.boardedTimer > 0,
             commandBuffed: p.commandBuffTimer > 0,
             fightersRecalled: p.fightersRecalled,
+            reconMode: Boolean(p.reconMode),
             hasHangars: p.hangars.length > 0,
             activeFighters: activeF,
             maxFighters: maxF,
@@ -495,12 +504,17 @@ export default function App() {
       captureZones: sim.captureZones.map((z) => ({ ...z })),
       battleAdmirals: sim.getBattleAdmirals(sim.playerFaction),
       selectedDelegatedCount: selected.filter((s) => Boolean(s.delegatedAdmiralId)).length,
+      playerReserveCount: sim.reinforcementReserves[sim.playerFaction]?.length ?? 0,
+      enemyReserveCount: sim.reinforcementReserves[sim.enemyFaction]?.length ?? 0,
+      rearWaveTimer: Math.max(0, Math.ceil(sim.rearWaveTimer ?? 0)),
+      maxActiveWarships: MAX_ACTIVE_WARSHIPS_PER_SIDE,
       ...(() => {
         const ar = sim.canAutoResolve();
         return {
           canAutoResolve: ar.available && !sim.winner,
           autoResolveFavored: ar.favored,
           autoResolveRatio: ar.ratio,
+          autoResolveCooldownRemaining: ar.cooldownRemaining,
         };
       })(),
     });
@@ -657,6 +671,7 @@ export default function App() {
   }, [emitComms, faction, difficulty, runSceneTransition, seedCampaignTracker, syncBodyState]);
 
   const launchCampaignBattle = useCallback((sectorId: string) => {
+    setBattlePrepSectorId(null);
     const c = campaignRef.current;
     if (!c) return;
     const isThreeWay = c.pendingBattleKind === 'three_way' && Boolean(c.pendingBattleAiBattleId);
@@ -892,8 +907,14 @@ export default function App() {
       const curScreen = screenRef.current;
       let drew3d = false;
 
-      // Strategic campaign ticking when on Galaxy Map (paused during battles/gallery/title/menu!)
-      if (curScreen === 'galaxy' && campaignRef.current && !campaignPausedRef.current && !pauseMenuOpenRef.current) {
+      // Strategic campaign ticking when on Galaxy Map (paused during battles/prep/gallery/title/menu!)
+      if (
+        curScreen === 'galaxy' &&
+        campaignRef.current &&
+        !campaignPausedRef.current &&
+        !pauseMenuOpenRef.current &&
+        !battlePrepSectorIdRef.current
+      ) {
         const c = campaignRef.current;
         const scaledDt = rawDt * (c.speed ?? 1);
         const rivals = FACTION_IDS.filter((fid) => fid !== c.playerFaction);
@@ -902,7 +923,8 @@ export default function App() {
         strategicAIRef.current.updateDelegatedFriendlyFleets(c, scaledDt);
         const res = stepCampaign(c, scaledDt);
         if (c.pendingBattleSectorId) {
-          launchCampaignBattle(c.pendingBattleSectorId);
+          setBattlePrepSectorId(c.pendingBattleSectorId);
+          setCampaignTick((t) => t + 1);
         } else if (c.winner) {
           if (!campaignTrackerRef.current.winnerSent) {
             campaignTrackerRef.current.winnerSent = true;
@@ -1686,6 +1708,56 @@ export default function App() {
         />
       )}
 
+      {/* Galactic Conquest Battle Prep Overview */}
+      {screen === 'galaxy' && campaignRef.current && battlePrepSectorId && (
+        <BattlePrepModal
+          campaign={campaignRef.current}
+          sectorId={battlePrepSectorId}
+          onEnterBattle={() => {
+            const targetSector = battlePrepSectorId;
+            setBattlePrepSectorId(null);
+            launchCampaignBattle(targetSector);
+          }}
+          onWithdraw={() => {
+            const c = campaignRef.current;
+            if (c) {
+              const secId = c.pendingBattleSectorId;
+              const isDeepSpace = c.pendingBattleKind === 'deep_space' && Boolean(c.pendingBattleFleetIds);
+              const pFleet = isDeepSpace && c.pendingBattleFleetIds
+                ? c.fleets.find((f) => f.id === c.pendingBattleFleetIds![0])
+                : c.fleets.find((f) => f.faction === c.playerFaction && f.sectorId === secId && !f.movingToSectorId && !f.delegated);
+              if (pFleet) {
+                if (pFleet.movingToSectorId) {
+                  pFleet.movingToSectorId = null;
+                  pFleet.travelProgress = 0;
+                  if (pFleet.originSectorId) pFleet.sectorId = pFleet.originSectorId;
+                } else if (secId && c.sectors[secId]?.owner !== c.playerFaction) {
+                  const fallback =
+                    (pFleet.originSectorId && c.sectors[pFleet.originSectorId]?.owner === c.playerFaction
+                      ? pFleet.originSectorId
+                      : null) ??
+                    SECTOR_BY_ID[secId]?.neighbors.find((nb) => c.sectors[nb]?.owner === c.playerFaction) ??
+                    Object.keys(c.sectors).find((sid) => c.sectors[sid].owner === c.playerFaction);
+                  if (fallback) {
+                    pFleet.sectorId = fallback;
+                    pFleet.originSectorId = fallback;
+                  }
+                }
+              }
+              c.pendingBattleSectorId = null;
+              c.pendingBattleKind = undefined;
+              c.pendingBattleFleetIds = undefined;
+              c.pendingBattleEnemyFaction = undefined;
+              c.pendingBattleName = undefined;
+              c.pendingBattleAiBattleId = undefined;
+              saveCampaignToStorage(c);
+            }
+            setBattlePrepSectorId(null);
+            setCampaignTick((t) => t + 1);
+          }}
+        />
+      )}
+
       {/* Active Tactical Battle HUD */}
       {screen === 'battle' && (
         <div
@@ -1753,6 +1825,13 @@ export default function App() {
               if (s.fightersRecalled) sim.launchAllWings(s);
               else sim.recallAllWings(s);
             }
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          onToggleFighterRecon={() => {
+            const sim = simRef.current;
+            if (!sim) return;
+            sim.toggleFighterRecon();
             dirtyRef.current = true;
             pushHudSnapshot(sim);
           }}

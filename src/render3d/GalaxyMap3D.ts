@@ -207,6 +207,8 @@ interface SectorNodeRig {
   cloudMesh?: THREE.Mesh;
   sunMat?: THREE.ShaderMaterial;
   bhUpdate?: (t: number) => void;
+  satellites?: Array<{ mesh: THREE.Object3D; orbit: number; speed: number; phase: number; yOffset: number; tilt: number }>;
+  beaconLights?: Array<{ mat: THREE.MeshBasicMaterial; phase: number; baseOpacity: number }>;
   moons: MoonVisualRef[];
   radius: number;
   position: THREE.Vector3;
@@ -226,6 +228,8 @@ interface FleetMarkerRig {
   group: THREE.Group;
   hitMesh: THREE.Mesh;
   warpGlow: THREE.Sprite;
+  delegatedHalo?: THREE.Mesh;
+  delegated: boolean;
   faction: FactionId;
   compositionKey: string;
   formationRadius: number;
@@ -924,6 +928,8 @@ export class GalaxyMap3D {
       let bhUpdate: ((t: number) => void) | undefined;
       let cloudMesh: THREE.Mesh | undefined;
       let orbitRing: THREE.Object3D | undefined;
+      const satellites: Array<{ mesh: THREE.Object3D; orbit: number; speed: number; phase: number; yOffset: number; tilt: number }> = [];
+      const beaconLights: Array<{ mat: THREE.MeshBasicMaterial; phase: number; baseOpacity: number }> = [];
 
       if (archetype === 'black_hole') {
         const bh = createBlackHoleGroup(radius * 0.85);
@@ -1146,6 +1152,64 @@ export class GalaxyMap3D {
             outerBand.rotation.y = 0.24;
             planetGroup.add(outerBand);
           }
+        }
+        // Livelier planets: orbiting orbital traffic/satellites & blinking surface/orbital beacon lights
+        const satCount = archetype === 'fortified_world' || archetype === 'industrial_world' || archetype === 'verdant_world' ? 4 : 2;
+        const satBeaconColor =
+          archetype === 'fortified_world'
+            ? 0xf59e0b
+            : archetype === 'verdant_world'
+            ? 0x34d399
+            : archetype === 'industrial_world'
+            ? 0x38bdf8
+            : archetype === 'broken_planet'
+            ? 0xc084fc
+            : 0xe2e8f0;
+        for (let si = 0; si < satCount; si++) {
+          const satPivot = new THREE.Group();
+          const satBody = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.11 + (si % 2) * 0.04, 0),
+            new THREE.MeshBasicMaterial({ color: 0xcbd5e1 })
+          );
+          satPivot.add(satBody);
+          const bMat = new THREE.MeshBasicMaterial({
+            color: satBeaconColor,
+            transparent: true,
+            opacity: 0.85,
+          });
+          const bTip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), bMat);
+          bTip.position.y = 0.16;
+          satPivot.add(bTip);
+          group.add(satPivot);
+          satellites.push({
+            mesh: satPivot,
+            orbit: radius * (1.28 + si * 0.22),
+            speed: (si % 2 === 0 ? 1 : -1) * (0.45 + si * 0.16),
+            phase: idx * 1.1 + (si / satCount) * Math.PI * 2,
+            yOffset: ((si % 2 === 0 ? 1 : -1) * 0.35 + (si - 1) * 0.12) * radius * 0.35,
+            tilt: (si % 2 === 0 ? 0.18 : -0.22),
+          });
+          beaconLights.push({ mat: bMat, phase: idx * 0.7 + si * 1.9, baseOpacity: 0.85 });
+        }
+        // Equatorial orbital shimmer beacons anchored to the planet rotation frame
+        const eqBeacons = archetype === 'fortified_world' || archetype === 'industrial_world' || archetype === 'verdant_world' ? 6 : 3;
+        for (let bi = 0; bi < eqBeacons; bi++) {
+          const ang = (bi / eqBeacons) * Math.PI * 2 + idx * 0.5;
+          const lat = ((bi % 3) - 1) * 0.28;
+          const mat = new THREE.MeshBasicMaterial({
+            color: satBeaconColor,
+            transparent: true,
+            opacity: 0.65,
+          });
+          const pip = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), mat);
+          const rr = radius * 1.035;
+          pip.position.set(
+            Math.cos(ang) * Math.cos(lat) * rr,
+            Math.sin(lat) * rr,
+            Math.sin(ang) * Math.cos(lat) * rr
+          );
+          planetGroup.add(pip);
+          beaconLights.push({ mat, phase: idx * 1.3 + bi * 1.1, baseOpacity: 0.7 });
         }
       }
 
@@ -1413,6 +1477,8 @@ export class GalaxyMap3D {
         cloudMesh,
         sunMat,
         bhUpdate,
+        satellites,
+        beaconLights,
         moons,
         radius,
         position: pos,
@@ -1812,18 +1878,64 @@ export class GalaxyMap3D {
 
       activeIds.add(f.id);
       let rig = this.fleetMarkers.get(f.id);
-      const compositionKey = getFleetCompositionKey(f.ships);
-      if (!rig || rig.compositionKey !== compositionKey || rig.faction !== f.faction) {
+      const isDelegated = Boolean(f.delegated);
+      const compositionKey = `${getFleetCompositionKey(f.ships)}${isDelegated ? '|D' : '|P'}`;
+      if (!rig || rig.compositionKey !== compositionKey || rig.faction !== f.faction || rig.delegated !== isDelegated) {
         if (rig) {
           this.fleetGroup.remove(rig.group);
           disposeObject3D(rig.group);
         }
         const g = buildGalaxyFleetCluster(f.faction, f.ships);
         const formationRadius = Number(g.userData.formationRadius) || 2.8;
+        const fleetAccentHex = isDelegated
+          ? f.faction === 'thanaric'
+            ? 0xe87948
+            : f.faction === 'xyntaria'
+              ? 0xa3e635
+              : 0x2dd4bf
+          : f.faction === 'thanaric'
+            ? 0xfbbf24
+            : f.faction === 'xyntaria'
+              ? 0x34d399
+              : 0x38bdf8;
+
+        let delegatedHalo: THREE.Mesh | undefined;
+        if (isDelegated) {
+          const tintCol = new THREE.Color(fleetAccentHex);
+          g.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
+            const mat = obj.material;
+            if (mat instanceof THREE.MeshStandardMaterial) {
+              const cloned = mat.clone();
+              cloned.color.lerp(tintCol, 0.34);
+              cloned.emissive.lerp(tintCol, 0.28);
+              cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity, 0.38);
+              obj.material = cloned;
+            } else if (mat instanceof THREE.MeshBasicMaterial && mat.visible) {
+              const cloned = mat.clone();
+              cloned.color.lerp(tintCol, 0.38);
+              obj.material = cloned;
+            }
+          });
+          delegatedHalo = new THREE.Mesh(
+            new THREE.RingGeometry(Math.max(2.6, formationRadius * 0.88), Math.max(3.0, formationRadius * 1.02), 32),
+            new THREE.MeshBasicMaterial({
+              color: fleetAccentHex,
+              transparent: true,
+              opacity: 0.72,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          delegatedHalo.rotation.x = -Math.PI / 2;
+          delegatedHalo.position.y = -0.55;
+          g.add(delegatedHalo);
+        }
+
         const warpGlow = new THREE.Sprite(
           new THREE.SpriteMaterial({
             map: getRadialGlowTexture(),
-            color: f.faction === 'thanaric' ? 0xfbbf24 : f.faction === 'xyntaria' ? 0x34d399 : 0x38bdf8,
+            color: fleetAccentHex,
             transparent: true,
             opacity: 0.72,
             blending: THREE.AdditiveBlending,
@@ -1845,6 +1957,8 @@ export class GalaxyMap3D {
           group: g,
           hitMesh,
           warpGlow,
+          delegatedHalo,
+          delegated: isDelegated,
           faction: f.faction,
           compositionKey,
           formationRadius,
@@ -1895,6 +2009,18 @@ export class GalaxyMap3D {
         new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.6, roughness: 0.4 })
       );
       g.add(fort);
+    } else if (kind === 'military_academy') {
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.44, 0.22, 8),
+        new THREE.MeshStandardMaterial({ color: col, metalness: 0.6, roughness: 0.35 })
+      );
+      g.add(base);
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.52, 0.05, 6, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+      );
+      halo.rotation.x = Math.PI / 2;
+      g.add(halo);
     } else {
       const dish = new THREE.Mesh(
         new THREE.ConeGeometry(0.32, 0.48, 8),
@@ -2442,17 +2568,38 @@ export class GalaxyMap3D {
 
       // Animate worlds, stars, black hole, rings, moons & orbiting structures
       for (const rig of this.nodes.values()) {
-        rig.planetGroup.rotation.y = t * 0.08;
-        if (rig.cloudMesh) rig.cloudMesh.rotation.y = t * 0.045;
-        if (rig.orbitRing) rig.orbitRing.rotation.y = -t * 0.14;
+        rig.planetGroup.rotation.y = t * 0.085;
+        if (rig.cloudMesh) rig.cloudMesh.rotation.y = t * 0.055;
+        if (rig.orbitRing) {
+          rig.orbitRing.rotation.y = -t * 0.16;
+          rig.orbitRing.rotation.z = Math.sin(t * 0.25 + rig.position.x * 0.05) * 0.04;
+        }
         if (rig.sunMat) rig.sunMat.uniforms.uTime.value = t;
         if (rig.bhUpdate) rig.bhUpdate(t);
+        if (rig.satellites) {
+          for (const sat of rig.satellites) {
+            const ang = sat.phase + t * sat.speed;
+            sat.mesh.position.set(
+              Math.cos(ang) * sat.orbit,
+              sat.yOffset + Math.sin(ang * 1.0 + sat.tilt) * sat.orbit * Math.sin(sat.tilt) * 0.45,
+              Math.sin(ang) * sat.orbit
+            );
+            sat.mesh.rotation.y = -ang;
+          }
+        }
+        if (rig.beaconLights) {
+          for (const b of rig.beaconLights) {
+            const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * 2.8 + b.phase));
+            b.mat.opacity = b.baseOpacity * pulse;
+          }
+        }
         for (const m of rig.moons) {
           const ang = m.phase + t * m.speed;
           m.mesh.position.set(Math.cos(ang) * m.orbit, 0, Math.sin(ang) * m.orbit);
           m.mesh.rotation.y = t * 0.22;
         }
-        rig.structuresGroup.rotation.y = t * 0.32;
+        rig.structuresGroup.rotation.y = t * 0.34;
+        rig.structuresGroup.position.y = Math.sin(t * 0.9 + rig.position.z * 0.04) * 0.14;
         if (rig.selectRing.visible) {
           rig.selectRing.rotation.z = t * 0.4;
         }
@@ -2519,9 +2666,10 @@ export class GalaxyMap3D {
           if (shouldSpawnWarp) {
             const isTh = f.faction === 'thanaric';
             const isXy = f.faction === 'xyntaria';
-            const cr = isTh ? 1.0 : isXy ? 0.22 : 0.26;
-            const cg = isTh ? 0.74 : isXy ? 0.92 : 0.82;
-            const cb = isTh ? 0.28 : isXy ? 0.48 : 1.0;
+            const isDel = Boolean(f.delegated);
+            const cr = isDel ? (isTh ? 0.91 : isXy ? 0.64 : 0.18) : (isTh ? 1.0 : isXy ? 0.22 : 0.26);
+            const cg = isDel ? (isTh ? 0.47 : isXy ? 0.90 : 0.83) : (isTh ? 0.74 : isXy ? 0.92 : 0.82);
+            const cb = isDel ? (isTh ? 0.28 : isXy ? 0.21 : 0.75) : (isTh ? 0.28 : isXy ? 0.48 : 1.0);
             const sparkCount = Math.min(6, Math.max(2, Math.ceil(rig.shipCount / 4)));
             const spread = Math.max(1.6, rig.formationRadius * 0.62);
             for (let k = 0; k < sparkCount; k++) {

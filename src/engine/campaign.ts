@@ -54,10 +54,18 @@ import {
   getFleetAdmiralIds,
   getFleetCommandCap,
   isAdmiralRoleUnlocked,
+  MAX_ADMIRALS_PER_FLEET,
   syncFleetAdmiralFields,
 } from './admirals';
 import { audio } from './audio';
-import { BattleSimulation, WORLD_H, WORLD_W, type BattleResearchBonus, type BattleSummary } from './simulation';
+import {
+  BattleSimulation,
+  MAX_ACTIVE_WARSHIPS_PER_SIDE,
+  WORLD_H,
+  WORLD_W,
+  type BattleResearchBonus,
+  type BattleSummary,
+} from './simulation';
 
 const STORAGE_KEY = 'erebus_conflict_campaign_save_v1';
 
@@ -480,8 +488,8 @@ export function recruitAdmiral(
   const sec = state.sectors[sectorId];
   if (!sec || sec.owner !== faction) return { error: 'Sector not controlled.' };
   if (sec.isBesieged) return { error: 'Cannot recruit while planet is besieged.' };
-  if (!sec.hasBase && !sec.structures.includes('orbital_shipyard')) {
-    return { error: 'Requires Home Base or Orbital Shipyard.' };
+  if (!sec.hasBase && !sec.structures.includes('military_academy')) {
+    return { error: 'Requires Home Base or a Military Academy on this planet.' };
   }
 
   if (state.credits[faction] < profile.hireCost) {
@@ -736,6 +744,119 @@ export function queueMoonUpgrade(state: CampaignState, faction: FactionId, moonI
   return null;
 }
 
+/** Sells surplus Aluminum/Alloys for Credits at the galactic exchange. */
+export function tradeAlloysForCredits(
+  state: CampaignState,
+  faction: FactionId,
+  amount: number
+): string | null {
+  const cfg = ECONOMY_CONFIG.alloyActions;
+  const isBulk = amount >= cfg.sellBulkAmount;
+  const sellQty = isBulk ? cfg.sellBulkAmount : cfg.sellSmallAmount;
+  const gainCr = isBulk ? cfg.sellBulkCredits : cfg.sellSmallCredits;
+  if ((state.alloys?.[faction] ?? 0) < sellQty) return `Need ${sellQty} Al.`;
+  const caps = calculateFactionStorageCaps(state, faction);
+  state.alloys[faction] -= sellQty;
+  state.credits[faction] = Math.min(caps.creditCap, state.credits[faction] + gainCr);
+  return null;
+}
+
+/** Purchases Aluminum/Alloys with Credits. */
+export function buyAlloysWithCredits(
+  state: CampaignState,
+  faction: FactionId
+): string | null {
+  const cfg = ECONOMY_CONFIG.alloyActions;
+  if (state.credits[faction] < cfg.buyCreditCost) return `Need ${cfg.buyCreditCost} Cr.`;
+  const caps = calculateFactionStorageCaps(state, faction);
+  if ((state.alloys?.[faction] ?? 0) >= caps.alloyCap) return 'Aluminum depot is full.';
+  state.credits[faction] -= cfg.buyCreditCost;
+  state.alloys[faction] = Math.min(caps.alloyCap, (state.alloys[faction] ?? 0) + cfg.buyAmount);
+  return null;
+}
+
+/** Instantly performs Aluminum-funded field repairs & subsystem refits on a fleet anywhere. */
+export function repairFleetWithAlloys(
+  state: CampaignState,
+  fleetId: string
+): string | null {
+  const fleet = state.fleets.find((f) => f.id === fleetId);
+  if (!fleet) return 'Fleet not found.';
+  if (fleet.delegated) return 'Deactivate Autonomous AI first.';
+  const cost = ECONOMY_CONFIG.alloyActions.fieldRepairCost;
+  if ((state.alloys?.[fleet.faction] ?? 0) < cost) return `Need ${cost} Al.`;
+  const needsRepair = fleet.ships.some(
+    (s) => s.hullRatio < 0.99 || s.armorRatio < 0.99 || s.shieldRatio < 0.99 || s.subsystemEngine < 99 || s.subsystemWeapon < 99
+  );
+  if (!needsRepair) return 'Fleet is already at full integrity.';
+  state.alloys[fleet.faction] -= cost;
+  for (const s of fleet.ships) {
+    s.hullRatio = Math.min(1, s.hullRatio + 0.35);
+    s.armorRatio = Math.min(1, s.armorRatio + 0.5);
+    s.shieldRatio = 1;
+    s.subsystemEngine = Math.min(100, s.subsystemEngine + 50);
+    s.subsystemWeapon = Math.min(100, s.subsystemWeapon + 50);
+  }
+  return null;
+}
+
+/** Spends pure Aluminum/Alloys to reinforce a friendly starbase and push back siege progress. */
+export function fortifySectorWithAlloys(
+  state: CampaignState,
+  faction: FactionId,
+  sectorId: string
+): string | null {
+  const sec = state.sectors[sectorId];
+  if (!sec || sec.owner !== faction) return 'Sector not controlled.';
+  const cost = ECONOMY_CONFIG.alloyActions.fortifyBaseCost;
+  if ((state.alloys?.[faction] ?? 0) < cost) return `Need ${cost} Al.`;
+  const canHealBase = sec.hasBase && (sec.baseHpRatio ?? 1) < 0.99;
+  const canEaseSiege = Boolean(sec.isBesieged && (sec.siegeProgress ?? 0) > 0);
+  if (!canHealBase && !canEaseSiege) return 'Base is already at full strength.';
+  state.alloys[faction] -= cost;
+  if (sec.hasBase) sec.baseHpRatio = Math.min(1, (sec.baseHpRatio ?? 1) + 0.4);
+  if (sec.siegeProgress) sec.siegeProgress = Math.max(0, sec.siegeProgress - 25);
+  return null;
+}
+
+/** Fabricates a faction Corvette using pure Aluminum/Alloys (0 Credits) into a stationed Admiral fleet. */
+export function buildAlloyCorvette(
+  state: CampaignState,
+  faction: FactionId,
+  sectorId: string
+): string | null {
+  const sec = state.sectors[sectorId];
+  if (!sec || sec.owner !== faction) return 'Sector not controlled.';
+  if (sec.isBesieged) return 'Cannot fabricate while sector is besieged.';
+  if (!sec.hasBase && !sec.structures.includes('orbital_shipyard')) {
+    return 'Requires Home Base or Orbital Shipyard.';
+  }
+  const cost = ECONOMY_CONFIG.alloyActions.corvetteFabricateCost;
+  if ((state.alloys?.[faction] ?? 0) < cost) return `Need ${cost} Al.`;
+  const unitId = faction === 'thanaric' ? 'sentinel' : faction === 'xyntaria' ? 'swift' : 'wasp';
+  const def = UNITS[unitId];
+  if (!def) return 'Corvette blueprint unavailable.';
+  const supply = ECONOMY_CONFIG.supplyOverrides[unitId] ?? def.fleetSupply;
+  const host = findAvailableAdmiralFleet(state, faction, sectorId, supply);
+  if (!host.fleet) {
+    if (host.blockedByDelegation) return 'Deactivate Autonomous AI on stationed fleets first.';
+    return host.hasAnyAdmiralFleet
+      ? 'No stationed Admiral fleet has enough spare command cap.'
+      : 'Employ an Admiral at this planet first.';
+  }
+  state.alloys[faction] -= cost;
+  host.fleet.ships.push({
+    id: uid('sh'),
+    unitId,
+    hullRatio: 1,
+    armorRatio: 1,
+    shieldRatio: 1,
+    subsystemEngine: 100,
+    subsystemWeapon: 100,
+  });
+  return null;
+}
+
 export function raidMoon(state: CampaignState, faction: FactionId, moonId: string): string | null {
   const mDef = MOON_BY_ID[moonId];
   const mState = state.moons?.[moonId];
@@ -952,17 +1073,26 @@ export function combineFleetsInSector(
     (primaryFleetId ? stationary.find((f) => f.id === primaryFleetId) : undefined) ?? stationary[0];
   const mergedAdmIds = [...getFleetAdmiralIds(primary)];
 
+  let mergedAny = false;
+  let skippedForCap = false;
   for (const other of stationary) {
     if (other.id === primary.id) continue;
-    primary.ships.push(...other.ships);
-    for (const aid of getFleetAdmiralIds(other)) {
-      if (!mergedAdmIds.includes(aid)) mergedAdmIds.push(aid);
+    const otherNewAdms = getFleetAdmiralIds(other).filter((id) => !mergedAdmIds.includes(id));
+    if (mergedAdmIds.length + otherNewAdms.length > MAX_ADMIRALS_PER_FLEET) {
+      skippedForCap = true;
+      continue;
     }
+    primary.ships.push(...other.ships);
+    mergedAdmIds.push(...otherNewAdms);
     // Re-point any queued units targeting the merged fleet
     for (const item of state.buildQueues[faction] ?? []) {
       if (item.targetFleetId === other.id) item.targetFleetId = primary.id;
     }
     state.fleets = state.fleets.filter((f) => f.id !== other.id);
+    mergedAny = true;
+  }
+  if (!mergedAny && skippedForCap) {
+    return `Fleet limit is ${MAX_ADMIRALS_PER_FLEET} Admirals max per fleet.`;
   }
   syncFleetAdmiralFields(primary, mergedAdmIds);
   if (faction === state.playerFaction) {
@@ -1643,8 +1773,35 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
     const cmdShips = fleet.ships.filter((sc) => Boolean(UNITS[sc.unitId]?.isCommandShip));
     const lineShips = fleet.ships.filter((sc) => !UNITS[sc.unitId]?.isCommandShip);
 
+    // Cap active deployment to 40 warships per side; overflow enters Total War rear reserve queue
+    const classOrder: Record<string, number> = {
+      capital: 0,
+      cruiser: 1,
+      frigate: 2,
+      corvette: 3,
+    };
+    const sortedLine = [...lineShips].sort(
+      (a, b) => (classOrder[UNITS[a.unitId]?.shipClass ?? ''] ?? 9) - (classOrder[UNITS[b.unitId]?.shipClass ?? ''] ?? 9)
+    );
+    let spawnedWarships = 0;
+
     // Command Ships default to backline behind main line formation
     cmdShips.forEach((sc, cIdx) => {
+      const admId = sc.admiralId ?? getFleetAdmiralIds(fleet)[cIdx] ?? null;
+      if (spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+        sim.enqueueReserveShip(faction, {
+          unitId: sc.unitId,
+          campaignShipId: sc.id,
+          hullRatio: sc.hullRatio,
+          armorRatio: sc.armorRatio,
+          shieldRatio: sc.shieldRatio,
+          subsystemEngine: sc.subsystemEngine,
+          subsystemWeapon: sc.subsystemWeapon,
+          admiralId: admId,
+        });
+        return;
+      }
+      spawnedWarships++;
       const sx = sideX - dir * 320;
       const sy = WORLD_H / 2 + (cIdx - (cmdShips.length - 1) / 2) * 260;
       sim.spawnShip(sc.unitId, faction, sx, sy, dir === 1 ? 0 : Math.PI, {
@@ -1654,13 +1811,26 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
         shieldRatio: sc.shieldRatio,
         subsystemEngine: sc.subsystemEngine,
         subsystemWeapon: sc.subsystemWeapon,
-        admiralId: sc.admiralId ?? getFleetAdmiralIds(fleet)[cIdx] ?? null,
+        admiralId: admId,
       });
     });
 
-    lineShips.forEach((sc, idx) => {
+    sortedLine.forEach((sc, idx) => {
       const def = UNITS[sc.unitId];
       if (!def) return;
+      if (!def.isStarfighter && spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+        sim.enqueueReserveShip(faction, {
+          unitId: sc.unitId,
+          campaignShipId: sc.id,
+          hullRatio: sc.hullRatio,
+          armorRatio: sc.armorRatio,
+          shieldRatio: sc.shieldRatio,
+          subsystemEngine: sc.subsystemEngine,
+          subsystemWeapon: sc.subsystemWeapon,
+        });
+        return;
+      }
+      if (!def.isStarfighter) spawnedWarships++;
       const row = idx % 6;
       const col = Math.floor(idx / 6);
       const sx = sideX + dir * (220 + col * 190);
@@ -1768,7 +1938,33 @@ export function buildDeepSpaceBattle(
     const cmdShips = fleet.ships.filter((sc) => Boolean(UNITS[sc.unitId]?.isCommandShip));
     const lineShips = fleet.ships.filter((sc) => !UNITS[sc.unitId]?.isCommandShip);
 
+    const classOrder: Record<string, number> = {
+      capital: 0,
+      cruiser: 1,
+      frigate: 2,
+      corvette: 3,
+    };
+    const sortedLine = [...lineShips].sort(
+      (a, b) => (classOrder[UNITS[a.unitId]?.shipClass ?? ''] ?? 9) - (classOrder[UNITS[b.unitId]?.shipClass ?? ''] ?? 9)
+    );
+    let spawnedWarships = 0;
+
     cmdShips.forEach((sc, cIdx) => {
+      const admId = sc.admiralId ?? getFleetAdmiralIds(fleet)[cIdx] ?? null;
+      if (spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+        sim.enqueueReserveShip(faction, {
+          unitId: sc.unitId,
+          campaignShipId: sc.id,
+          hullRatio: sc.hullRatio,
+          armorRatio: sc.armorRatio,
+          shieldRatio: sc.shieldRatio,
+          subsystemEngine: sc.subsystemEngine,
+          subsystemWeapon: sc.subsystemWeapon,
+          admiralId: admId,
+        });
+        return;
+      }
+      spawnedWarships++;
       const sx = sideX - dir * 320;
       const sy = WORLD_H / 2 + (cIdx - (cmdShips.length - 1) / 2) * 260;
       sim.spawnShip(sc.unitId, faction, sx, sy, dir === 1 ? 0 : Math.PI, {
@@ -1778,13 +1974,26 @@ export function buildDeepSpaceBattle(
         shieldRatio: sc.shieldRatio,
         subsystemEngine: sc.subsystemEngine,
         subsystemWeapon: sc.subsystemWeapon,
-        admiralId: sc.admiralId ?? getFleetAdmiralIds(fleet)[cIdx] ?? null,
+        admiralId: admId,
       });
     });
 
-    lineShips.forEach((sc, idx) => {
+    sortedLine.forEach((sc, idx) => {
       const def = UNITS[sc.unitId];
       if (!def) return;
+      if (!def.isStarfighter && spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+        sim.enqueueReserveShip(faction, {
+          unitId: sc.unitId,
+          campaignShipId: sc.id,
+          hullRatio: sc.hullRatio,
+          armorRatio: sc.armorRatio,
+          shieldRatio: sc.shieldRatio,
+          subsystemEngine: sc.subsystemEngine,
+          subsystemWeapon: sc.subsystemWeapon,
+        });
+        return;
+      }
+      if (!def.isStarfighter) spawnedWarships++;
       const row = idx % 6;
       const col = Math.floor(idx / 6);
       const sx = sideX + dir * (240 + col * 195);
@@ -1964,9 +2173,24 @@ export function buildThreeWayBattle(state: CampaignState, battle: ActiveAiBattle
     facingAngle: number,
     isPlayerSide: boolean
   ) => {
+    let spawnedWarships = 0;
     ships.forEach((sc, idx) => {
       const def = UNITS[sc.unitId];
       if (!def) return;
+      if (!def.isStarfighter && spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+        sim.enqueueReserveShip(faction, {
+          unitId: sc.unitId,
+          campaignShipId: sc.id,
+          hullRatio: sc.hullRatio,
+          armorRatio: sc.armorRatio,
+          shieldRatio: sc.shieldRatio,
+          subsystemEngine: sc.subsystemEngine,
+          subsystemWeapon: sc.subsystemWeapon,
+          admiralId: sc.admiralId ?? null,
+        });
+        return;
+      }
+      if (!def.isStarfighter) spawnedWarships++;
       const row = idx % 5;
       const col = Math.floor(idx / 5);
       const sx = cx + Math.cos(facingAngle + Math.PI / 2) * (row - 2) * 235 - Math.cos(facingAngle) * col * 210;

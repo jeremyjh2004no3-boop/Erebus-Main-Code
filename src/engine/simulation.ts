@@ -61,8 +61,22 @@ import {
 
 export const WORLD_W = 8400;
 export const WORLD_H = 5000;
+export const MAX_ACTIVE_WARSHIPS_PER_SIDE = 40;
+export const REINFORCEMENT_WAVE_INTERVAL_SEC = 90;
+export const REINFORCEMENT_CASUALTY_DELAY_SEC = 8;
 const MAX_PARTICLES = 1400;
 const MAX_TRAIL_POINTS = 20;
+
+export interface ReserveShipEntry {
+  unitId: string;
+  campaignShipId?: string;
+  hullRatio?: number;
+  armorRatio?: number;
+  shieldRatio?: number;
+  subsystemEngine?: number;
+  subsystemWeapon?: number;
+  admiralId?: string | null;
+}
 
 export interface TurretState {
   weaponId: string;
@@ -185,8 +199,17 @@ export interface ShipEntity {
   admiralId?: string | null;
   /** True when this vessel is a Total War-style Admiral Command Ship. */
   isCommandShip?: boolean;
+  /** Visual scale multiplier for Command Ships based on Admiral hierarchy tier. */
+  commandTierScale?: number;
+  /** Stat multiplier (+10% all stats except speed per higher hierarchy tier). */
+  commandStatMult?: number;
   /** When set on a player ship, this Admiral's autonomous battle AI commands this vessel. */
   delegatedAdmiralId?: string | null;
+  /** World coordinates where this unit spawned (forced destination for retreating warships). */
+  spawnX?: number;
+  spawnY?: number;
+  /** When true on a starfighter or carrier, wings leave home-ship patrol to recon while keeping safe range from enemies. */
+  reconMode?: boolean;
 }
 
 export interface CaptureZone {
@@ -401,6 +424,9 @@ export class BattleSimulation {
   public reinforcementWaveCount: Record<FactionId, number> = makeFactionRecord(() => 0);
   public reinforcementTimer: number = BATTLE_CONFIG.reinforcements.waveIntervalSec;
   public reinforcementPool: Record<FactionId, string[]> = makeFactionRecord(() => []);
+  public reinforcementReserves: Record<FactionId, ReserveShipEntry[]> = makeFactionRecord(() => []);
+  public rearWaveTimer: number = REINFORCEMENT_WAVE_INTERVAL_SEC;
+  public reserveDripTimer: number = REINFORCEMENT_CASUALTY_DELAY_SEC;
   public isSkirmishLoadoutBattle = false;
   public skirmishLoadouts: Record<FactionId, string[]> = makeFactionRecord(() => []);
   public skirmishReinforceCooldown: Record<FactionId, number> = makeFactionRecord(() => 0);
@@ -571,9 +597,14 @@ export class BattleSimulation {
     if (!def) return null;
     const res = this.research[faction];
     const poolMult = BATTLE_CONFIG.poolScaleByClass[def.shipClass] ?? 1.0;
-    const maxShield = Math.round(def.maxShield * (1 + res.shieldBonus) * poolMult);
-    const maxArmor = Math.round(def.maxArmor * (1 + res.armorBonus) * poolMult);
-    const maxHull = Math.round(def.maxHull * poolMult);
+    // Command Ships scale visually larger and gain +10% to all stats except speed per higher hierarchy tier
+    const admProfile = def.isCommandShip && opts.admiralId ? getAdmiralProfile(opts.admiralId) : null;
+    const rankTier = admProfile?.rankTier ?? 1;
+    const commandStatMult = def.isCommandShip ? 1 + (rankTier - 1) * 0.1 : 1.0;
+    const commandTierScale = def.isCommandShip ? 1 + (rankTier - 1) * 0.15 : 1.0;
+    const maxShield = Math.round(def.maxShield * (1 + res.shieldBonus) * poolMult * commandStatMult);
+    const maxArmor = Math.round(def.maxArmor * (1 + res.armorBonus) * poolMult * commandStatMult);
+    const maxHull = Math.round(def.maxHull * poolMult * commandStatMult);
 
     const turrets: TurretState[] = def.hardpoints.map((hp) => ({
       weaponId: hp.weaponId,
@@ -670,6 +701,11 @@ export class BattleSimulation {
       lastAttackerId: null,
       admiralId: opts.admiralId ?? null,
       isCommandShip: Boolean(def.isCommandShip),
+      commandTierScale,
+      commandStatMult,
+      spawnX: x,
+      spawnY: y,
+      reconMode: false,
     };
 
     this.ships.push(ship);
@@ -1164,6 +1200,11 @@ export class BattleSimulation {
     const slotMap = new Map(slotList.map((sl) => [sl.id, sl]));
 
     movable.forEach((s) => {
+      const def = UNITS[s.unitId];
+      // Retreating warships are forced to return all the way to their spawn area — cannot stop halfway
+      if (!def.isStarfighter && s.order === 'retreat' && order !== 'retreat') {
+        return;
+      }
       // Manual player orders reclaim control from delegated sub-commander AI
       if (isPlayerGroup && ships === undefined && s.delegatedAdmiralId) {
         s.delegatedAdmiralId = null;
@@ -1176,8 +1217,9 @@ export class BattleSimulation {
         s.orderY = Math.max(110, Math.min(WORLD_H - 110, slot ? slot.y : wy));
         s.desiredHeading = slot ? slot.heading : groupHeading;
       } else if (order === 'retreat') {
-        s.orderX = wx;
-        s.orderY = wy;
+        const base = this.ships.find((b) => b.faction === s.faction && UNITS[b.unitId].shipClass === 'base' && b.dyingTimer <= 0);
+        s.orderX = base ? base.x + (base.x < this.worldW / 2 ? 280 : -280) : (s.spawnX ?? wx);
+        s.orderY = base ? base.y : (s.spawnY ?? wy);
         // Retreating takes time (turning/spooling hyperdrive) and exposes rear engines
         s.retreatTimer = Math.max(
           s.retreatTimer,
@@ -1207,6 +1249,43 @@ export class BattleSimulation {
   public saveControlGroup(num: number): void {
     const ids = this.getSelectedShips().map((s) => s.id);
     if (ids.length > 0) this.controlGroups[num] = ids;
+  }
+
+  /** Toggles starfighter recon mode (leave home-ship patrol and scout while keeping safe distance from enemies). */
+  public toggleFighterRecon(ships?: ShipEntity[]): boolean {
+    const group = ships ?? this.getSelectedShips();
+    if (group.length === 0) return false;
+    const affected: ShipEntity[] = [];
+    for (const s of group) {
+      const def = UNITS[s.unitId];
+      if (def.isStarfighter) {
+        affected.push(s);
+      } else if (s.hangars.length > 0) {
+        for (const h of s.hangars) {
+          for (const fid of h.activeIds) {
+            const f = this.getShip(fid);
+            if (f && f.dyingTimer <= 0) affected.push(f);
+          }
+        }
+      }
+    }
+    if (affected.length === 0) return false;
+    const nextVal = !affected.every((s) => Boolean(s.reconMode));
+    for (const s of affected) {
+      s.reconMode = nextVal;
+      if (nextVal) {
+        s.order = 'move';
+        s.orderTargetId = null;
+      } else if (s.carrierId !== null) {
+        s.order = 'escort';
+        s.orderTargetId = s.carrierId;
+      }
+    }
+    for (const c of group) {
+      if (c.hangars.length > 0) c.reconMode = nextVal;
+    }
+    audio.playOrderConfirm();
+    return nextVal;
   }
 
   public recallControlGroup(num: number): boolean {
@@ -1265,14 +1344,82 @@ export class BattleSimulation {
     this.checkWinCondition(clampedDt);
   }
 
+  public getActiveWarshipCount(faction: FactionId): number {
+    let count = 0;
+    for (const s of this.ships) {
+      if (s.faction !== faction || s.dyingTimer > 0) continue;
+      const def = UNITS[s.unitId];
+      if (!def || def.isStarfighter || def.shipClass === 'base' || def.shipClass === 'structure') continue;
+      count++;
+    }
+    return count;
+  }
+
+  public enqueueReserveShip(faction: FactionId, entry: ReserveShipEntry): void {
+    this.reinforcementReserves[faction].push(entry);
+  }
+
+  public deployFromReserves(faction: FactionId, maxCount = MAX_ACTIVE_WARSHIPS_PER_SIDE): number {
+    const queue = this.reinforcementReserves[faction];
+    if (!queue || queue.length === 0) return 0;
+    const openSlots = Math.max(0, MAX_ACTIVE_WARSHIPS_PER_SIDE - this.getActiveWarshipCount(faction));
+    const count = Math.min(openSlots, maxCount, queue.length);
+    if (count <= 0) return 0;
+
+    const isPlayer = faction === this.playerFaction;
+    const isThird = this.isThreeWay && this.thirdFaction === faction;
+    const dir = isPlayer ? 1 : -1;
+    const edgeX = isThird ? this.worldW / 2 : isPlayer ? 240 : this.worldW - 240;
+    const baseY = isThird ? this.worldH - 260 : this.worldH / 2;
+    const heading = isThird ? -Math.PI / 2 : isPlayer ? 0 : Math.PI;
+
+    let deployed = 0;
+    for (let i = 0; i < count; i++) {
+      const entry = queue.shift()!;
+      const def = UNITS[entry.unitId];
+      if (!def) continue;
+      const jitterY = isThird ? 0 : (Math.random() - 0.5) * Math.min(1800, this.worldH * 0.45);
+      const jitterX = isThird ? (Math.random() - 0.5) * Math.min(1800, this.worldW * 0.35) : 0;
+      const sx = Math.max(180, Math.min(this.worldW - 180, edgeX + jitterX));
+      const sy = Math.max(220, Math.min(this.worldH - 220, baseY + jitterY));
+      const ship = this.spawnShip(entry.unitId, faction, sx, sy, heading, {
+        campaignShipId: entry.campaignShipId,
+        hullRatio: entry.hullRatio,
+        armorRatio: entry.armorRatio,
+        shieldRatio: entry.shieldRatio,
+        subsystemEngine: entry.subsystemEngine,
+        subsystemWeapon: entry.subsystemWeapon,
+        admiralId: entry.admiralId,
+      });
+      if (ship) {
+        ship.order = 'move';
+        ship.orderX = isThird ? sx : sx + dir * 560;
+        ship.orderY = isThird ? sy - 560 : sy;
+        this.rings.push({
+          x: sx,
+          y: sy,
+          radius: 18,
+          maxRadius: Math.max(120, def.radius * 3.0),
+          color: isPlayer ? '#38bdf8' : isThird ? '#34d399' : '#f87171',
+          life: 0.75,
+          maxLife: 0.75,
+          width: 3,
+        });
+        deployed++;
+      }
+    }
+    if (deployed > 0 && isPlayer) audio.playReinforcementHorn();
+    return deployed;
+  }
+
   /**
    * Summons a reinforcement ship from the faction's chosen 10-ship Skirmish loadout
-   * near the backline using live Battle Credits.
+   * near the backline using live Battle Credits. Excess beyond 40 active warships queues into Rear Reserves.
    */
   public summonSkirmishReinforcement(
     faction: FactionId,
     unitId: string,
-  ): { ship?: ShipEntity; error?: string } {
+  ): { ship?: ShipEntity; queued?: boolean; error?: string } {
     if (this.winner) return { error: 'Battle already concluded.' };
     if (!this.isSkirmishLoadoutBattle) return { error: 'Reinforcements only available in Skirmish Loadout mode.' };
     const deck = this.skirmishLoadouts[faction] ?? [];
@@ -1283,6 +1430,10 @@ export class BattleSimulation {
 
     this.credits[faction] -= def.cost;
     const isPlayer = faction === this.playerFaction;
+    if (!def.isStarfighter && this.getActiveWarshipCount(faction) >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+      this.enqueueReserveShip(faction, { unitId });
+      return { queued: true };
+    }
     const base = this.ships.find((s) => s.faction === faction && UNITS[s.unitId].shipClass === 'base' && s.dyingTimer <= 0);
     const dir = isPlayer ? 1 : -1;
     const spawnX = Math.max(220, Math.min(WORLD_W - 220, (base ? base.x : isPlayer ? 520 : WORLD_W - 520) + dir * 240));
@@ -1764,19 +1915,16 @@ export class BattleSimulation {
           }
         }
 
-        // Rebuild missing craft automatically when resources allow (or free-ish for Revered bomber fab)
+        // All carrier-type ships slowly rebuild starfighters continuously so they keep launching wings
         const total = h.dockedCount + h.activeIds.length;
         if (total < h.maxCount && this.fighterAutoRebuild) {
-          const cost = isRevered ? Math.round(h.rebuildCost * 0.5) : h.rebuildCost;
-          if (this.credits[s.faction] >= cost) {
-            h.rebuildTimer += dt;
-            if (h.rebuildTimer >= h.rebuildTime) {
-              h.rebuildTimer = 0;
-              this.credits[s.faction] -= cost;
-              h.dockedCount++;
-              if (!s.fightersRecalled) {
-                this.launchAllWings(s);
-              }
+          const buildDuration = isRevered ? h.rebuildTime * 0.85 : Math.max(8, h.rebuildTime * 1.15);
+          h.rebuildTimer += dt;
+          if (h.rebuildTimer >= buildDuration) {
+            h.rebuildTimer = 0;
+            h.dockedCount++;
+            if (!s.fightersRecalled) {
+              this.launchAllWings(s);
             }
           }
         } else {
@@ -1872,13 +2020,13 @@ export class BattleSimulation {
         continue;
       }
 
-      // Shield regeneration (faster when ship pulls out of the line / retreats!)
-      const outOfLine = s.order === 'retreat' || s.timeSinceHit >= BATTLE_CONFIG.outOfLineShieldRegenDelay + 2.5;
+      // Shield regeneration: strictly requires 10s without combat hits (no immediate regen while retreating)
+      const outOfLine = s.timeSinceHit >= BATTLE_CONFIG.outOfLineShieldRegenDelay + 2.5;
       const regenBonus = s.shieldProjectBonus + (outOfLine ? def.shieldRegenRate * (BATTLE_CONFIG.outOfLineShieldRegenMult - 1) : 0);
       s.shield = updateShieldRegen(
         s.shield,
         s.maxShield,
-        def.shieldRegenRate,
+        def.shieldRegenRate * (s.commandStatMult ?? 1),
         s.timeSinceHit,
         dt,
         regenBonus
@@ -2058,15 +2206,43 @@ export class BattleSimulation {
       if (maxRange <= 0) maxRange = 460;
 
       const isCarrierOrArtillery =
+        def.hangars.length > 0 ||
         def.id === 'imperator' ||
         def.id === 'aurelius' ||
         def.id === 'revered' ||
         def.id === 'alpha' ||
         def.id === 'resolute' ||
         def.id === 'striker';
-      const standoff = isCarrierOrArtillery ? maxRange * 0.92 : def.shipClass === 'capital' || def.shipClass === 'cruiser' ? maxRange * 0.78 : maxRange * 0.68;
+      const standoff = isCarrierOrArtillery ? maxRange * 0.96 : def.shipClass === 'capital' || def.shipClass === 'cruiser' ? maxRange * 0.78 : maxRange * 0.68;
 
-      if (s.order === 'escort' && s.orderTargetId !== null) {
+      if (def.isStarfighter && s.reconMode && !s.rearming && s.order !== 'retreat') {
+        // Recon doctrine: roam ahead/flanks to reveal fog of war while actively keeping safe standoff from enemies
+        const enemies = this.ships.filter((e) => e.faction !== s.faction && e.dyingTimer <= 0);
+        const homeX = s.spawnX ?? this.worldW / 2;
+        const safeKeepDist = 600;
+        let nearest: ShipEntity | null = null;
+        let nearestDist = Infinity;
+        for (const e of enemies) {
+          const dd = Math.hypot(e.x - s.x, e.y - s.y);
+          if (dd < nearestDist) {
+            nearestDist = dd;
+            nearest = e;
+          }
+        }
+        if (nearest && nearestDist < safeKeepDist) {
+          const awayA = Math.atan2(s.y - nearest.y, s.x - nearest.x);
+          targetX = Math.max(180, Math.min(this.worldW - 180, s.x + Math.cos(awayA) * 420));
+          targetY = Math.max(180, Math.min(this.worldH - 180, s.y + Math.sin(awayA) * 420));
+        } else {
+          // Wide scouting sweep across the forward/flank sectors
+          const dirSign = homeX < this.worldW / 2 ? 1 : -1;
+          const phase = this.elapsed * 0.28 + s.id * 1.1;
+          const patrolX = this.worldW / 2 + dirSign * (Math.sin(phase) * 720);
+          const patrolY = 480 + ((Math.cos(phase * 0.7 + s.id) * 0.5 + 0.5) * (this.worldH - 960));
+          targetX = Math.max(220, Math.min(this.worldW - 220, patrolX));
+          targetY = Math.max(220, Math.min(this.worldH - 220, patrolY));
+        }
+      } else if (s.order === 'escort' && s.orderTargetId !== null) {
         const vip = this.getShip(s.orderTargetId);
         if (vip && vip.dyingTimer <= 0) {
           if (def.isStarfighter && !s.rearming && target && target.dyingTimer <= 0 && Math.hypot(target.x - vip.x, target.y - vip.y) < 1200) {
@@ -2090,9 +2266,13 @@ export class BattleSimulation {
           }
         } else {
           const base = this.ships.find((b) => b.faction === s.faction && UNITS[b.unitId].shipClass === 'base' && b.dyingTimer <= 0);
-          if (base) {
-            targetX = base.x + (base.x < WORLD_W / 2 ? 300 : -300);
-            targetY = base.y;
+          targetX = base ? base.x + (base.x < this.worldW / 2 ? 280 : -280) : (s.spawnX ?? s.orderX);
+          targetY = base ? base.y : (s.spawnY ?? s.orderY);
+          // Once the retreating warship reaches its spawn area, automatically rejoin the fight!
+          if (Math.hypot(s.x - targetX, s.y - targetY) <= 280) {
+            s.order = 'attack';
+            s.orderTargetId = null;
+            s.retreatTimer = 0;
           }
         }
       } else if (def.isCommandShip && s.order === 'idle') {
@@ -2299,6 +2479,7 @@ export class BattleSimulation {
     const damageBonus =
       (1 + this.research[s.faction].weaponDamageBonus) *
       (s.fighterBuffTimer > 0 && def.isStarfighter ? 1.2 : 1) *
+      (s.commandStatMult ?? 1) *
       moraleDmgMult;
 
     const cosA = Math.cos(s.angle);
@@ -3263,6 +3444,39 @@ export class BattleSimulation {
   private checkWinCondition(realDt: number): void {
     if (this.isDemo || this.winner) return;
 
+    // Total War-style Rear Reinforcement Reserves:
+    // - Immediately rush in a fresh batch if a faction loses all active field ships while reserves wait
+    // - Trickle up to 4 replacements every 8s when casualties open slots below 40
+    // - Launch a full wave (filling up to 40) every 90s (1.5 min)
+    const simDt = realDt * this.speed;
+    const allFacs: FactionId[] = this.isThreeWay && this.thirdFaction
+      ? [this.playerFaction, this.enemyFaction, this.thirdFaction]
+      : [this.playerFaction, this.enemyFaction];
+    const anyReserves = allFacs.some((fac) => this.reinforcementReserves[fac].length > 0);
+    if (anyReserves) {
+      for (const fac of allFacs) {
+        if (this.reinforcementReserves[fac].length > 0 && this.getActiveWarshipCount(fac) === 0) {
+          this.deployFromReserves(fac, MAX_ACTIVE_WARSHIPS_PER_SIDE);
+        }
+      }
+      this.rearWaveTimer -= simDt;
+      if (this.rearWaveTimer <= 0) {
+        this.rearWaveTimer = REINFORCEMENT_WAVE_INTERVAL_SEC;
+        for (const fac of allFacs) {
+          this.deployFromReserves(fac, MAX_ACTIVE_WARSHIPS_PER_SIDE);
+        }
+      }
+      this.reserveDripTimer -= simDt;
+      if (this.reserveDripTimer <= 0) {
+        this.reserveDripTimer = REINFORCEMENT_CASUALTY_DELAY_SEC;
+        for (const fac of allFacs) {
+          if (this.reinforcementReserves[fac].length > 0 && this.getActiveWarshipCount(fac) < MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+            this.deployFromReserves(fac, 4);
+          }
+        }
+      }
+    }
+
     const pShips = this.ships.filter((s) => s.faction === this.playerFaction && s.dyingTimer <= 0);
     const eShips = this.ships.filter((s) => s.faction === this.enemyFaction && s.dyingTimer <= 0);
 
@@ -3271,8 +3485,10 @@ export class BattleSimulation {
 
     let nextWinner: FactionId | null = null;
     if (this.isThreeWay && this.thirdFaction) {
-      const activeFactions = [this.playerFaction, this.enemyFaction, this.thirdFaction].filter((fac) =>
-        this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
+      const activeFactions = [this.playerFaction, this.enemyFaction, this.thirdFaction].filter(
+        (fac) =>
+          this.reinforcementReserves[fac].length > 0 ||
+          this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
       );
       if (activeFactions.length === 1) nextWinner = activeFactions[0];
       else if (activeFactions.length === 0) {
@@ -3282,15 +3498,21 @@ export class BattleSimulation {
         nextWinner = anyAlive ?? this.playerFaction;
       }
     } else if (this.sectorId) {
-      // Campaign battle ends when all enemy/player combat ships (and any base) are destroyed
-      const pHasCombat = pShips.some((s) => !UNITS[s.unitId].isStarfighter);
-      const eHasCombat = eShips.some((s) => !UNITS[s.unitId].isStarfighter);
+      // Campaign battle ends when all enemy/player combat ships (including rear reserves) are gone
+      const pHasCombat =
+        this.reinforcementReserves[this.playerFaction].length > 0 ||
+        pShips.some((s) => !UNITS[s.unitId].isStarfighter);
+      const eHasCombat =
+        this.reinforcementReserves[this.enemyFaction].length > 0 ||
+        eShips.some((s) => !UNITS[s.unitId].isStarfighter);
       if (!eHasCombat) nextWinner = this.playerFaction;
       else if (!pHasCombat) nextWinner = this.enemyFaction;
     } else {
-      // Skirmish ends when enemy base is destroyed (if bases are present) OR all enemy ships are destroyed
-      if (eShips.length === 0 || (pBase && !eBase)) nextWinner = this.playerFaction;
-      else if (pShips.length === 0 || (eBase && !pBase)) nextWinner = this.enemyFaction;
+      // Skirmish ends when enemy base is destroyed (if bases are present) OR all enemy ships + reserves are gone
+      const pHasForces = pShips.length > 0 || this.reinforcementReserves[this.playerFaction].length > 0;
+      const eHasForces = eShips.length > 0 || this.reinforcementReserves[this.enemyFaction].length > 0;
+      if (!eHasForces || (pBase && !eBase)) nextWinner = this.playerFaction;
+      else if (!pHasForces || (eBase && !pBase)) nextWinner = this.enemyFaction;
     }
 
     // Audio ping when Crossing the T activates
@@ -3299,9 +3521,9 @@ export class BattleSimulation {
     }
     this.lastCrossingTAlert = this.crossingTActive;
 
-    // Reinforcement waves during major sieges
+    // Reinforcement waves during major sieges (respects 40 active warship cap)
     if (this.battleKind === 'siege' && this.reinforcementTimer > 0) {
-      this.reinforcementTimer -= realDt * this.speed;
+      this.reinforcementTimer -= simDt;
       if (this.reinforcementTimer <= 0) {
         this.reinforcementTimer = BATTLE_CONFIG.reinforcements.waveIntervalSec;
         for (const fac of [this.playerFaction, this.enemyFaction] as FactionId[]) {
@@ -3313,7 +3535,11 @@ export class BattleSimulation {
           const heading = fac === this.playerFaction ? 0 : Math.PI;
           for (let i = 0; i < waveSize; i++) {
             const unitId = pool.shift()!;
-            this.spawnShip(unitId, fac, edgeX, WORLD_H / 2 + (i - 0.5) * 260, heading);
+            if (this.getActiveWarshipCount(fac) >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+              this.enqueueReserveShip(fac, { unitId });
+            } else {
+              this.spawnShip(unitId, fac, edgeX, WORLD_H / 2 + (i - 0.5) * 260, heading);
+            }
           }
           this.reinforcementWaveCount[fac]++;
           audio.playReinforcementHorn();
@@ -3344,17 +3570,19 @@ export class BattleSimulation {
     return power;
   }
 
-  public canAutoResolve(): { available: boolean; favored: FactionId | null; ratio: number } {
-    if (this.winner || this.isDemo) return { available: false, favored: null, ratio: 1 };
+  public canAutoResolve(): { available: boolean; favored: FactionId | null; ratio: number; cooldownRemaining: number } {
+    if (this.winner || this.isDemo) return { available: false, favored: null, ratio: 1, cooldownRemaining: BATTLE_CONFIG.autoResolveMinElapsedSec };
     const pPow = this.getFleetPower(this.playerFaction);
     const ePow = this.getFleetPower(this.enemyFaction);
-    if (pPow <= 0 || ePow <= 0) return { available: false, favored: null, ratio: 1 };
+    if (pPow <= 0 || ePow <= 0) return { available: false, favored: null, ratio: 1, cooldownRemaining: 0 };
     const ratio = pPow >= ePow ? pPow / ePow : ePow / pPow;
     const favored: FactionId = pPow >= ePow ? this.playerFaction : this.enemyFaction;
+    const cooldownRemaining = Math.max(0, Math.ceil(BATTLE_CONFIG.autoResolveMinElapsedSec - this.elapsed));
     return {
-      available: ratio >= BATTLE_CONFIG.autoResolveRatio,
+      available: cooldownRemaining <= 0 && ratio >= BATTLE_CONFIG.autoResolveRatio,
       favored,
       ratio,
+      cooldownRemaining,
     };
   }
 
@@ -3468,12 +3696,36 @@ export class BattleSimulation {
       duration: this.elapsed,
       shipsLost: { ...this.shipsLost },
       shipsDestroyed: { ...this.shipsDestroyed },
-      survivingPlayerShips: this.ships
-        .filter((s) => s.faction === this.playerFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter && UNITS[s.unitId].shipClass !== 'base' && UNITS[s.unitId].shipClass !== 'structure')
-        .map(toComp),
-      survivingEnemyShips: this.ships
-        .filter((s) => s.faction === this.enemyFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter && UNITS[s.unitId].shipClass !== 'base' && UNITS[s.unitId].shipClass !== 'structure')
-        .map(toComp),
+      survivingPlayerShips: [
+        ...this.ships
+          .filter((s) => s.faction === this.playerFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter && UNITS[s.unitId].shipClass !== 'base' && UNITS[s.unitId].shipClass !== 'structure')
+          .map(toComp),
+        ...this.reinforcementReserves[this.playerFaction].map((r, i) => ({
+          id: r.campaignShipId ?? `res_p_${i}`,
+          unitId: r.unitId,
+          hullRatio: r.hullRatio ?? 1,
+          armorRatio: r.armorRatio ?? 1,
+          shieldRatio: r.shieldRatio ?? 1,
+          subsystemEngine: r.subsystemEngine ?? 100,
+          subsystemWeapon: r.subsystemWeapon ?? 100,
+          ...(r.admiralId ? { admiralId: r.admiralId } : {}),
+        })),
+      ],
+      survivingEnemyShips: [
+        ...this.ships
+          .filter((s) => s.faction === this.enemyFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter && UNITS[s.unitId].shipClass !== 'base' && UNITS[s.unitId].shipClass !== 'structure')
+          .map(toComp),
+        ...this.reinforcementReserves[this.enemyFaction].map((r, i) => ({
+          id: r.campaignShipId ?? `res_e_${i}`,
+          unitId: r.unitId,
+          hullRatio: r.hullRatio ?? 1,
+          armorRatio: r.armorRatio ?? 1,
+          shieldRatio: r.shieldRatio ?? 1,
+          subsystemEngine: r.subsystemEngine ?? 100,
+          subsystemWeapon: r.subsystemWeapon ?? 100,
+          ...(r.admiralId ? { admiralId: r.admiralId } : {}),
+        })),
+      ],
       playerBaseHpRatio: pBase ? pBase.hull / pBase.maxHull : 0,
       enemyBaseHpRatio: eBase ? eBase.hull / eBase.maxHull : 0,
       damageDealtByFaction: {

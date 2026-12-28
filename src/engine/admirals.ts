@@ -31,6 +31,8 @@ export interface AdmiralRankSpec {
  * 5-tier Total War-style Admiral hierarchy unlocked via Tech Tree:
  * Soldiers (default) -> Pilots -> Admins -> Military Command -> Councils.
  */
+export const MAX_ADMIRALS_PER_FLEET = 5;
+
 export const ADMIRAL_HIERARCHY_ORDER: PortraitRole[] = [
   'soldier',
   'pilot',

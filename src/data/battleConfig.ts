@@ -62,9 +62,9 @@ export const BATTLE_CONFIG = {
     base: 14,
   } as Record<ShipClass, number>,
 
-  /** Shield recovery boost when a ship pulls out of combat / retreats behind the line. */
-  outOfLineShieldRegenDelay: 5.5,
-  outOfLineShieldRegenMult: 2.4,
+  /** Shield recovery delay (must stay out of combat for 10s before regen begins). */
+  outOfLineShieldRegenDelay: 10.0,
+  outOfLineShieldRegenMult: 1.5,
 
   /** Ammunition & Ordnance resupply (applies to missiles, torpedoes, gravity bombs, heavy salvos). */
   ammo: {
@@ -102,8 +102,9 @@ export const BATTLE_CONFIG = {
   /** Battle speeds supported in UI. */
   speeds: [0.5, 1, 2, 4] as readonly number[],
 
-  /** Auto-resolve threshold: ratio of power (either side >= ratio allows clean one-sided auto-resolve). */
+  /** Auto-resolve threshold: unlocked only after 60s of battle time. */
   autoResolveRatio: 1.35,
+  autoResolveMinElapsedSec: 60,
 
   /** Planetary Siege (strategic map time in seconds). */
   siege: {

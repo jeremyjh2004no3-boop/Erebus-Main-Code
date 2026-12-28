@@ -1420,6 +1420,14 @@ for (const u of Object.values(UNITS)) {
       y: Math.round(hp.y * s * 10) / 10,
     }));
   }
+  // Global durability rebalance: -50% shields, -50% armor, -70% hull
+  // Carrier-type ships receive an additional durability reduction since they hang back and launch wings
+  const isCarrierHull = u.hangars.length > 0 && u.shipClass !== 'base' && u.shipClass !== 'structure';
+  const carrierMult = isCarrierHull ? 0.72 : 1.0;
+  u.maxShield = Math.round(u.maxShield * 0.5 * carrierMult);
+  u.shieldRegenRate = Math.round(u.shieldRegenRate * 0.5 * carrierMult * 10) / 10;
+  u.maxArmor = Math.round(u.maxArmor * 0.5 * carrierMult);
+  u.maxHull = Math.max(1, Math.round(u.maxHull * 0.3 * carrierMult));
 }
 
 export const PLAYABLE_UNIT_IDS: string[] = Object.keys(UNITS).filter(

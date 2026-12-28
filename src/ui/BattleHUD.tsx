@@ -64,6 +64,7 @@ export interface SelectedUnitSnapshot {
   forwardBarrierHp?: number;
   maxForwardBarrierHp?: number;
   forwardBarrierCooldown?: number;
+  reconMode?: boolean;
 }
 
 export interface BattleHUDSnapshot {
@@ -95,12 +96,17 @@ export interface BattleHUDSnapshot {
   canAutoResolve?: boolean;
   autoResolveFavored?: FactionId | null;
   autoResolveRatio?: number;
+  autoResolveCooldownRemaining?: number;
   killCam?: KillCamHudState | null;
   isSkirmishLoadoutBattle?: boolean;
   skirmishLoadout?: string[];
   captureZones?: CaptureZone[];
   battleAdmirals?: BattleAdmiralStatus[];
   selectedDelegatedCount?: number;
+  playerReserveCount?: number;
+  enemyReserveCount?: number;
+  rearWaveTimer?: number;
+  maxActiveWarships?: number;
 }
 
 interface BattleHUDProps {
@@ -129,6 +135,7 @@ interface BattleHUDProps {
   onSummonReinforcement?: (unitId: string) => void;
   onDelegateSelected?: (admiralId: string) => void;
   onReclaimSelected?: () => void;
+  onToggleFighterRecon?: () => void;
 }
 
 function UnitInfoPortrait({ unitId }: { unitId: string }) {
@@ -185,6 +192,7 @@ export function BattleHUD({
   onSummonReinforcement,
   onDelegateSelected,
   onReclaimSelected,
+  onToggleFighterRecon,
 }: BattleHUDProps) {
   const [feedExpanded, setFeedExpanded] = useState(true);
   const [reinforceExpanded, setReinforceExpanded] = useState(false);
@@ -339,6 +347,7 @@ export function BattleHUD({
                 }
               >
                 {snap.playerShipCount}
+                {snap.maxActiveWarships ? `/${snap.maxActiveWarships}` : ''}
               </span>
               <span className="text-slate-500 text-[11px] ml-1">+{snap.playerFighterCount}</span>
             </div>
@@ -346,9 +355,29 @@ export function BattleHUD({
               <span className="text-slate-400 mr-1.5">Hostile</span>
               <span className={playerFaction === 'thanaric' ? 'text-sky-300 font-semibold' : 'text-red-400 font-semibold'}>
                 {snap.enemyShipCount}
+                {snap.maxActiveWarships ? `/${snap.maxActiveWarships}` : ''}
               </span>
               <span className="text-slate-500 text-[11px] ml-1">+{snap.enemyFighterCount}</span>
             </div>
+            {((snap.playerReserveCount ?? 0) > 0 || (snap.enemyReserveCount ?? 0) > 0) && (() => {
+              const wt = Math.max(0, Math.ceil(snap.rearWaveTimer ?? 0));
+              const wm = Math.floor(wt / 60);
+              const ws = (wt % 60).toString().padStart(2, '0');
+              return (
+                <div
+                  data-testid="reserve-wave-readout"
+                  className="pl-3 border-l border-slate-700/70 text-[11px] flex items-center gap-1.5"
+                  title="Rear reinforcement queue: warships deploy from the rear spawn edge as casualties open slots or when the wave timer completes"
+                >
+                  <span className="text-slate-400">Reserves</span>
+                  <span className="text-amber-300 font-semibold">{snap.playerReserveCount ?? 0}</span>
+                  {(snap.enemyReserveCount ?? 0) > 0 && (
+                    <span className="text-red-400/90">/{snap.enemyReserveCount}</span>
+                  )}
+                  <span className="text-sky-300">· Wave {wm}:{ws}</span>
+                </div>
+              );
+            })()}
           </div>
           {snap.crossingTActive && (
             <>
@@ -472,22 +501,34 @@ export function BattleHUD({
                 {spd}x
               </button>
             ))}
-            {snap.canAutoResolve && onAutoResolve && (
+            {onAutoResolve && (snap.canAutoResolve || (snap.autoResolveCooldownRemaining ?? 0) > 0) && (
               <>
                 <div className="h-4 w-px bg-slate-700/70 mx-0.5" />
                 <button
                   type="button"
                   tabIndex={-1}
+                  disabled={!snap.canAutoResolve}
+                  data-testid="battle-autoresolve-btn"
                   onClick={(e) => {
                     e.currentTarget.blur();
                     audio.playUiClick(720);
                     onAutoResolve();
                   }}
-                  className="px-2 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer border border-amber-400/70 bg-amber-950/60 text-amber-200 hover:bg-amber-900/70"
-                  title={`Auto-resolve one-sided battle (${(snap.autoResolveRatio ?? 1).toFixed(2)}x power advantage)`}
+                  className={`px-2 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1 border whitespace-nowrap ${
+                    snap.canAutoResolve
+                      ? 'cursor-pointer border-amber-400/70 bg-amber-950/60 text-amber-200 hover:bg-amber-900/70'
+                      : 'cursor-not-allowed border-slate-700/70 bg-slate-900/60 text-slate-500'
+                  }`}
+                  title={
+                    snap.canAutoResolve
+                      ? `Auto-resolve one-sided battle (${(snap.autoResolveRatio ?? 1).toFixed(2)}x power advantage)`
+                      : `Auto-Resolve unlocks after 60s of battle (${snap.autoResolveCooldownRemaining ?? 60}s remaining)`
+                  }
                 >
                   <Zap className="w-3 h-3" />
-                  Auto-Resolve
+                  {snap.canAutoResolve
+                    ? 'Auto-Resolve'
+                    : `Auto (${snap.autoResolveCooldownRemaining ?? 60}s)`}
                 </button>
               </>
             )}
@@ -652,6 +693,11 @@ export function BattleHUD({
                 <span>
                   Reinforcements ({snap.skirmishLoadout.length}/10) ·{' '}
                   <span className="text-amber-300 font-bold">{Math.floor(snap.credits)} cr</span>
+                  {(snap.playerReserveCount ?? 0) > 0 && (
+                    <span className="ml-2 text-sky-300">
+                      · {snap.playerReserveCount} queued in rear reserve
+                    </span>
+                  )}
                 </span>
                 {reinforceExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
               </button>
@@ -690,140 +736,10 @@ export function BattleHUD({
             </div>
           )}
 
-        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-bottom px-2 py-1.5 flex flex-col items-center gap-1 pointer-events-auto`} style={{ animationDelay: '140ms' }}>
-          <div className="flex items-center gap-1">
-            <OrderBtn
-              label="Move"
-              hotkey="1"
-              active={snap.activeOrderMode === 'move'}
-              onClick={() => onSetOrderMode('move')}
-            />
-            <OrderBtn
-              label="Attack"
-              hotkey="2"
-              icon={<Crosshair className="w-3 h-3" />}
-              active={snap.activeOrderMode === 'attack'}
-              onClick={() => onSetOrderMode('attack')}
-            />
-            <OrderBtn
-              label="Defend"
-              hotkey="3"
-              icon={<Shield className="w-3 h-3" />}
-              active={snap.activeOrderMode === 'defend'}
-              onClick={() => onQuickOrder('defend')}
-            />
-            <OrderBtn
-              label="Escort"
-              hotkey="4"
-              active={snap.activeOrderMode === 'escort'}
-              onClick={() => onSetOrderMode('escort')}
-            />
-            <OrderBtn
-              label="Retreat"
-              hotkey="5"
-              icon={<RotateCcw className="w-3 h-3" />}
-              onClick={() => onQuickOrder('retreat')}
-            />
-          </div>
-          <div className="flex items-center gap-1">
-            {primary?.hasHangars && (
-              <>
-                <button
-                  type="button"
-                  onClick={onToggleFighters}
-                  className="hud-btn px-2 py-1 text-[10px] uppercase tracking-wider cursor-pointer whitespace-nowrap"
-                >
-                  {primary.fightersRecalled ? 'Launch Wings' : 'Recall Wings'}{' '}
-                  <span className="text-slate-400 font-mono-hud">[6]</span>
-                </button>
-                <div className="h-4 w-px bg-slate-700/80 mx-0.5" />
-              </>
-            )}
-            <div className="flex items-center gap-1" role="group" aria-label="Fleet formation">
-              {([
-                ['line_of_battle', 'Line', '7'],
-                ['wedge', 'Wedge', '8'],
-                ['screen', 'Screen', '9'],
-              ] as const).map(([fmt, label, key]) => (
-                <button
-                  key={fmt}
-                  type="button"
-                  onClick={() => {
-                    audio.playUiClick();
-                    onSetFormation(fmt);
-                  }}
-                  className={`px-2 py-1 text-[10px] uppercase tracking-wider border cursor-pointer whitespace-nowrap ${
-                    snap.activeFormation === fmt
-                      ? 'bg-amber-900/60 border-amber-400 text-amber-100 font-semibold'
-                      : 'hud-btn'
-                  }`}
-                  title={`Formation: ${label} [${key}]`}
-                >
-                  {label} <span className="text-slate-400 font-mono-hud">[{key}]</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                data-testid="open-formation-presets-btn"
-                onClick={() => {
-                  audio.playUiClick();
-                  onToggleFormationMenu();
-                }}
-                className={`px-2 py-1 text-[10px] uppercase tracking-wider border cursor-pointer whitespace-nowrap flex items-center gap-1 ${
-                  formationMenuOpen ||
-                  snap.activeFormation === 'echelon' ||
-                  snap.activeFormation === 'pincer'
-                    ? 'bg-sky-900/70 border-sky-400 text-sky-100 font-semibold'
-                    : 'hud-btn'
-                }`}
-                title="Customize formation spacing, stagger depth, and attack vectors [0]"
-              >
-                <SlidersHorizontal className="w-3 h-3" />
-                Presets <span className="text-slate-400 font-mono-hud">[0]</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Subsystem Target Priority Row */}
-          <div
-            className="flex items-center gap-1 pt-1 border-t border-slate-800/80"
-            role="group"
-            aria-label="Subsystem target priority"
-          >
-            <span className="text-[10px] font-mono-hud uppercase tracking-wider text-slate-400 mr-1">
-              Target <span className="text-slate-500">[T]</span>
-            </span>
-            {([
-              ['balanced', 'Balanced', null, 'Standard mixed fire across shields, armor, and hull'],
-              ['engines', 'Engines', <Gauge className="w-3 h-3" />, 'Focus propulsion (+85% engine drain, -10% hull/armor dmg)'],
-              ['shields', 'Shields', <ShieldOff className="w-3 h-3" />, 'Overload deflectors (+25% shield dmg, -15% hull/armor dmg)'],
-              ['weapons', 'Weapons', <Flame className="w-3 h-3" />, 'Disable enemy batteries (+85% weapon drain, -10% hull/armor dmg)'],
-            ] as const).map(([key, label, icon, tip]) => (
-              <button
-                key={key}
-                type="button"
-                data-testid={`target-priority-${key}`}
-                title={tip}
-                onClick={() => {
-                  audio.playUiClick();
-                  onSetTargetPriority(key);
-                }}
-                className={`px-2 py-0.5 text-[10px] uppercase tracking-wider border cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                  snap.targetPriority === key
-                    ? 'bg-amber-900/65 border-amber-400 text-amber-100 font-semibold'
-                    : 'hud-btn text-slate-300'
-                }`}
-              >
-                {icon}
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
         </div>
 
-        {/* Bottom-right Unit Info Panel */}
-        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-right w-[264px] p-2.5 pointer-events-auto shrink-0`} style={{ animationDelay: '120ms' }}>
+        {/* Bottom-right Unit Info & Delegation Panel (expanded for easier Admiral delegation) */}
+        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-right w-[332px] p-3 pointer-events-auto shrink-0`} style={{ animationDelay: '120ms' }}>
           {primary && primaryDef ? (
             <div className="space-y-2.5">
               <div className="flex gap-2.5 items-center">
@@ -906,11 +822,60 @@ export function BattleHUD({
               )}
 
               {primary.hasHangars && (
-                <div className="text-[11px] flex justify-between text-slate-300 border-t border-slate-800/80 pt-1.5 font-mono-hud">
-                  <span className="text-slate-400">Squadrons</span>
-                  <span>
-                    {primary.activeFighters} active · {primary.dockedFighters} docked / {primary.maxFighters}
+                <div className="text-[11px] flex items-center justify-between gap-2 text-slate-300 border-t border-slate-800/80 pt-1.5 font-mono-hud">
+                  <span className="text-slate-400">
+                    {primary.activeFighters} active · {primary.dockedFighters}/{primary.maxFighters}
                   </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playUiClick();
+                        onToggleFighters();
+                      }}
+                      className="hud-btn px-1.5 py-0.5 text-[9px] uppercase tracking-wider cursor-pointer"
+                    >
+                      {primary.fightersRecalled ? 'Launch' : 'Recall'}
+                    </button>
+                    {onToggleFighterRecon && (
+                      <button
+                        type="button"
+                        data-testid="toggle-fighter-recon-btn"
+                        onClick={() => {
+                          audio.playUiClick(640);
+                          onToggleFighterRecon();
+                        }}
+                        className={`px-1.5 py-0.5 text-[9px] uppercase tracking-wider border cursor-pointer ${
+                          primary.reconMode
+                            ? 'bg-sky-900/80 border-sky-400 text-sky-100 font-semibold'
+                            : 'hud-btn text-slate-300'
+                        }`}
+                        title="Toggle starfighter Recon Mode (leave home patrol & scout at safe standoff distance)"
+                      >
+                        {primary.reconMode ? 'Recon ON' : 'Patrol'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {primaryDef.isStarfighter && onToggleFighterRecon && (
+                <div className="flex items-center justify-between border-t border-slate-800/80 pt-1.5 text-[10px] font-mono-hud">
+                  <span className="text-slate-400 uppercase tracking-wider">Wing Doctrine</span>
+                  <button
+                    type="button"
+                    data-testid="toggle-fighter-recon-btn"
+                    onClick={() => {
+                      audio.playUiClick(640);
+                      onToggleFighterRecon();
+                    }}
+                    className={`px-2 py-0.5 text-[10px] uppercase tracking-wider border cursor-pointer ${
+                      primary.reconMode
+                        ? 'bg-sky-900/80 border-sky-400 text-sky-100 font-semibold'
+                        : 'hud-btn text-slate-300'
+                    }`}
+                  >
+                    {primary.reconMode ? 'Recon (Keep Range)' : 'Patrol Home Ship'}
+                  </button>
                 </div>
               )}
 
@@ -959,10 +924,10 @@ export function BattleHUD({
                   </div>
                 </div>
               )}
-              {/* Battle Admiral Sub-Commander Delegation */}
+              {/* Enlarged Battle Admiral Sub-Commander Delegation */}
               {snap.battleAdmirals && snap.battleAdmirals.length > 0 && onDelegateSelected && (
-                <div className="border-t border-slate-800/80 pt-1.5 space-y-1">
-                  <div className="flex items-center justify-between text-[9px] font-mono-hud uppercase tracking-wider text-slate-400">
+                <div className="border-t border-slate-700/90 pt-2.5 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-mono-hud uppercase tracking-wider text-slate-200 font-semibold">
                     <span>Delegate Selected ({snap.selectedCount})</span>
                     {(snap.selectedDelegatedCount ?? 0) > 0 && onReclaimSelected && (
                       <button
@@ -972,30 +937,46 @@ export function BattleHUD({
                           audio.playUiClick(460);
                           onReclaimSelected();
                         }}
-                        className="text-amber-300 hover:text-amber-100 underline cursor-pointer"
+                        className="text-amber-300 hover:text-amber-100 underline cursor-pointer text-[10px]"
                       >
                         Reclaim ({snap.selectedDelegatedCount})
                       </button>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-1">
-                    {snap.battleAdmirals.map((adm) => (
-                      <button
-                        key={adm.admiralId}
-                        type="button"
-                        data-testid={`delegate-to-${adm.admiralId}`}
-                        onClick={() => {
-                          audio.playOrderConfirm();
-                          onDelegateSelected(adm.admiralId);
-                        }}
-                        title={`Delegate selected ships to ${adm.name} (${adm.rankLabel}) — ${adm.usedPoints}/${adm.commandCap} command pts`}
-                        className="px-1.5 py-0.5 text-[9px] font-mono-hud border bg-slate-900/80 hover:bg-slate-800 text-slate-100 cursor-pointer flex items-center gap-1"
-                        style={{ borderColor: adm.accentColor }}
-                      >
-                        <span className="truncate max-w-[82px]">{adm.name.split(' ').pop()}</span>
-                        <span className="text-slate-400">{adm.usedPoints}/{adm.commandCap}</span>
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {snap.battleAdmirals.map((adm) => {
+                      const pct = Math.min(100, Math.round((adm.usedPoints / Math.max(1, adm.commandCap)) * 100));
+                      return (
+                        <button
+                          key={adm.admiralId}
+                          type="button"
+                          data-testid={`delegate-to-${adm.admiralId}`}
+                          onClick={() => {
+                            audio.playOrderConfirm();
+                            onDelegateSelected(adm.admiralId);
+                          }}
+                          title={`Delegate selected ships to ${adm.name} (${adm.rankLabel}) — ${adm.usedPoints}/${adm.commandCap} command pts`}
+                          className="group px-2.5 py-2 text-left font-mono-hud border-2 bg-slate-900/90 hover:bg-slate-800/95 text-slate-100 cursor-pointer transition-colors space-y-1"
+                          style={{ borderColor: adm.accentColor }}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[11px] font-bold truncate">{adm.name.split(' ').pop()}</span>
+                            <span className="text-[10px] text-slate-300 shrink-0 font-semibold">
+                              {adm.usedPoints}/{adm.commandCap}
+                            </span>
+                          </div>
+                          <div className="text-[9px] uppercase tracking-wider text-slate-400 truncate">
+                            {adm.rankLabel}
+                          </div>
+                          <div className="h-1 w-full bg-slate-950 overflow-hidden">
+                            <div
+                              className="h-full transition-all"
+                              style={{ width: `${pct}%`, backgroundColor: adm.accentColor }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}

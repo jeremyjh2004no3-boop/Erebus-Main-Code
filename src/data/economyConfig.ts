@@ -14,9 +14,9 @@ export const ECONOMY_CONFIG = {
 
   /** Passive Alloy extraction per second from owned sectors by richness. */
   sectorAlloyIncome: {
-    low: 1.4,
-    medium: 2.6,
-    high: 4.4,
+    low: 1.2,
+    medium: 2.2,
+    high: 3.8,
   } as Record<'low' | 'medium' | 'high', number>,
 
   /** Structure credit (pre-halving base overridden explicitly) & alloy yields. */
@@ -26,6 +26,7 @@ export const ECONOMY_CONFIG = {
     sensor_array: { credits: 200, alloys: 25, buildTime: 12, incomeCredits: 0, incomeAlloys: 0, fleetCapBonus: 0, sensorBonus: 340, prodSpeedBonus: 0, creditCapBonus: 200, alloyCapBonus: 100 },
     mining_station: { credits: 240, alloys: 30, buildTime: 16, incomeCredits: 14, incomeAlloys: 2.4, fleetCapBonus: 0, sensorBonus: 0, prodSpeedBonus: 0, creditCapBonus: 600, alloyCapBonus: 350 },
     storage_vault: { credits: 220, alloys: 40, buildTime: 14, incomeCredits: 2, incomeAlloys: 0.4, fleetCapBonus: 2, sensorBonus: 0, prodSpeedBonus: 0.05, creditCapBonus: 3200, alloyCapBonus: 1100 },
+    military_academy: { credits: 260, alloys: 55, buildTime: 18, incomeCredits: 0, incomeAlloys: 0, fleetCapBonus: 5, sensorBonus: 0, prodSpeedBonus: 0, creditCapBonus: 400, alloyCapBonus: 200 },
   },
 
   /** Storage cap baseline and per-planet expansion. */
@@ -51,18 +52,31 @@ export const ECONOMY_CONFIG = {
     structure: 1.0,
   } as Record<ShipClass, number>,
 
-  /** Base Alloy cost required to construct each ship class (small ships require 0). */
+  /** Base Alloy (Aluminum) cost required to construct each ship class. */
   alloyCostByClass: {
-    capital: 160,
-    cruiser: 48,
-    frigate: 12,
-    corvette: 0,
+    capital: 195,
+    cruiser: 68,
+    frigate: 28,
+    corvette: 15,
     fighter: 0,
     interceptor: 0,
     bomber: 0,
     base: 0,
     structure: 0,
   } as Record<ShipClass, number>,
+
+  /** Direct Aluminum (Alloy) market exchange & pure-alloy military purchase options. */
+  alloyActions: {
+    sellSmallAmount: 50,
+    sellSmallCredits: 150,
+    sellBulkAmount: 150,
+    sellBulkCredits: 480,
+    buyAmount: 50,
+    buyCreditCost: 200,
+    fieldRepairCost: 60,
+    fortifyBaseCost: 80,
+    corvetteFabricateCost: 75,
+  },
 
   /** Specific Alloy cost overrides for flagship dreadnoughts & carriers. */
   alloyCostOverrides: {
