@@ -398,6 +398,29 @@ export interface StrategicFleet {
   delegated?: boolean;
 }
 
+export interface ActiveAiBattle {
+  id: string;
+  kind: 'sector' | 'deep_space';
+  sectorId: string;
+  originSectorId?: string;
+  destSectorId?: string;
+  label: string;
+  factionA: FactionId;
+  factionB: FactionId;
+  fleetIdA: string | null;
+  fleetIdB: string | null;
+  initialPowerA: number;
+  initialPowerB: number;
+  currentPowerA: number;
+  currentPowerB: number;
+  /** 0..100 overall resolution progress */
+  progress: number;
+  durationSec: number;
+  elapsedSec: number;
+  /** True when factionA is a delegated player Admiral fleet vs an enemy AI fleet */
+  hasPlayerSide: boolean;
+}
+
 export interface CampaignState {
   difficulty: Difficulty;
   playerFaction: FactionId;
@@ -415,10 +438,13 @@ export interface CampaignState {
   selectedMoonId: string | null;
   selectedFleetId: string | null;
   pendingBattleSectorId: string | null;
-  pendingBattleKind?: 'sector' | 'deep_space' | null;
+  pendingBattleKind?: 'sector' | 'deep_space' | 'three_way' | null;
   pendingBattleFleetIds?: [string, string] | null;
   pendingBattleEnemyFaction?: FactionId | null;
   pendingBattleName?: string | null;
+  pendingBattleAiBattleId?: string | null;
+  /** Ongoing Mount & Blade-style AI vs AI battles displayed on the Galaxy Map. */
+  activeAiBattles?: ActiveAiBattle[];
   winner: FactionId | null;
   autosaveTimestamp: number;
   battlesWon: number;

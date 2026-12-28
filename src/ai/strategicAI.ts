@@ -551,12 +551,22 @@ export class StrategicAI {
       // 1. Autonomous fleet reinforcement strictly within this Admiral's command cap
       const cap = getFleetCommandCap(fleet);
       const used = calculateFleetSupplyUsed(fleet, state.buildQueues[pf]);
+      const capRatio = cap > 0 ? used / cap : 0;
+      const atCombatPower = capRatio >= 0.7;
+
+      const hasExistingBuilds = state.buildQueues[pf].some(
+        (q) => q.kind === 'unit' && q.targetFleetId === fleet.id
+      );
+
+      // Only queue new ships while under cap (if already >= 70% power and away from danger,
+      // prefer pushing out unless a ship is affordable right now to top up at a shipyard).
       if (
         sec.owner === pf &&
         !sec.isBesieged &&
         (sec.hasBase || sec.structures.includes('orbital_shipyard')) &&
         used < cap &&
-        state.buildQueues[pf].filter((q) => q.kind === 'unit' && q.targetFleetId === fleet.id).length < 2
+        state.buildQueues[pf].filter((q) => q.kind === 'unit' && q.targetFleetId === fleet.id).length < 2 &&
+        (!atCombatPower || hasExistingBuilds)
       ) {
         const candidates = Object.values(UNITS).filter((u) => {
           if (u.faction !== pf || u.isStarfighter || u.isCommandShip) return false;
@@ -572,11 +582,11 @@ export class StrategicAI {
         });
         if (candidates.length > 0) {
           candidates.sort((a, b) => b.threatRating - a.threatRating);
-          queueUnitBuild(state, pf, candidates[0].id, fleet.sectorId, fleet.id);
+          queueUnitBuild(state, pf, candidates[0].id, fleet.sectorId, fleet.id, true);
         }
       }
 
-      // 2. Capture or raid unowned/hostile moons at the current planet
+      // 2. Capture or raid unowned/hostile moons at the current planet (does not leave orbit)
       const targetMoon = getMoonsForSector(fleet.sectorId).find((m) => {
         const ms = state.moons?.[m.id];
         return ms && ms.owner !== pf && !ms.capturingFaction && !ms.raidedBy;
@@ -591,7 +601,15 @@ export class StrategicAI {
         continue;
       }
 
-      // 3. Pull back battered fleet toward a friendly world
+      // 3. HOLD ORBIT while any ship is actively under construction for this delegated fleet!
+      const hasPendingBuilds = state.buildQueues[pf].some(
+        (q) => q.kind === 'unit' && q.targetFleetId === fleet.id
+      );
+      if (hasPendingBuilds) {
+        continue;
+      }
+
+      // 4. Pull back battered fleet toward a friendly world
       const avgHull = fleet.ships.reduce((a, s) => a + s.hullRatio, 0) / Math.max(1, fleet.ships.length);
       if (avgHull < 0.44 && fleet.sectorId !== homeId) {
         const safeStep = secDef.neighbors.find((nb) => {
@@ -599,12 +617,12 @@ export class StrategicAI {
           return check.allowed && (nb === homeId || state.sectors[nb]?.owner === pf);
         });
         if (safeStep) {
-          moveFleetToSector(state, fleet.id, safeStep);
+          moveFleetToSector(state, fleet.id, safeStep, undefined, true);
           continue;
         }
       }
 
-      // 4. Relieve besieged friendly worlds
+      // 5. Relieve besieged friendly worlds
       if (besiegedOwned) {
         const toward = secDef.neighbors.find((nb) => {
           if (nb === besiegedOwned.id) return canMoveFleetAlongLane(state, pf, fleet.sectorId, nb).allowed;
@@ -615,29 +633,74 @@ export class StrategicAI {
           );
         });
         if (toward) {
-          moveFleetToSector(state, fleet.id, toward);
+          moveFleetToSector(state, fleet.id, toward, undefined, true);
           continue;
         }
       }
 
-      // 5. Autonomous expansion / assault along valid hyperlanes
+      // 6. Autonomous expansion / assault along valid hyperlanes
       const allowedNeighbors = secDef.neighbors
         .map((id) => SECTOR_BY_ID[id])
         .filter((nb): nb is SectorDef => Boolean(nb) && canMoveFleetAlongLane(state, pf, fleet.sectorId, nb.id).allowed);
       if (allowedNeighbors.length === 0) continue;
-      if (fleet.ships.length < 2) continue;
+      if (fleet.ships.length < 2 && !atCombatPower) continue;
 
       const myPow = fleetPower(fleet);
+      const nonFriendlyNeighbor = allowedNeighbors.some((nb) => {
+        const nbState = state.sectors[nb.id];
+        if (!nbState) return false;
+        if (nbState.owner !== pf) return true;
+        return state.fleets.some(
+          (f) => f.faction !== pf && f.sectorId === nb.id && !f.movingToSectorId && f.ships.length > 0
+        );
+      });
+
+      // When at full or >= 70% command power and surrounded by friendly territory,
+      // route via BFS directly toward the nearest neutral planet, enemy planet, or hostile fleet.
+      if (atCombatPower && !nonFriendlyNeighbor) {
+        const visited = new Set<string>([fleet.sectorId]);
+        const queue: Array<{ id: string; firstStep: string }> = [];
+        for (const nb of allowedNeighbors) {
+          visited.add(nb.id);
+          queue.push({ id: nb.id, firstStep: nb.id });
+        }
+        let bfsStep: string | null = null;
+        while (queue.length > 0) {
+          const cur = queue.shift()!;
+          const curSec = state.sectors[cur.id];
+          const hasHostileHere = state.fleets.some(
+            (f) => f.faction !== pf && f.sectorId === cur.id && !f.movingToSectorId && f.ships.length > 0
+          );
+          if (curSec && (curSec.owner !== pf || hasHostileHere)) {
+            bfsStep = cur.firstStep;
+            break;
+          }
+          for (const nextId of SECTOR_BY_ID[cur.id]?.neighbors ?? []) {
+            if (visited.has(nextId)) continue;
+            if (!canMoveFleetAlongLane(state, pf, cur.id, nextId).allowed) continue;
+            visited.add(nextId);
+            queue.push({ id: nextId, firstStep: cur.firstStep });
+          }
+        }
+        if (bfsStep) {
+          moveFleetToSector(state, fleet.id, bfsStep, undefined, true);
+          continue;
+        }
+      }
+
       const scored = allowedNeighbors
         .map((nb) => {
           let score = this.scoreSectorTarget(state, pf, nb, fleet.sectorId, 'aggressive');
           const nbState = state.sectors[nb.id];
+          if (nbState?.owner !== pf && atCombatPower) {
+            score += 40;
+          }
           if (nbState?.exploredBy?.[pf] && nbState.owner !== pf) {
             const defFleets = state.fleets.filter(
               (f) => f.faction !== pf && f.sectorId === nb.id && !f.movingToSectorId && f.ships.length > 0
             );
             const defPow = defFleets.reduce((acc, df) => acc + fleetPower(df), 0) + (nbState.hasBase ? 110 : 0);
-            if (defPow > 0 && myPow < defPow * 0.78) {
+            if (defPow > 0 && myPow < defPow * (atCombatPower ? 0.62 : 0.78)) {
               score -= 150;
             }
           }
@@ -647,8 +710,8 @@ export class StrategicAI {
         .sort((a, b) => b.score - a.score);
 
       const best = scored[0];
-      if (best && best.score > -18) {
-        moveFleetToSector(state, fleet.id, best.nb.id);
+      if (best && (best.score > -18 || (atCombatPower && state.sectors[best.nb.id]?.owner !== pf && best.score > -80))) {
+        moveFleetToSector(state, fleet.id, best.nb.id, undefined, true);
       }
     }
   }

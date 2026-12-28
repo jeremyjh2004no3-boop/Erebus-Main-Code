@@ -11,11 +11,13 @@ import {
   DEFAULT_SKIRMISH_CREDITS,
   fleetEntriesToMap,
   getDefaultOpponentFaction,
+  getDefaultTierAdmirals,
   getSkirmishRoster,
   mapToFleetEntries,
   MAX_COUNT_PER_UNIT,
   MAX_LOADOUT_TYPES,
   resizeMultiSkirmishConfig,
+  SKIRMISH_ADMIRAL_TIERS,
   type MultiSkirmishConfig,
   type SkirmishPresetId,
   type SkirmishSlotConfig,
@@ -203,7 +205,12 @@ export function SkirmishSetupView({
     allies: 'all',
     enemies: 'all',
   });
-  const [pickerTarget, setPickerTarget] = useState<{ side: 'allies' | 'enemies'; index: number; faction: FactionId } | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<{
+    side: 'allies' | 'enemies';
+    index: number;
+    faction: FactionId;
+    tierRole?: PortraitRole;
+  } | null>(null);
   const [pickerRole, setPickerRole] = useState<'all' | PortraitRole>('all');
 
   const enemyFaction: FactionId =
@@ -418,6 +425,51 @@ export function SkirmishSetupView({
               {config.teamSize > 1 ? `team ${teamTotals.totalShips}` : 'ships'}
             </div>
           </div>
+        </div>
+
+        {/* 5-Tier Command Staff (1 Admiral per hierarchy tier — each spawns their Command Ship!) */}
+        <div
+          data-testid={`skirmish-admirals-${side}-${slotIdx}`}
+          className="px-3 py-1.5 border-b border-slate-800/80 bg-[#050911]/95 flex items-center gap-1.5 overflow-x-auto shrink-0"
+        >
+          <span className="text-[8px] font-mono-hud uppercase tracking-[0.14em] text-slate-500 shrink-0 mr-0.5">
+            5 Staff<br />Ships
+          </span>
+          {SKIRMISH_ADMIRAL_TIERS.map((tier) => {
+            const tierDefaults = getDefaultTierAdmirals(sideFaction, slotIdx);
+            const pickedId = slot.tierAdmirals?.[tier] ?? tierDefaults[tier];
+            const adm = findPortrait(sideFaction, pickedId);
+            return (
+              <button
+                key={tier}
+                type="button"
+                data-testid={`skirmish-tier-${side}-${slotIdx}-${tier}`}
+                title={`${ROLE_LABELS[tier]}: ${adm.name} — deploys Command Ship`}
+                onClick={() => {
+                  audio.playUiClick(620);
+                  setPickerRole(tier);
+                  setPickerTarget({ side, index: slotIdx, faction: sideFaction, tierRole: tier });
+                }}
+                className={`group flex items-center gap-1.5 px-1.5 py-1 border ${borderTone} bg-[#080e1a] hover:border-white cursor-pointer shrink-0 transition-colors`}
+              >
+                <img
+                  src={adm.src}
+                  alt={adm.name}
+                  className="w-6 h-6 object-cover object-top border border-slate-700 shrink-0"
+                  decoding="async"
+                  draggable={false}
+                />
+                <div className="text-left leading-none min-w-0">
+                  <div className="text-[7px] font-mono-hud uppercase tracking-wider text-slate-400">
+                    {tier === 'gov' ? 'Council' : tier === 'soldier' ? 'Infantry' : tier === 'pilot' ? 'Pilot' : tier === 'admin' ? 'Admin' : 'Cmd'}
+                  </div>
+                  <div className="text-[9px] text-slate-100 font-medium truncate max-w-[66px]">
+                    {adm.name.split(' ')[0]}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
 
         {/* Rival Faction Switcher inside Enemy Column */}
@@ -1042,10 +1094,15 @@ export function SkirmishSetupView({
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
               <div>
                 <div className="text-[10px] font-mono-hud uppercase tracking-[0.2em] text-slate-400">
-                  Cosmetic Commander Portrait
+                  {pickerTarget.tierRole
+                    ? `${ROLE_LABELS[pickerTarget.tierRole]} Command Ship Admiral`
+                    : 'Cosmetic Commander Portrait'}
                 </div>
                 <h3 className="text-base font-bold uppercase tracking-wider text-slate-50">
-                  {FACTIONS[pickerTarget.faction].name} — Select Avatar (50 Available)
+                  {FACTIONS[pickerTarget.faction].name} —{' '}
+                  {pickerTarget.tierRole
+                    ? `Select ${ROLE_LABELS[pickerTarget.tierRole]} (10 Available)`
+                    : 'Select Avatar (50 Available)'}
                 </h3>
               </div>
               <button
@@ -1058,6 +1115,7 @@ export function SkirmishSetupView({
               </button>
             </div>
 
+            {!pickerTarget.tierRole && (
             <div className="flex items-center gap-1.5 px-4 py-2 border-b border-slate-800/80 bg-[#050911] flex-wrap">
               {ROLE_TABS.map((tab) => (
                 <button
@@ -1075,11 +1133,15 @@ export function SkirmishSetupView({
                 </button>
               ))}
             </div>
+            )}
 
             <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-3">
               <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2.5">
                 {pickerPortraits.map((p) => {
-                  const selected = config[pickerTarget.side][pickerTarget.index]?.avatarId === p.id;
+                  const targetSlot = config[pickerTarget.side][pickerTarget.index];
+                  const selected = pickerTarget.tierRole
+                    ? (targetSlot?.tierAdmirals?.[pickerTarget.tierRole] ?? getDefaultTierAdmirals(pickerTarget.faction, pickerTarget.index)[pickerTarget.tierRole]) === p.id
+                    : targetSlot?.avatarId === p.id;
                   return (
                     <button
                       key={p.id}
@@ -1087,7 +1149,19 @@ export function SkirmishSetupView({
                       data-testid={`pick-avatar-${p.id}`}
                       onClick={() => {
                         audio.playUiClick(pickerTheme.toneHz);
-                        mutateSlot(pickerTarget.side, pickerTarget.index, (s) => ({ ...s, avatarId: p.id }));
+                        if (pickerTarget.tierRole) {
+                          const roleKey = pickerTarget.tierRole;
+                          mutateSlot(pickerTarget.side, pickerTarget.index, (s) => ({
+                            ...s,
+                            tierAdmirals: {
+                              ...getDefaultTierAdmirals(s.faction, pickerTarget.index),
+                              ...(s.tierAdmirals ?? {}),
+                              [roleKey]: p.id,
+                            },
+                          }));
+                        } else {
+                          mutateSlot(pickerTarget.side, pickerTarget.index, (s) => ({ ...s, avatarId: p.id }));
+                        }
                         setPickerTarget(null);
                       }}
                       className={`group flex flex-col shrink-0 overflow-hidden border text-left transition-colors cursor-pointer ${

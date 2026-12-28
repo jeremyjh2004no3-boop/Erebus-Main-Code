@@ -169,6 +169,8 @@ export class BattleRenderer3D {
   // Camera spherical orbit around ground target (x, 0, z)
   public targetX = WORLD_W / 2;
   public targetZ = WORLD_H / 2;
+  public arenaW = WORLD_W;
+  public arenaH = WORLD_H;
   public yaw = -0.32;
   public pitch = 0.86; // radians above XZ plane (~49° angled default)
   public distance = 2050;
@@ -198,6 +200,7 @@ export class BattleRenderer3D {
   // Instanced pools for projectiles, particles & debris
   private projMesh: THREE.InstancedMesh;
   private partMesh: THREE.InstancedMesh;
+  private smokeMesh: THREE.InstancedMesh;
   private debrisMesh: THREE.InstancedMesh;
 
   // Single-draw-call pooled billboarded exhaust ribbon mesh for all moving warships & fighters
@@ -345,6 +348,20 @@ export class BattleRenderer3D {
     this.partMesh.frustumCulled = false;
     this.fxLayer.add(this.partMesh);
 
+    // Instanced dark smoke plume pool (NormalBlending so charcoal smoke reads clearly over bright explosions)
+    const smokeGeo = new THREE.IcosahedronGeometry(1, 0);
+    const smokeMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.54,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+    });
+    this.smokeMesh = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_PARTICLES);
+    this.smokeMesh.count = 0;
+    this.smokeMesh.frustumCulled = false;
+    this.fxLayer.add(this.smokeMesh);
+
     // Instanced spinning hull debris pool
     const debGeo = new THREE.DodecahedronGeometry(1, 0);
     const debMat = new THREE.MeshStandardMaterial({
@@ -483,8 +500,8 @@ export class BattleRenderer3D {
   }
 
   public setCameraPose(tx: number, tz: number, distance?: number, pitch?: number, yaw?: number): void {
-    this.targetX = Math.max(80, Math.min(WORLD_W - 80, tx));
-    this.targetZ = Math.max(80, Math.min(WORLD_H - 80, tz));
+    this.targetX = Math.max(80, Math.min(this.arenaW - 80, tx));
+    this.targetZ = Math.max(80, Math.min(this.arenaH - 80, tz));
     if (distance !== undefined) this.distance = Math.max(240, Math.min(8200, distance));
     if (pitch !== undefined) this.pitch = Math.max(0.26, Math.min(1.52, pitch));
     if (yaw !== undefined) this.yaw = yaw;
@@ -496,8 +513,8 @@ export class BattleRenderer3D {
     const fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw);
     const rz = -Math.sin(this.yaw);
-    this.targetX = Math.max(80, Math.min(WORLD_W - 80, this.targetX + rx * rightDelta + fx * forwardDelta));
-    this.targetZ = Math.max(80, Math.min(WORLD_H - 80, this.targetZ + rz * rightDelta + fz * forwardDelta));
+    this.targetX = Math.max(80, Math.min(this.arenaW - 80, this.targetX + rx * rightDelta + fx * forwardDelta));
+    this.targetZ = Math.max(80, Math.min(this.arenaH - 80, this.targetZ + rz * rightDelta + fz * forwardDelta));
   }
 
   public rotateBy(deltaYaw: number, deltaPitch: number): void {
@@ -530,8 +547,8 @@ export class BattleRenderer3D {
     if (ships.length === 0) return;
     const avgX = ships.reduce((a, s) => a + s.x, 0) / ships.length;
     const avgY = ships.reduce((a, s) => a + s.y, 0) / ships.length;
-    this.targetX = Math.max(80, Math.min(WORLD_W - 80, avgX));
-    this.targetZ = Math.max(80, Math.min(WORLD_H - 80, avgY));
+    this.targetX = Math.max(80, Math.min(this.arenaW - 80, avgX));
+    this.targetZ = Math.max(80, Math.min(this.arenaH - 80, avgY));
     const maxR = Math.max(...ships.map((s) => UNITS[s.unitId]?.radius ?? 60));
     this.distance = Math.max(480, Math.min(2900, maxR * 8.5 + ships.length * 24));
   }
@@ -558,8 +575,8 @@ export class BattleRenderer3D {
     return {
       cx: this.targetX,
       cy: this.targetZ,
-      vw: Math.min(WORLD_W, spanY * aspect),
-      vh: Math.min(WORLD_H, spanY / Math.max(0.45, Math.sin(this.pitch))),
+      vw: Math.min(this.arenaW, spanY * aspect),
+      vh: Math.min(this.arenaH, spanY / Math.max(0.45, Math.sin(this.pitch))),
     };
   }
 
@@ -1079,10 +1096,26 @@ export class BattleRenderer3D {
     const aliveNonFighters = new Set<number>();
     const fighterGroups = new Map<string, ShipEntity[]>();
 
+    // Keep tactical grid/border/starfield synced to expanded arenas (e.g., 1v1v1 3-way battles)
+    if (this.arenaW !== sim.worldW || this.arenaH !== sim.worldH) {
+      this.arenaW = sim.worldW;
+      this.arenaH = sim.worldH;
+      if (this.tacticalGrid) {
+        this.tacticalGrid.position.set(this.arenaW / 2, -2, this.arenaH / 2);
+        this.tacticalGrid.scale.set(this.arenaW / WORLD_W, 1, this.arenaH / WORLD_W);
+      }
+      if (this.tacticalBorder) {
+        this.tacticalBorder.scale.set(this.arenaW / WORLD_W, 1, this.arenaH / WORLD_H);
+      }
+      if (this.starfield) {
+        this.starfield.position.set(this.arenaW / 2, 0, this.arenaH / 2);
+      }
+    }
+
     for (const s of sim.ships) {
       const def = UNITS[s.unitId];
       if (!def) continue;
-      if (s.faction === sim.enemyFaction && !s.detected && !sim.revealAll && s.dyingTimer <= 0) {
+      if (s.faction !== sim.playerFaction && !s.detected && !sim.revealAll && s.dyingTimer <= 0) {
         continue;
       }
 
@@ -1205,14 +1238,15 @@ export class BattleRenderer3D {
 
       if (s.dyingTimer > 0) {
         const dp = 1 - s.dyingTimer / Math.max(0.1, s.dyingDuration);
-        yPos -= dp * 26;
-        pitchRot = entry.diePitchSeed * dp;
-        rollRot += entry.dieRollSeed * dp;
-        alphaScale = Math.max(0.65, 1 - dp * 0.28);
+        const elapsedDie = Math.max(0, s.dyingDuration - s.dyingTimer);
+        yPos -= dp * (def.shipClass === 'base' ? 18 : 34);
+        pitchRot = (s.deadSpinPitch ?? entry.diePitchSeed) * elapsedDie * 0.42;
+        rollRot += (s.deadSpinRoll ?? entry.dieRollSeed) * elapsedDie * 0.46;
+        alphaScale = Math.max(0.76, 1 - dp * 0.18);
       }
 
       // Hide unidentified enemy 3D hulls (shown as unknown radar blips on tactical overlay)
-      const hideUnidentified = s.faction === sim.enemyFaction && !s.identified && !sim.revealAll && s.dyingTimer <= 0;
+      const hideUnidentified = s.faction !== sim.playerFaction && !s.identified && !sim.revealAll && s.dyingTimer <= 0;
       const cullRadius = Math.max(def.length, def.width, 160) * 1.15;
       cullPt.center.set(s.x, yPos, s.y);
       cullPt.radius = cullRadius;
@@ -1251,13 +1285,20 @@ export class BattleRenderer3D {
           rig.barrelGroup.position.x = -st.recoil * 0.9;
         }
 
-        // Live volumetric Mach afterburners + reactor throat pulse scaled by ship speed
+        // Live volumetric Mach afterburners + reactor throat pulse (dead ships cut power with sputters)
         const speedMag = Math.hypot(s.vx, s.vy);
         const speedRatio = Math.min(1.6, speedMag / Math.max(10, def.speed));
-        const aliveDrive = s.dyingTimer > 0 ? Math.max(0, s.dyingTimer / Math.max(0.1, s.dyingDuration)) * 0.4 : 1.0;
+        const dpDead = s.dyingTimer > 0 ? 1 - s.dyingTimer / Math.max(0.1, s.dyingDuration) : 0;
+        const aliveDrive =
+          s.dyingTimer > 0
+            ? dpDead < 0.28 && Math.sin(t * 42 + s.id * 3.1) > 0.35
+              ? 0.22 * (1 - dpDead / 0.28)
+              : 0
+            : 1.0;
         for (const eg of entry.model.engineGlows) {
           const pulse = (0.72 + speedRatio * 0.52 + Math.sin(t * 14 + s.id) * 0.08) * aliveDrive;
-          eg.scale.set(Math.max(0.1, pulse), 1, 1);
+          eg.visible = aliveDrive > 0.02;
+          eg.scale.set(Math.max(0.05, pulse), 1, 1);
         }
         for (const ab of entry.model.afterburners) {
           const flicker = 0.92 + Math.sin(t * 28 + s.id * 1.7 + ab.phase) * 0.09;
@@ -1270,6 +1311,32 @@ export class BattleRenderer3D {
           ab.outerMat.uniforms.uIntensity.value = thrust * 0.95;
           ab.innerMat.uniforms.uTime.value = t + ab.phase * 1.3;
           ab.innerMat.uniforms.uIntensity.value = thrust * 1.15;
+        }
+
+        // Progressive hull scorch darkening & fiery breach glow for damaged/dead hulls
+        const hpFrac = s.maxHull > 0 ? Math.max(0, Math.min(1, s.hull / s.maxHull)) : 1;
+        if (hpFrac < 0.72 || s.dyingTimer > 0) {
+          const damageAmt = s.dyingTimer > 0 ? 1 : (0.72 - hpFrac) / 0.72;
+          const flickerEmber =
+            s.dyingTimer > 0 || hpFrac < 0.35
+              ? Math.max(0, 0.14 + Math.sin(t * 16 + s.id * 2.3) * 0.11) * damageAmt
+              : 0;
+          entry.model.body.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.isMesh || !mesh.material) return;
+            const mat = mesh.material as THREE.MeshStandardMaterial;
+            if (mat.isMeshStandardMaterial && mat.color && !mat.transparent) {
+              if (mat.userData.__baseColor === undefined) {
+                mat.userData.__baseColor = mat.color.getHex();
+              }
+              const base = new THREE.Color(mat.userData.__baseColor);
+              const scorch = s.dyingTimer > 0 ? 0.34 : 1 - damageAmt * 0.42;
+              mat.color.copy(base).multiplyScalar(scorch);
+              if (mat.emissive && flickerEmber > 0) {
+                mat.emissive.setRGB(flickerEmber * 1.4, flickerEmber * 0.42, flickerEmber * 0.08);
+              }
+            }
+          });
         }
       }
 
@@ -1379,15 +1446,26 @@ export class BattleRenderer3D {
       const count = Math.min(pool.capacity, list.length);
       for (let i = 0; i < count; i++) {
         const s = list[i];
-        // Altitude separation so fighters pass clearly above or below warships
-        const alt = s.alt + Math.sin(t * 2.2 + s.id * 1.7) * 5;
-        const bank = Math.sin(t * 3.1 + s.id * 0.9) * 0.38;
-        this.dummy.position.set(s.x, alt, s.y);
-        this.dummy.rotation.order = 'YXZ';
-        this.dummy.rotation.y = -s.angle;
-        this.dummy.rotation.x = bank;
-        this.dummy.rotation.z = Math.cos(t * 2.4 + s.id * 1.7) * 0.14;
-        this.dummy.scale.setScalar(1);
+        // Altitude separation; crippled fighters tumble uncontrollably into the abyss!
+        if (s.dyingTimer > 0) {
+          const elapsedDie = Math.max(0, s.dyingDuration - s.dyingTimer);
+          const alt = s.alt - elapsedDie * 58;
+          this.dummy.position.set(s.x, alt, s.y);
+          this.dummy.rotation.order = 'YXZ';
+          this.dummy.rotation.y = -s.angle + (s.deadSpinYaw ?? 8) * elapsedDie;
+          this.dummy.rotation.x = (s.deadSpinPitch ?? 6) * elapsedDie;
+          this.dummy.rotation.z = (s.deadSpinRoll ?? 10) * elapsedDie;
+          this.dummy.scale.setScalar(Math.max(0.55, 1 - (elapsedDie / Math.max(0.1, s.dyingDuration)) * 0.35));
+        } else {
+          const alt = s.alt + Math.sin(t * 2.2 + s.id * 1.7) * 5;
+          const bank = Math.sin(t * 3.1 + s.id * 0.9) * 0.38;
+          this.dummy.position.set(s.x, alt, s.y);
+          this.dummy.rotation.order = 'YXZ';
+          this.dummy.rotation.y = -s.angle;
+          this.dummy.rotation.x = bank;
+          this.dummy.rotation.z = Math.cos(t * 2.4 + s.id * 1.7) * 0.14;
+          this.dummy.scale.setScalar(1);
+        }
         this.dummy.updateMatrix();
         pool.mesh.setMatrixAt(i, this.dummy.matrix);
       }
@@ -1534,25 +1612,43 @@ export class BattleRenderer3D {
     this.projMesh.instanceMatrix.needsUpdate = true;
     if (this.projMesh.instanceColor) this.projMesh.instanceColor.needsUpdate = true;
 
-    // Instanced particles (explosions / sparks / plasma bursts with HDR peak flash)
+    // Instanced particles (fiery explosions/sparks -> additive partMesh; dark smoke plumes -> normal smokeMesh)
     let ptIdx = 0;
-    for (let i = 0; i < sim.particles.length && ptIdx < MAX_PARTICLES; i++) {
+    let smIdx = 0;
+    for (let i = 0; i < sim.particles.length; i++) {
       const pt = sim.particles[i];
       if (!pt.active) continue;
       const lifeRatio = Math.max(0.05, pt.life / Math.max(0.01, pt.maxLife));
-      const sz = Math.max(1.0, pt.size * (0.75 + (1 - lifeRatio) * 1.25));
-      this.dummy.position.set(pt.x, 8 + (1 - lifeRatio) * 14, pt.y);
-      this.dummy.rotation.set(t + i, i * 0.7, 0);
-      this.dummy.scale.setScalar(sz);
-      this.dummy.updateMatrix();
-      this.partMesh.setMatrixAt(ptIdx, this.dummy.matrix);
-      this.tmpColor.set(pt.color || '#ffaa44').multiplyScalar(0.55 + Math.pow(lifeRatio, 1.4) * 1.45);
-      this.partMesh.setColorAt(ptIdx, this.tmpColor);
-      ptIdx++;
+      this.tmpColor.set(pt.color || '#ffaa44');
+      const luma = 0.2126 * this.tmpColor.r + 0.7152 * this.tmpColor.g + 0.0722 * this.tmpColor.b;
+      if (luma < 0.14 && smIdx < MAX_PARTICLES) {
+        const sz = Math.max(2.0, pt.size * (0.9 + (1 - lifeRatio) * 1.9));
+        this.dummy.position.set(pt.x, 10 + (1 - lifeRatio) * 24, pt.y);
+        this.dummy.rotation.set(t * 0.6 + i * 0.4, i * 0.9, t * 0.3);
+        this.dummy.scale.setScalar(sz);
+        this.dummy.updateMatrix();
+        this.smokeMesh.setMatrixAt(smIdx, this.dummy.matrix);
+        this.tmpColor.multiplyScalar(0.35 + lifeRatio * 0.65);
+        this.smokeMesh.setColorAt(smIdx, this.tmpColor);
+        smIdx++;
+      } else if (ptIdx < MAX_PARTICLES) {
+        const sz = Math.max(1.0, pt.size * (0.75 + (1 - lifeRatio) * 1.25));
+        this.dummy.position.set(pt.x, 8 + (1 - lifeRatio) * 14, pt.y);
+        this.dummy.rotation.set(t + i, i * 0.7, 0);
+        this.dummy.scale.setScalar(sz);
+        this.dummy.updateMatrix();
+        this.partMesh.setMatrixAt(ptIdx, this.dummy.matrix);
+        this.tmpColor.multiplyScalar(0.55 + Math.pow(lifeRatio, 1.4) * 1.45);
+        this.partMesh.setColorAt(ptIdx, this.tmpColor);
+        ptIdx++;
+      }
     }
     this.partMesh.count = ptIdx;
     this.partMesh.instanceMatrix.needsUpdate = true;
     if (this.partMesh.instanceColor) this.partMesh.instanceColor.needsUpdate = true;
+    this.smokeMesh.count = smIdx;
+    this.smokeMesh.instanceMatrix.needsUpdate = true;
+    if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
 
     // Instanced spinning debris chunks
     const dCount = Math.min(MAX_DEBRIS, sim.debris.length);
@@ -2202,6 +2298,8 @@ export class BattleRenderer3D {
     (this.projMesh.material as THREE.Material).dispose();
     this.partMesh.geometry.dispose();
     (this.partMesh.material as THREE.Material).dispose();
+    this.smokeMesh.geometry.dispose();
+    (this.smokeMesh.material as THREE.Material).dispose();
     this.debrisMesh.geometry.dispose();
     (this.debrisMesh.material as THREE.Material).dispose();
     this.selRingGeo.dispose();

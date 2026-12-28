@@ -14,6 +14,7 @@ import {
   Play,
   RotateCcw,
   Shield,
+  Swords,
   UserPlus,
   Users,
   X,
@@ -41,6 +42,7 @@ import {
   findAvailableAdmiralFleet,
   getFacilityCapitalSlotCount,
   getProductionMultiplier,
+  joinAiBattle,
   moveFleetToSector,
   queueMoonUpgrade,
   queueStructureBuild,
@@ -66,7 +68,7 @@ import {
   isEnemyFleetVisible,
 } from '../engine/rules';
 import { audio } from '../engine/audio';
-import { GalaxyMap3D, type GalaxyProjectedLabel, type ZoomTier } from '../render3d/GalaxyMap3D';
+import { GalaxyMap3D, type GalaxyProjectedBattle, type GalaxyProjectedLabel, type ZoomTier } from '../render3d/GalaxyMap3D';
 import {
   ADMIRAL_HIERARCHY,
   ADMIRAL_HIERARCHY_ORDER,
@@ -95,6 +97,7 @@ interface GalaxyViewProps {
   onSetSpeed: (speed: 1 | 2 | 4) => void;
   onOpenPauseMenu: () => void;
   onOpenCodex?: () => void;
+  onLaunchBattle?: (sectorId: string) => void;
   onCampaignChange: () => void;
 }
 
@@ -112,6 +115,7 @@ export function GalaxyView({
   onSetSpeed,
   onOpenPauseMenu,
   onOpenCodex,
+  onLaunchBattle,
   onCampaignChange,
 }: GalaxyViewProps) {
   const [buildTab, setBuildTab] = useState<'ships' | 'structures' | 'moons'>('ships');
@@ -133,10 +137,12 @@ export function GalaxyView({
   const [showSplitList, setShowSplitList] = useState(false);
   const [showRecruitModal, setShowRecruitModal] = useState(false);
   const [admiralRoleFilter, setAdmiralRoleFilter] = useState<PortraitRole>('soldier');
+  const [openAiBattleId, setOpenAiBattleId] = useState<string | null>(null);
 
   const mapMountRef = useRef<HTMLDivElement | null>(null);
   const map3dRef = useRef<GalaxyMap3D | null>(null);
   const labelElsRef = useRef<Record<string, HTMLDivElement | null>>({});
+  const battleElsRef = useRef<Record<string, HTMLDivElement | null>>({});
 
   const targetingFleetIdRef = useRef<string | null>(null);
   targetingFleetIdRef.current = targetingFleetId;
@@ -190,9 +196,11 @@ export function GalaxyView({
     ? getFacilityCapitalSlotCount(campaign, pf, selectedSecDef.id)
     : { max: 0, used: 0 };
   const buildableUnits = getFactionUnits(pf, false).filter((u) => !u.isStarfighter && !u.isCommandShip);
-  const stationedAdmiralFleetsHere = playerFleetsHere.filter((f) => getFleetAdmiralIds(f).length > 0);
+  const stationedAdmiralFleetsHere = playerFleetsHere.filter(
+    (f) => getFleetAdmiralIds(f).length > 0 && !f.delegated
+  );
   const targetBuildFleetId =
-    selectedFleet && stationedAdmiralFleetsHere.some((f) => f.id === selectedFleet.id)
+    selectedFleet && !selectedFleet.delegated && stationedAdmiralFleetsHere.some((f) => f.id === selectedFleet.id)
       ? selectedFleet.id
       : undefined;
 
@@ -226,6 +234,10 @@ export function GalaxyView({
   const dispatchFleetDirect = (fleetId: string, destSectorId: string, onlyCheckedSplit = false) => {
     const flt = campaign.fleets.find((f) => f.id === fleetId && f.faction === pf);
     if (!flt) return;
+    if (flt.delegated) {
+      notify('Fleet is on Autonomous AI. Deactivate Auto AI first.');
+      return;
+    }
     if (flt.movingToSectorId) {
       notify('Fleet is already in transit. Recall it first to redirect.');
       return;
@@ -307,6 +319,10 @@ export function GalaxyView({
       null;
     if (!activeFleet) {
       notify('Select one of your fleets first, then right-click a neighbor planet to move.');
+      return;
+    }
+    if (activeFleet.delegated) {
+      notify('Fleet is on Autonomous AI. Deactivate Auto AI first.');
       return;
     }
     if (activeFleet.sectorId === sectorId) return;
@@ -459,6 +475,31 @@ export function GalaxyView({
       }
     };
 
+    const applyBattles = (battles: GalaxyProjectedBattle[]) => {
+      for (const b of battles) {
+        const node = battleElsRef.current[b.id];
+        if (!node) continue;
+        if (!b.visible) {
+          node.style.opacity = '0';
+          node.style.pointerEvents = 'none';
+          continue;
+        }
+        node.style.opacity = '1';
+        node.style.pointerEvents = 'auto';
+        node.style.transform = `translate3d(${b.x}px, ${b.y}px, 0) translate(-50%, -100%)`;
+        const barA = node.querySelector('[data-btl-bar-a]') as HTMLElement | null;
+        const barB = node.querySelector('[data-btl-bar-b]') as HTMLElement | null;
+        const pctAEl = node.querySelector('[data-btl-pct-a]') as HTMLElement | null;
+        const pctBEl = node.querySelector('[data-btl-pct-b]') as HTMLElement | null;
+        const progEl = node.querySelector('[data-btl-prog]') as HTMLElement | null;
+        if (barA) barA.style.width = `${b.pctA}%`;
+        if (barB) barB.style.width = `${b.pctB}%`;
+        if (pctAEl) pctAEl.textContent = `${b.pctA}%`;
+        if (pctBEl) pctBEl.textContent = `${b.pctB}%`;
+        if (progEl) progEl.textContent = `${Math.max(0, Math.min(100, b.progress))}%`;
+      }
+    };
+
     setMapError(null);
     let gmap: GalaxyMap3D | null = null;
     try {
@@ -469,6 +510,7 @@ export function GalaxyView({
         onMoonClick: (moonId, parentSectorId) => handleMoonClickRef.current(moonId, parentSectorId),
         onFleetClick: (fleetId) => handleFleetClickRef.current(fleetId),
         onLabelsUpdate: applyLabels,
+        onBattlesUpdate: applyBattles,
         onZoomTierChange: (tier) => setZoomTier(tier),
         onError: (msg) => setMapError(msg),
       });
@@ -514,6 +556,12 @@ export function GalaxyView({
     if (!targetingFleetId || !previewDestId) return;
     const flt = campaign.fleets.find((f) => f.id === targetingFleetId && f.faction === pf);
     if (!flt) {
+      setTargetingFleetId(null);
+      setPreviewDestId(null);
+      return;
+    }
+    if (flt.delegated) {
+      notify('Fleet is on Autonomous AI. Deactivate Auto AI first.');
       setTargetingFleetId(null);
       setPreviewDestId(null);
       return;
@@ -749,6 +797,114 @@ export function GalaxyView({
                 />
               </div>
             ))}
+
+            {/* Mount & Blade-style floating live AI vs AI battle power bars */}
+            {(campaign.activeAiBattles ?? []).map((b) => {
+              const colA = b.factionA === 'thanaric' ? '#dc2626' : b.factionA === 'xyntaria' ? '#16a34a' : '#0284c7';
+              const colB = b.factionB === 'thanaric' ? '#dc2626' : b.factionB === 'xyntaria' ? '#16a34a' : '#0284c7';
+              const tot = Math.max(1, b.currentPowerA + b.currentPowerB);
+              const pctA = Math.max(1, Math.min(99, Math.round((b.currentPowerA / tot) * 100)));
+              const pctB = 100 - pctA;
+              const isOpen = openAiBattleId === b.id;
+              return (
+                <div
+                  key={b.id}
+                  data-testid={`ai-battle-widget-${b.id}`}
+                  ref={(el) => {
+                    battleElsRef.current[b.id] = el;
+                  }}
+                  style={{ opacity: 0, willChange: 'transform' }}
+                  className="absolute top-0 left-0 z-10 select-none flex flex-col items-center"
+                >
+                  {isOpen && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mb-1.5 w-[212px] border border-amber-400/70 bg-[#060c18]/95 px-2.5 py-2 shadow-2xl text-[10px] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold uppercase tracking-wider text-amber-300 truncate">
+                          {b.hasPlayerSide ? 'Allied Battle' : 'AI vs AI Battle'}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Close battle popup"
+                          onClick={() => setOpenAiBattleId(null)}
+                          className="text-slate-400 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div className="text-[10px] text-slate-300 truncate">{b.label}</div>
+                      <div className="flex items-center justify-between text-[9px] font-mono-hud text-slate-300">
+                        <span>{FACTIONS[b.factionA].shortName} {pctA}%</span>
+                        <span>{FACTIONS[b.factionB].shortName} {pctB}%</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          data-testid={`intervene-ai-battle-${b.id}`}
+                          onClick={() => {
+                            audio.playOrderConfirm();
+                            const err = joinAiBattle(campaign, b.id);
+                            if (err) {
+                              notify(err);
+                            } else {
+                              setOpenAiBattleId(null);
+                              saveCampaignToStorage(campaign);
+                              onCampaignChange();
+                              if (campaign.pendingBattleSectorId && onLaunchBattle) {
+                                onLaunchBattle(campaign.pendingBattleSectorId);
+                              }
+                            }
+                          }}
+                          className="flex-1 py-1 px-2 text-[10px] font-bold uppercase tracking-wider bg-amber-500/25 border border-amber-400 text-amber-100 hover:bg-amber-500/40 cursor-pointer flex items-center justify-center gap-1"
+                        >
+                          <Swords className="w-3 h-3" />
+                          {b.hasPlayerSide ? 'Intervene' : 'Join 1v1v1'}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`leave-ai-battle-${b.id}`}
+                          onClick={() => {
+                            audio.playUiClick(480);
+                            setOpenAiBattleId(null);
+                          }}
+                          className="py-1 px-2 text-[10px] uppercase tracking-wider border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 cursor-pointer"
+                        >
+                          Leave
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    data-testid={`ai-battle-bar-${b.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      audio.playUiClick(640);
+                      setOpenAiBattleId((prev) => (prev === b.id ? null : b.id));
+                    }}
+                    className="group cursor-pointer flex flex-col items-center bg-[#060b16]/90 border border-amber-400/75 hover:border-white px-2 py-1 shadow-lg min-w-[116px]"
+                  >
+                    <div className="w-full flex items-center justify-between gap-1.5 text-[8px] font-mono-hud font-bold uppercase leading-none mb-1">
+                      <span data-btl-pct-a="" style={{ color: colA }}>{pctA}%</span>
+                      <span className="inline-flex items-center gap-0.5 text-amber-200">
+                        <Swords className="w-2.5 h-2.5" />
+                        <span data-btl-prog="">{Math.round((b.elapsedSec / Math.max(1, b.durationSec)) * 100)}%</span>
+                      </span>
+                      <span data-btl-pct-b="" style={{ color: colB }}>{pctB}%</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-slate-900 border border-slate-700 flex overflow-hidden">
+                      <div data-btl-bar-a="" style={{ width: `${pctA}%`, backgroundColor: colA }} className="h-full transition-all duration-150" />
+                      <div data-btl-bar-b="" style={{ width: `${pctB}%`, backgroundColor: colB }} className="h-full transition-all duration-150" />
+                    </div>
+                    <div className="text-[7px] font-mono-hud uppercase tracking-wider text-slate-300 group-hover:text-amber-200 mt-0.5">
+                      {b.hasPlayerSide ? 'Intervene' : '1v1v1 Join'}
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
           {mapError && (
@@ -889,14 +1045,24 @@ export function GalaxyView({
               .filter((p): p is NonNullable<typeof p> => Boolean(p));
             const fltCap = getFleetCommandCap(selectedFleet);
             const fltUsed = calculateFleetSupplyUsed(selectedFleet, campaign.buildQueues[pf]);
-            const friendlyStationedSameSector = !selectedFleet.movingToSectorId
+            const isDelegated = Boolean(selectedFleet.delegated);
+            const pendingFleetBuilds = campaign.buildQueues[pf].filter(
+              (q) => q.kind === 'unit' && q.targetFleetId === selectedFleet.id
+            ).length;
+            const friendlyStationedSameSector = !selectedFleet.movingToSectorId && !isDelegated
               ? campaign.fleets.filter(
-                  (f) => f.faction === pf && f.sectorId === selectedFleet.sectorId && !f.movingToSectorId && f.ships.length > 0
+                  (f) =>
+                    f.faction === pf &&
+                    f.sectorId === selectedFleet.sectorId &&
+                    !f.movingToSectorId &&
+                    !f.delegated &&
+                    f.ships.length > 0
                 )
               : [];
-            const canCombineHere = friendlyStationedSameSector.length >= 2;
+            const canCombineHere = !isDelegated && friendlyStationedSameSector.length >= 2;
             const fleetSec = campaign.sectors[selectedFleet.sectorId];
             const canRecruitHere =
+              !isDelegated &&
               !selectedFleet.movingToSectorId &&
               fleetSec?.owner === pf &&
               !fleetSec?.isBesieged &&
@@ -929,7 +1095,32 @@ export function GalaxyView({
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {selectedFleet.movingToSectorId ? (
+                  {isDelegated ? (
+                    fleetAdmirals.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="toggle-fleet-delegate-btn"
+                        title="Deactivate Autonomous AI to regain manual control and customize or combine this fleet"
+                        onClick={() => {
+                          const err = toggleFleetDelegation(campaign, selectedFleet.id);
+                          if (err) notify(err);
+                          else {
+                            audio.playOrderConfirm();
+                            saveCampaignToStorage(campaign);
+                            notify(
+                              selectedFleet.delegated
+                                ? 'Admiral placed on Autonomous AI command.'
+                                : 'Returned fleet to manual command.'
+                            );
+                          }
+                          onCampaignChange();
+                        }}
+                        className="px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 border border-emerald-400 bg-emerald-950/75 hover:bg-emerald-900/80 text-emerald-100 font-semibold cursor-pointer"
+                      >
+                        AI Active (Manual)
+                      </button>
+                    )
+                  ) : selectedFleet.movingToSectorId ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -1007,17 +1198,16 @@ export function GalaxyView({
                         <button
                           type="button"
                           data-testid="toggle-fleet-delegate-btn"
-                          title={
-                            selectedFleet.delegated
-                              ? 'Return this Admiral fleet to manual player control'
-                              : 'Delegate command: Admiral acts autonomously (captures worlds, fights, builds ships up to command cap)'
-                          }
+                          title="Delegate command: locks manual control so this Admiral acts autonomously (builds ships up to command cap, captures worlds, and attacks at 70%+ power)"
                           onClick={() => {
                             const err = toggleFleetDelegation(campaign, selectedFleet.id);
                             if (err) notify(err);
                             else {
                               audio.playOrderConfirm();
                               saveCampaignToStorage(campaign);
+                              setTargetingFleetId(null);
+                              setPreviewDestId(null);
+                              setShowSplitList(false);
                               notify(
                                 selectedFleet.delegated
                                   ? 'Admiral placed on Autonomous AI command.'
@@ -1026,13 +1216,9 @@ export function GalaxyView({
                             }
                             onCampaignChange();
                           }}
-                          className={`px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 border cursor-pointer ${
-                            selectedFleet.delegated
-                              ? 'border-emerald-400 bg-emerald-950/75 text-emerald-100 font-semibold'
-                              : 'hud-btn text-slate-200 hover:border-emerald-400/70'
-                          }`}
+                          className="hud-btn px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1 border text-slate-200 hover:border-emerald-400/70 cursor-pointer"
                         >
-                          {selectedFleet.delegated ? 'AI Active (Manual)' : 'Delegate AI'}
+                          Delegate AI
                         </button>
                       )}
                       <button
@@ -1119,7 +1305,7 @@ export function GalaxyView({
                             </div>
                           </div>
                         </div>
-                        {fleetAdmirals.length >= 2 && !selectedFleet.movingToSectorId && (
+                        {!isDelegated && fleetAdmirals.length >= 2 && !selectedFleet.movingToSectorId && (
                           <button
                             type="button"
                             data-testid={`split-admiral-${adm.id}`}
@@ -1169,8 +1355,24 @@ export function GalaxyView({
                 </div>
               )}
 
+              {isDelegated && (
+                <div
+                  data-testid="delegated-fleet-lock-banner"
+                  className="mt-2 pt-2 border-t border-emerald-900/70 text-[11px] text-emerald-200/95 flex items-center justify-between gap-2"
+                >
+                  <span>
+                    Locked under Autonomous AI — deactivate Auto AI to move, combine, split, or customize this fleet.
+                  </span>
+                  {pendingFleetBuilds > 0 && (
+                    <span className="text-[10px] font-mono-hud uppercase tracking-wider px-1.5 py-0.5 border border-amber-400/60 bg-amber-950/60 text-amber-200 shrink-0">
+                      Holding · {pendingFleetBuilds} Building
+                    </span>
+                  )}
+                </div>
+              )}
+
               {/* Direct 1-click destination buttons for human-friendly fleet movement */}
-              {!selectedFleet.movingToSectorId && (
+              {!isDelegated && !selectedFleet.movingToSectorId && (
                 <div className="mt-2 pt-2 border-t border-slate-800">
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <span className="text-[10px] font-mono-hud uppercase tracking-wider text-slate-400">
@@ -1216,7 +1418,7 @@ export function GalaxyView({
                 </div>
               )}
 
-              {showSplitList && !selectedFleet.movingToSectorId && (
+              {!isDelegated && showSplitList && !selectedFleet.movingToSectorId && (
                 <div className="mt-2 pt-2 border-t border-slate-800">
                   <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">
                     <span>Select ships to dispatch (split fleet)</span>
@@ -1570,7 +1772,11 @@ export function GalaxyView({
                     </div>
                     {stationedAdmiralFleetsHere.length === 0 ? (
                       <div className="p-2.5 border border-amber-500/50 bg-amber-950/35 text-amber-200 text-[11px] space-y-2">
-                        <div>Employ an Admiral at this planet first to command newly built ships.</div>
+                        <div>
+                          {playerFleetsHere.some((f) => getFleetAdmiralIds(f).length > 0 && f.delegated)
+                            ? 'Stationed Admiral fleets are on Autonomous AI. Deactivate Auto AI or employ another Admiral to build ships manually.'
+                            : 'Employ an Admiral at this planet first to command newly built ships.'}
+                        </div>
                         <button
                           type="button"
                           data-testid="ships-tab-recruit-admiral-btn"
@@ -1916,6 +2122,8 @@ export function GalaxyView({
                               {selectedFleet && selectedFleet.sectorId === selectedSecDef.id && !selectedFleet.movingToSectorId && (
                                 <button
                                   type="button"
+                                  disabled={Boolean(selectedFleet.delegated)}
+                                  title={selectedFleet.delegated ? 'Deactivate Autonomous AI first' : undefined}
                                   onClick={() => {
                                     const nextMoon = selectedFleet.patrolMoonId === mDef.id ? null : mDef.id;
                                     const err = assignFleetPatrolMoon(campaign, selectedFleet.id, nextMoon);
@@ -1926,7 +2134,7 @@ export function GalaxyView({
                                       onCampaignChange();
                                     }
                                   }}
-                                  className="hud-btn px-2 py-1 text-[10px] cursor-pointer"
+                                  className="hud-btn px-2 py-1 text-[10px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
                                   {selectedFleet.patrolMoonId === mDef.id ? 'Stop Patrol' : 'Patrol'}
                                 </button>

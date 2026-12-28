@@ -39,6 +39,7 @@ import {
   applyBattleResultToCampaign,
   buildBattleForSector,
   buildDeepSpaceBattle,
+  buildThreeWayBattle,
   createInitialCampaign,
   loadCampaignFromStorage,
   saveCampaignToStorage,
@@ -425,7 +426,7 @@ export default function App() {
     const selected = sim.getSelectedShips();
     const p = selected[0] ?? null;
     const pShips = sim.ships.filter((s) => s.faction === sim.playerFaction && s.dyingTimer <= 0);
-    const eShips = sim.ships.filter((s) => s.faction === sim.enemyFaction && s.dyingTimer <= 0);
+    const eShips = sim.ships.filter((s) => s.faction !== sim.playerFaction && s.dyingTimer <= 0);
     const activeF = p ? p.hangars.reduce((a, h) => a + h.activeIds.length, 0) : 0;
     const dockedF = p ? p.hangars.reduce((a, h) => a + h.dockedCount, 0) : 0;
     const maxF = p ? p.hangars.reduce((a, h) => a + h.maxCount, 0) : 0;
@@ -660,26 +661,38 @@ export default function App() {
   const launchCampaignBattle = useCallback((sectorId: string) => {
     const c = campaignRef.current;
     if (!c) return;
+    const isThreeWay = c.pendingBattleKind === 'three_way' && Boolean(c.pendingBattleAiBattleId);
+    const threeWayBattle = isThreeWay
+      ? c.activeAiBattles?.find((b) => b.id === c.pendingBattleAiBattleId) ?? null
+      : null;
     const isDeepSpace = c.pendingBattleKind === 'deep_space' && Boolean(c.pendingBattleFleetIds);
-    const label = isDeepSpace
-      ? (c.pendingBattleName ?? 'Deep Space Intercept')
-      : `Orbiting ${SECTOR_BY_ID[sectorId]?.name ?? sectorId.replace(/_/g, ' ')}`;
+    const label = isThreeWay && threeWayBattle
+      ? `3-Way Clash: ${threeWayBattle.label}`
+      : isDeepSpace
+        ? (c.pendingBattleName ?? 'Deep Space Intercept')
+        : `Orbiting ${SECTOR_BY_ID[sectorId]?.name ?? sectorId.replace(/_/g, ' ')}`;
     runSceneTransition(label, 'battle', (report) => {
-      const sim = isDeepSpace && c.pendingBattleFleetIds
-        ? buildDeepSpaceBattle(
-            c,
-            c.pendingBattleFleetIds[0],
-            c.pendingBattleFleetIds[1],
-            c.pendingBattleName ?? 'Deep Space Intercept',
-          )
-        : buildBattleForSector(c, sectorId);
+      const sim = isThreeWay && threeWayBattle
+        ? buildThreeWayBattle(c, threeWayBattle)
+        : isDeepSpace && c.pendingBattleFleetIds
+          ? buildDeepSpaceBattle(
+              c,
+              c.pendingBattleFleetIds[0],
+              c.pendingBattleFleetIds[1],
+              c.pendingBattleName ?? 'Deep Space Intercept',
+            )
+          : buildBattleForSector(c, sectorId);
       report(68);
       sim.speed = gameSettingsRef.current.defaultBattleSpeed;
       sim.paused = gameSettingsRef.current.autoPauseOnBattleStart;
       simRef.current = sim;
       tacticalAIRef.current.setPersonality(c.aiPersonality ?? 'cautious');
       renderer3dRef.current?.clearDynamicShips();
-      renderer3dRef.current?.setCameraPose(1420, WORLD_H / 2, 1650, 0.88, -0.2);
+      if (sim.isThreeWay) {
+        renderer3dRef.current?.setCameraPose(sim.worldW / 2, sim.worldH / 2, 2600, 0.88, -0.2);
+      } else {
+        renderer3dRef.current?.setCameraPose(1420, sim.worldH / 2, 1650, 0.88, -0.2);
+      }
       setIsTopDown(false);
       setBattleOver(false);
       setPauseMenuOpen(false);
@@ -692,7 +705,11 @@ export default function App() {
         'battle_start',
         sim.playerFaction,
         {
-          planet: isDeepSpace ? (c.pendingBattleName ?? 'Deep Space') : SECTOR_BY_ID[sectorId]?.name,
+          planet: isThreeWay && threeWayBattle
+            ? threeWayBattle.label
+            : isDeepSpace
+              ? (c.pendingBattleName ?? 'Deep Space')
+              : SECTOR_BY_ID[sectorId]?.name,
         },
         sim.enemyFaction,
       );
@@ -734,7 +751,11 @@ export default function App() {
     renderer3dRef.current = r3d;
     const sim = simRef.current;
     if (sim && screen === 'battle') {
-      r3d.setCameraPose(1420, WORLD_H / 2, 1650, 0.88, -0.2);
+      if (sim.isThreeWay) {
+        r3d.setCameraPose(sim.worldW / 2, sim.worldH / 2, 2600, 0.88, -0.2);
+      } else {
+        r3d.setCameraPose(1420, sim.worldH / 2, 1650, 0.88, -0.2);
+      }
     } else if (sim) {
       r3d.setCameraPose(WORLD_W / 2 - 240, WORLD_H / 2, 1280, 0.72, -0.35);
     }
@@ -1534,6 +1555,7 @@ export default function App() {
       c.pendingBattleKind = null;
       c.pendingBattleFleetIds = null;
       c.pendingBattleName = null;
+      c.pendingBattleAiBattleId = null;
       runSceneTransition('Erebus Star System', 'galaxy', () => {
         syncBodyState('galaxy', false, false);
         setCampaignTick((t) => t + 1);
@@ -1661,6 +1683,7 @@ export default function App() {
             setCodexInitialTab(campaignRef.current?.playerFaction ?? 'overview');
             runSceneTransition('Galactic Codex', 'codex', () => {});
           }}
+          onLaunchBattle={launchCampaignBattle}
           onCampaignChange={() => setCampaignTick((t) => t + 1)}
         />
       )}

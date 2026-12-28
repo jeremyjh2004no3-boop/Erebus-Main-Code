@@ -1,6 +1,32 @@
 import { FACTIONS } from './factions';
+import { PORTRAITS, type PortraitRole } from './portraits';
 import type { FactionId, ShipClass, UnitDef } from './types';
 import { getFactionUnits, UNITS } from './units';
+
+export const SKIRMISH_ADMIRAL_TIERS: PortraitRole[] = ['soldier', 'pilot', 'admin', 'command', 'gov'];
+
+export function getDefaultTierAdmirals(faction: FactionId, index = 0): Record<PortraitRole, string> {
+  const out = {} as Record<PortraitRole, string>;
+  for (const role of SKIRMISH_ADMIRAL_TIERS) {
+    const matches = PORTRAITS.filter((p) => p.faction === faction && p.role === role);
+    out[role] = matches[index % Math.max(1, matches.length)]?.id ?? `${faction}_${role}_0`;
+  }
+  return out;
+}
+
+export function getSlotAdmiralIds(
+  slot: Pick<SkirmishSlotConfig, 'faction' | 'avatarId' | 'tierAdmirals'>,
+  index = 0,
+): string[] {
+  const defaults = getDefaultTierAdmirals(slot.faction, index);
+  const picked = slot.tierAdmirals;
+  const ids: string[] = [];
+  for (const role of SKIRMISH_ADMIRAL_TIERS) {
+    const candidate = picked?.[role] ?? defaults[role];
+    if (candidate && !ids.includes(candidate)) ids.push(candidate);
+  }
+  return ids;
+}
 
 export interface SkirmishFleetEntry {
   unitId: string;
@@ -186,6 +212,8 @@ export interface SkirmishSlotConfig {
   fleet: SkirmishFleetEntry[];
   /** Up to 10 unique ship classes chosen for in-battle credit reinforcements. */
   loadout?: string[];
+  /** 5 selected Admirals — 1 from each hierarchy tier (soldier, pilot, admin, command, gov). */
+  tierAdmirals?: Record<PortraitRole, string>;
 }
 
 export interface MultiSkirmishConfig {
@@ -256,6 +284,7 @@ export function createDefaultMultiSkirmishConfig(
       preset: allyPreset,
       fleet: allyFleet,
       loadout: clampLoadout(allyFleet.map((e) => e.unitId), playerFaction),
+      tierAdmirals: getDefaultTierAdmirals(playerFaction, i),
     });
     enemies.push({
       id: `enemy_${i}`,
@@ -266,6 +295,7 @@ export function createDefaultMultiSkirmishConfig(
       preset: enemyPreset,
       fleet: enemyFleet,
       loadout: clampLoadout(enemyFleet.map((e) => e.unitId), enemyFaction),
+      tierAdmirals: getDefaultTierAdmirals(enemyFaction, i),
     });
   }
   return {
@@ -293,6 +323,7 @@ export function resizeMultiSkirmishConfig(
           faction: playerFaction,
           label: i === 0 ? 'You (Cmdr 1)' : `Allied AI ${i + 1}`,
           loadout: clampLoadout(prev.allies[i].loadout ?? prev.allies[i].fleet.map((e) => e.unitId), playerFaction),
+          tierAdmirals: prev.allies[i].tierAdmirals ?? getDefaultTierAdmirals(playerFaction, i),
         }
       : slot,
   );
@@ -307,6 +338,10 @@ export function resizeMultiSkirmishConfig(
             prev.enemies[i].faction === enemyFaction
               ? clampLoadout(prev.enemies[i].loadout ?? prev.enemies[i].fleet.map((e) => e.unitId), enemyFaction)
               : clampLoadout(buildSkirmishPreset(enemyFaction, prev.enemies[i].preset).map((e) => e.unitId), enemyFaction),
+          tierAdmirals:
+            prev.enemies[i].faction === enemyFaction
+              ? (prev.enemies[i].tierAdmirals ?? getDefaultTierAdmirals(enemyFaction, i))
+              : getDefaultTierAdmirals(enemyFaction, i),
           avatarId: prev.enemies[i].faction === enemyFaction ? prev.enemies[i].avatarId : DEFAULT_ALLY_AVATARS[enemyFaction][i % 6],
         }
       : slot,

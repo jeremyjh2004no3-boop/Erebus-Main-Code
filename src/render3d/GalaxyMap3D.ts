@@ -67,6 +67,21 @@ export interface GalaxyProjectedLabel {
   blockedReason: string | null;
 }
 
+export interface GalaxyProjectedBattle {
+  id: string;
+  x: number;
+  y: number;
+  visible: boolean;
+  label: string;
+  kind: 'sector' | 'deep_space';
+  factionA: FactionId;
+  factionB: FactionId;
+  pctA: number;
+  pctB: number;
+  progress: number;
+  hasPlayerSide: boolean;
+}
+
 export interface GalaxyMapCallbacks {
   onSectorClick: (sectorId: string) => void;
   onSectorDoubleClick?: (sectorId: string) => void;
@@ -74,6 +89,7 @@ export interface GalaxyMapCallbacks {
   onMoonClick?: (moonId: string, parentSectorId: string) => void;
   onFleetClick?: (fleetId: string) => void;
   onLabelsUpdate: (labels: GalaxyProjectedLabel[]) => void;
+  onBattlesUpdate?: (battles: GalaxyProjectedBattle[]) => void;
   onZoomTierChange?: (tier: ZoomTier) => void;
   onError?: (message: string | null) => void;
 }
@@ -388,6 +404,7 @@ export class GalaxyMap3D {
   private onMoonClick?: (moonId: string, parentSectorId: string) => void;
   private onFleetClick?: (fleetId: string) => void;
   private onLabelsUpdate: (labels: GalaxyProjectedLabel[]) => void;
+  private onBattlesUpdate?: (battles: GalaxyProjectedBattle[]) => void;
   private onZoomTierChange?: (tier: ZoomTier) => void;
   private onError?: (message: string | null) => void;
 
@@ -414,6 +431,7 @@ export class GalaxyMap3D {
     this.onMoonClick = callbacks.onMoonClick;
     this.onFleetClick = callbacks.onFleetClick;
     this.onLabelsUpdate = callbacks.onLabelsUpdate;
+    this.onBattlesUpdate = callbacks.onBattlesUpdate;
     this.onZoomTierChange = callbacks.onZoomTierChange;
     this.onError = callbacks.onError;
 
@@ -2162,6 +2180,68 @@ export class GalaxyMap3D {
     }
 
     this.onLabelsUpdate(raw);
+
+    if (this.onBattlesUpdate) {
+      const projectedBattles: GalaxyProjectedBattle[] = [];
+      for (const b of this.campaign.activeAiBattles ?? []) {
+        let bx = 0;
+        let by = 0;
+        let bz = 0;
+        let found = false;
+        if (b.kind === 'deep_space' && b.originSectorId && b.destSectorId) {
+          const rigA = this.nodes.get(b.originSectorId);
+          const rigB = this.nodes.get(b.destSectorId);
+          if (rigA && rigB) {
+            const p = Math.max(0.15, Math.min(0.85, b.progress / 100));
+            const curve = this.getLaneCurve(b.originSectorId, b.destSectorId);
+            if (curve) {
+              const u = b.originSectorId <= b.destSectorId ? p : 1 - p;
+              curve.getPoint(u, this.scratchLabel);
+              bx = this.scratchLabel.x;
+              by = this.scratchLabel.y + 4.5;
+              bz = this.scratchLabel.z;
+            } else {
+              bx = (rigA.position.x + rigB.position.x) * 0.5;
+              by = (rigA.position.y + rigB.position.y) * 0.5 + 4.5;
+              bz = (rigA.position.z + rigB.position.z) * 0.5;
+            }
+            found = true;
+          }
+        }
+        if (!found) {
+          const rig = this.nodes.get(b.sectorId);
+          if (rig) {
+            bx = rig.position.x;
+            by = rig.position.y + rig.radius + 5.6;
+            bz = rig.position.z;
+            found = true;
+          }
+        }
+        if (!found) continue;
+        tmp.set(bx, by, bz);
+        tmp.project(this.camera);
+        const visible = Number.isFinite(tmp.x) && Number.isFinite(tmp.y) && tmp.z >= -1 && tmp.z <= 1;
+        const sx = (tmp.x * 0.5 + 0.5) * width;
+        const sy = (-tmp.y * 0.5 + 0.5) * height;
+        const tot = Math.max(1, b.currentPowerA + b.currentPowerB);
+        const pctA = Math.max(1, Math.min(99, Math.round((b.currentPowerA / tot) * 100)));
+        projectedBattles.push({
+          id: b.id,
+          x: sx,
+          y: sy,
+          visible,
+          label: b.label,
+          kind: b.kind,
+          factionA: b.factionA,
+          factionB: b.factionB,
+          pctA,
+          pctB: 100 - pctA,
+          progress: Math.round(b.elapsedSec / Math.max(1, b.durationSec) * 100),
+          hasPlayerSide: b.hasPlayerSide,
+        });
+      }
+      this.onBattlesUpdate(projectedBattles);
+    }
   }
 
   private handleContextLost = (e: Event): void => {

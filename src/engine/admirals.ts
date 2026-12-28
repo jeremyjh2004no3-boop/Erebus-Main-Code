@@ -349,6 +349,9 @@ export function assignAdmiralToFleet(
 ): string | null {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return 'Fleet not found.';
+  if (fleet.delegated) {
+    return 'Fleet is on Autonomous AI. Deactivate Auto AI before changing its Admiral.';
+  }
   if (admiralId === null) {
     syncFleetAdmiralFields(fleet, []);
     return null;
@@ -356,6 +359,13 @@ export function assignAdmiralToFleet(
   const profile = getAdmiralProfile(admiralId);
   if (!profile) return 'Officer not found.';
   if (profile.faction !== fleet.faction) return 'Officer belongs to another faction.';
+
+  const delegatedSource = state.fleets.find(
+    (f) => f.faction === fleet.faction && f.id !== fleet.id && f.delegated && getFleetAdmiralIds(f).includes(admiralId)
+  );
+  if (delegatedSource) {
+    return 'Admiral is commanding an Autonomous AI fleet. Deactivate Auto AI on that fleet first.';
+  }
 
   for (const f of state.fleets) {
     if (f.faction === fleet.faction && f.id !== fleet.id) {

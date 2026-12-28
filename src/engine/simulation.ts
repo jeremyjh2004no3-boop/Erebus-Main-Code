@@ -18,13 +18,14 @@ import { WEAPONS } from '../data/weapons';
 import {
   clampLoadout,
   DEFAULT_SKIRMISH_CREDITS,
+  getSlotAdmiralIds,
   getSlotLoadout,
   type MultiSkirmishConfig,
 } from '../data/skirmishPresets';
 import { ECONOMY_CONFIG } from '../data/economyConfig';
 import { appendBattleLog, BATTLE_CONFIG, type BattleKind } from '../data/battleConfig';
 import { audio } from './audio';
-import { ADMIRAL_BY_ID, combineAdmiralBonuses, getAdmiralProfile } from './admirals';
+import { ADMIRAL_BY_ID, combineAdmiralBonuses, getAdmiralProfile, getCommandShipUnitId } from './admirals';
 import {
   canFireInArc,
   computeFleetSpeedCap,
@@ -135,10 +136,15 @@ export interface ShipEntity {
   abilityCooldowns: Record<string, number>;
   trail: TrailPoint[];
   trailTick: number;
-  /** Non-zero while breaking apart in staged capital destruction */
+  /** Non-zero while drifting dead in space / breaking apart before final detonation */
   dyingTimer: number;
   dyingDuration: number;
   nextSubExplosion: number;
+  deadDriftVx?: number;
+  deadDriftVy?: number;
+  deadSpinYaw?: number;
+  deadSpinPitch?: number;
+  deadSpinRoll?: number;
   /** Forward scalar speed & altitude for non-sliding naval physics and fighter clearance */
   speed: number;
   alt: number;
@@ -403,10 +409,18 @@ export class BattleSimulation {
   private lastCrossingTAlert = false;
 
   public nextId = 1;
+  public worldW = WORLD_W;
+  public worldH = WORLD_H;
+  public thirdFaction: FactionId | null = null;
+  public isThreeWay = false;
 
   constructor(options: {
     playerFaction: FactionId;
     enemyFaction?: FactionId;
+    thirdFaction?: FactionId | null;
+    isThreeWay?: boolean;
+    worldW?: number;
+    worldH?: number;
     difficulty: Difficulty;
     sectorId?: string | null;
     sectorName?: string;
@@ -416,6 +430,7 @@ export class BattleSimulation {
     isDeepSpace?: boolean;
     playerBonus?: Partial<BattleResearchBonus>;
     enemyBonus?: Partial<BattleResearchBonus>;
+    thirdBonus?: Partial<BattleResearchBonus>;
     playerAdmiralId?: string | null;
     enemyAdmiralId?: string | null;
     playerAdmiralIds?: string[];
@@ -428,6 +443,15 @@ export class BattleSimulation {
         : options.playerFaction === 'thanaric'
           ? 'vanati'
           : 'thanaric';
+    this.thirdFaction =
+      options.thirdFaction &&
+      options.thirdFaction !== this.playerFaction &&
+      options.thirdFaction !== this.enemyFaction
+        ? options.thirdFaction
+        : null;
+    this.isThreeWay = Boolean(options.isThreeWay && this.thirdFaction);
+    this.worldW = options.worldW ?? (this.isThreeWay ? 6800 : WORLD_W);
+    this.worldH = options.worldH ?? (this.isThreeWay ? 4400 : WORLD_H);
     this.difficulty = options.difficulty;
     this.sectorId = options.sectorId ?? null;
     this.sectorName = options.sectorName ?? 'Erebus Skirmish Zone';
@@ -452,12 +476,18 @@ export class BattleSimulation {
 
     this.morale[this.playerFaction] = this.playerAdmiralIds.length > 0 ? 100 : 78;
     this.morale[this.enemyFaction] = this.enemyAdmiralIds.length > 0 ? 100 : 78;
+    if (this.thirdFaction) {
+      this.morale[this.thirdFaction] = 90;
+    }
 
     if (options.playerBonus) {
       this.research[this.playerFaction] = { ...this.research[this.playerFaction], ...options.playerBonus };
     }
     if (options.enemyBonus) {
       this.research[this.enemyFaction] = { ...this.research[this.enemyFaction], ...options.enemyBonus };
+    }
+    if (this.thirdFaction && options.thirdBonus) {
+      this.research[this.thirdFaction] = { ...this.research[this.thirdFaction], ...options.thirdBonus };
     }
 
     const applyAdmirals = (fac: FactionId, admiralIds: string[]) => {
@@ -896,8 +926,60 @@ export class BattleSimulation {
       });
     };
 
+    // Spawn all chosen 5-tier Admirals with their Command Ships in a backline crescent per team
+    const spawnTeamAdmirals = (
+      slots: MultiSkirmishConfig['allies'],
+      fac: FactionId,
+      baseX: number,
+      dir: 1 | -1,
+      isAlliedSide: boolean
+    ) => {
+      const cmdUnitId = getCommandShipUnitId(fac);
+      const gathered: Array<{ admId: string; isAlliedAi: boolean; slotId: string }> = [];
+      const seenAdm = new Set<string>();
+      slots.slice(0, n).forEach((slotCfg, idx) => {
+        const ids = getSlotAdmiralIds(slotCfg, idx);
+        for (const aid of ids) {
+          if (seenAdm.has(aid)) continue;
+          seenAdm.add(aid);
+          gathered.push({
+            admId: aid,
+            isAlliedAi: isAlliedSide && !slotCfg.isPlayer,
+            slotId: slotCfg.id,
+          });
+        }
+      });
+      // For player side ensure Admiral list covers all 5 hierarchy slots of slot 0
+      const targetList = isAlliedSide ? this.playerAdmiralIds : this.enemyAdmiralIds;
+      for (const g of gathered) {
+        if (!targetList.includes(g.admId)) targetList.push(g.admId);
+      }
+      if (isAlliedSide) this.playerAdmiralId = this.playerAdmiralIds[0] ?? null;
+      else this.enemyAdmiralId = this.enemyAdmiralIds[0] ?? null;
+
+      const count = gathered.length;
+      const spreadY = Math.min(1800, Math.max(420, (count - 1) * 260));
+      gathered.forEach((g, idx) => {
+        const frac = count === 1 ? 0 : idx / (count - 1) - 0.5;
+        const sy = WORLD_H / 2 + frac * spreadY;
+        const sx = baseX - dir * (280 + Math.abs(frac) * 180);
+        const ent = this.spawnShip(cmdUnitId, fac, sx, sy, dir === 1 ? 0 : Math.PI, {
+          isAlliedAi: g.isAlliedAi,
+          slotId: g.slotId,
+          admiralId: g.admId,
+        });
+        if (ent && (g.isAlliedAi || !isAlliedSide || this.isDemo)) {
+          ent.order = 'attack';
+          ent.orderX = WORLD_W / 2;
+          ent.orderY = sy;
+        }
+      });
+    };
+
     spawnTeam(config.allies, leftFaction, 1340, 1, true);
+    spawnTeamAdmirals(config.allies, leftFaction, 1340, 1, true);
     spawnTeam(config.enemies, rightFaction, WORLD_W - 1340, -1, false);
+    spawnTeamAdmirals(config.enemies, rightFaction, WORLD_W - 1340, -1, false);
 
     const cap =
       this.ships.find((s) => s.faction === this.playerFaction && !s.isAlliedAi && UNITS[s.unitId].shipClass === 'capital') ??
@@ -1710,25 +1792,81 @@ export class BattleSimulation {
     for (const s of this.ships) {
       const def = UNITS[s.unitId];
 
-      // Staged capital ship destruction
+      // Dead-in-space drift / spinning starfighter plunge before final detonation
       if (s.dyingTimer > 0) {
         s.dyingTimer -= dt;
+        // Drift dead momentum across the void (slow decay, no propulsion)
+        s.x += (s.deadDriftVx ?? s.vx * 0.45) * dt;
+        s.y += (s.deadDriftVy ?? s.vy * 0.45) * dt;
+        s.deadDriftVx = (s.deadDriftVx ?? s.vx * 0.45) * (def.isStarfighter ? 0.992 : 0.975);
+        s.deadDriftVy = (s.deadDriftVy ?? s.vy * 0.45) * (def.isStarfighter ? 0.992 : 0.975);
+        s.angle = normalizeAngle(s.angle + (s.deadSpinYaw ?? 0.1) * dt);
+
         s.nextSubExplosion -= dt;
         if (s.nextSubExplosion <= 0) {
-          s.nextSubExplosion = 0.14 + Math.random() * 0.18;
-          const ox = (Math.random() - 0.5) * def.length * 0.8;
-          const oy = (Math.random() - 0.5) * def.width * 0.8;
-          const rx = s.x + ox * Math.cos(s.angle) - oy * Math.sin(s.angle);
-          const ry = s.y + ox * Math.sin(s.angle) + oy * Math.cos(s.angle);
-          this.spawnExplosion(rx, ry, 'medium', s.faction);
-          audio.playExplosion('medium');
+          if (def.isStarfighter) {
+            // Trailing smoke & ember ribbon as crippled fighter spirals into the abyss
+            s.nextSubExplosion = 0.06 + Math.random() * 0.06;
+            const col = Math.random() < 0.45 ? '#ff6a1a' : Math.random() < 0.7 ? '#3b3a3f' : '#ffcf6b';
+            this.spawnParticle(
+              s.x + (Math.random() - 0.5) * 6,
+              s.y + (Math.random() - 0.5) * 6,
+              (Math.random() - 0.5) * 28,
+              (Math.random() - 0.5) * 28,
+              4.5 + Math.random() * 5.5,
+              col,
+              0.48 + Math.random() * 0.35
+            );
+          } else {
+            // Escalating internal breach explosions + billowing dark smoke from dead warship
+            const isBig = def.shipClass === 'capital' || def.shipClass === 'base' || def.shipClass === 'cruiser';
+            s.nextSubExplosion = (isBig ? 0.14 : 0.22) + Math.random() * 0.22;
+            const ox = (Math.random() - 0.5) * def.length * 0.78;
+            const oy = (Math.random() - 0.5) * def.width * 0.78;
+            const rx = s.x + ox * Math.cos(s.angle) - oy * Math.sin(s.angle);
+            const ry = s.y + ox * Math.sin(s.angle) + oy * Math.cos(s.angle);
+            this.spawnExplosion(rx, ry, isBig ? 'medium' : 'small', s.faction);
+            for (let k = 0; k < (isBig ? 4 : 2); k++) {
+              this.spawnParticle(
+                rx + (Math.random() - 0.5) * 14,
+                ry + (Math.random() - 0.5) * 14,
+                (Math.random() - 0.5) * 32,
+                (Math.random() - 0.5) * 32,
+                8 + Math.random() * 10,
+                k % 2 === 0 ? '#2b2d34' : '#ff7b29',
+                0.85 + Math.random() * 0.65
+              );
+            }
+            if (isBig) {
+              this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.08);
+              audio.playExplosion('small');
+            }
+          }
         }
         if (s.dyingTimer <= 0) {
-          this.spawnExplosion(s.x, s.y, 'large', s.faction);
-          this.spawnDebrisBurst(s, def);
-          this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.55);
-          this.hitstopTimer = 0.04;
-          audio.playExplosion('large');
+          const finalSize =
+            def.shipClass === 'base' || def.shipClass === 'capital'
+              ? 'large'
+              : def.isStarfighter
+                ? 'small'
+                : 'medium';
+          this.spawnExplosion(s.x, s.y, finalSize, s.faction);
+          if (!def.isStarfighter) {
+            this.spawnDebrisBurst(s, def);
+            this.shakeTrauma = Math.min(
+              1,
+              this.shakeTrauma + (finalSize === 'large' ? 0.78 : 0.28)
+            );
+            if (finalSize === 'large') this.hitstopTimer = 0.05;
+          } else {
+            // Extra crisp fireball burst at end of fighter spiral
+            for (let k = 0; k < 6; k++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 40 + Math.random() * 90;
+              this.spawnParticle(s.x, s.y, Math.cos(a) * spd, Math.sin(a) * spd, 4 + Math.random() * 4, k % 2 === 0 ? '#fff1b8' : '#ff6b1a', 0.45);
+            }
+          }
+          audio.playExplosion(finalSize);
           toRemove.add(s.id);
         }
         continue;
@@ -2086,7 +2224,7 @@ export class BattleSimulation {
 
     const allBodies = [...bodies, ...staticObstacles];
     for (const b of bodies) {
-      stepMovementBody(b, allBodies, dt, WORLD_W, WORLD_H);
+      stepMovementBody(b, allBodies, dt, this.worldW, this.worldH);
     }
     resolveHullSeparations(allBodies, 10);
 
@@ -2856,17 +2994,52 @@ export class BattleSimulation {
         if (this.killFeed.length > 16) this.killFeed.length = 16;
       }
 
-      if (def.shipClass === 'capital' || def.shipClass === 'base' || def.shipClass === 'structure') {
-        target.dyingDuration = def.shipClass === 'base' ? 3.4 : def.shipClass === 'capital' ? 2.6 : 1.45;
+      // Every ship now enters a dramatic death sequence:
+      // warships drift dead in space with chain explosions before detonating;
+      // starfighters spiral uncontrollably into the abyss leaving smoke/fire trails!
+      const hitPushAngle = Math.atan2(target.y - (attacker?.y ?? target.y), target.x - (attacker?.x ?? target.x - 1));
+      if (def.isStarfighter) {
+        target.dyingDuration = 0.95 + Math.random() * 0.55;
         target.dyingTimer = target.dyingDuration;
-        target.nextSubExplosion = 0.14;
-        this.spawnExplosion(target.x, target.y, 'medium', target.faction);
-        audio.playExplosion('medium', pan);
+        target.nextSubExplosion = 0.04;
+        const kick = 55 + Math.random() * 75;
+        target.deadDriftVx = target.vx * 0.85 + Math.cos(hitPushAngle) * kick;
+        target.deadDriftVy = target.vy * 0.85 + Math.sin(hitPushAngle) * kick;
+        const sign = Math.random() < 0.5 ? -1 : 1;
+        target.deadSpinYaw = sign * (6.5 + Math.random() * 6.5);
+        target.deadSpinPitch = (Math.random() < 0.5 ? -1 : 1) * (5.2 + Math.random() * 5.0);
+        target.deadSpinRoll = -sign * (9.0 + Math.random() * 7.0);
+        this.spawnExplosion(target.x, target.y, 'small', target.faction);
+        audio.playExplosion('small', pan);
       } else {
-        this.spawnExplosion(target.x, target.y, def.isStarfighter ? 'small' : 'medium', target.faction);
-        if (!def.isStarfighter) this.spawnDebrisBurst(target, def);
-        audio.playExplosion(def.isStarfighter ? 'small' : 'medium', pan);
-        this.ships = this.ships.filter((s) => s.id !== target.id);
+        target.dyingDuration =
+          def.shipClass === 'base'
+            ? 3.8
+            : def.shipClass === 'capital'
+              ? 3.1
+              : def.shipClass === 'cruiser'
+                ? 2.35
+                : def.shipClass === 'frigate'
+                  ? 1.85
+                  : def.shipClass === 'structure'
+                    ? 1.75
+                    : 1.4;
+        target.dyingTimer = target.dyingDuration;
+        target.nextSubExplosion = 0.16 + Math.random() * 0.14;
+        const driftKick = def.shipClass === 'base' || def.shipClass === 'structure' ? 0 : 18 + Math.random() * 24;
+        target.deadDriftVx = target.vx * 0.55 + Math.cos(hitPushAngle) * driftKick;
+        target.deadDriftVy = target.vy * 0.55 + Math.sin(hitPushAngle) * driftKick;
+        const sgn = Math.random() < 0.5 ? -1 : 1;
+        target.deadSpinYaw = sgn * (0.14 + Math.random() * 0.28) * (def.shipClass === 'capital' ? 0.55 : 1);
+        target.deadSpinPitch = (Math.random() < 0.5 ? -1 : 1) * (0.28 + Math.random() * 0.35);
+        target.deadSpinRoll = -sgn * (0.48 + Math.random() * 0.52);
+        this.spawnExplosion(
+          target.x,
+          target.y,
+          def.shipClass === 'capital' || def.shipClass === 'base' ? 'medium' : 'small',
+          target.faction
+        );
+        audio.playExplosion(def.shipClass === 'capital' || def.shipClass === 'base' ? 'medium' : 'small', pan);
       }
     }
   }
@@ -2949,55 +3122,93 @@ export class BattleSimulation {
   }
 
   private spawnExplosion(x: number, y: number, size: 'small' | 'medium' | 'large', faction: FactionId): void {
-    const count = size === 'large' ? 42 : size === 'medium' ? 20 : 8;
-    const maxR = size === 'large' ? 115 : size === 'medium' ? 48 : 18;
+    const count = size === 'large' ? 76 : size === 'medium' ? 34 : 14;
+    const maxR = size === 'large' ? 190 : size === 'medium' ? 84 : 32;
     const coreColor = faction === 'thanaric' ? '#ff9d42' : faction === 'xyntaria' ? '#4ade80' : '#7dd3fc';
 
+    // Primary incandescent flash ring
     this.rings.push({
       x,
       y,
-      radius: 4,
+      radius: 6,
       maxRadius: maxR,
-      color: size === 'large' ? '#fff3c4' : coreColor,
-      life: size === 'large' ? 0.65 : size === 'medium' ? 0.36 : 0.2,
-      maxLife: size === 'large' ? 0.65 : size === 'medium' ? 0.36 : 0.2,
-      width: size === 'large' ? 4.5 : 2,
+      color: size === 'large' ? '#fff8d6' : coreColor,
+      life: size === 'large' ? 0.92 : size === 'medium' ? 0.5 : 0.28,
+      maxLife: size === 'large' ? 0.92 : size === 'medium' ? 0.5 : 0.28,
+      width: size === 'large' ? 7.5 : size === 'medium' ? 3.8 : 2.2,
     });
 
+    // Secondary outer pressure shockwave ring for medium & large booms
+    if (size === 'large' || size === 'medium') {
+      this.rings.push({
+        x,
+        y,
+        radius: 10,
+        maxRadius: maxR * 1.48,
+        color: size === 'large' ? '#ff8b3d' : '#fff0c4',
+        life: size === 'large' ? 1.25 : 0.68,
+        maxLife: size === 'large' ? 1.25 : 0.68,
+        width: size === 'large' ? 3.6 : 1.8,
+      });
+    }
+
+    // Fiery core, embers, and lingering charred smoke puffs
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = (size === 'large' ? 240 : size === 'medium' ? 130 : 75) * (0.25 + Math.random() * 0.85);
-      const col = i % 3 === 0 ? '#fff6d1' : i % 3 === 1 ? '#ff7d2a' : coreColor;
+      const isSmoke = i >= Math.floor(count * 0.72);
+      const spd = isSmoke
+        ? (size === 'large' ? 75 : size === 'medium' ? 42 : 24) * (0.2 + Math.random() * 0.85)
+        : (size === 'large' ? 330 : size === 'medium' ? 185 : 105) * (0.2 + Math.random() * 0.95);
+      const col = isSmoke
+        ? i % 2 === 0
+          ? '#26282e'
+          : '#3f3d3b'
+        : i % 4 === 0
+          ? '#fff9de'
+          : i % 4 === 1
+            ? '#ff6b1a'
+            : i % 4 === 2
+              ? '#ffbe4a'
+              : coreColor;
       this.spawnParticle(
         x,
         y,
         Math.cos(a) * spd,
         Math.sin(a) * spd,
-        (size === 'large' ? 6 : size === 'medium' ? 4 : 2.5) * (0.6 + Math.random()),
+        isSmoke
+          ? (size === 'large' ? 18 : size === 'medium' ? 11 : 6) * (0.7 + Math.random() * 0.8)
+          : (size === 'large' ? 9.5 : size === 'medium' ? 5.5 : 3.2) * (0.5 + Math.random() * 1.0),
         col,
-        (size === 'large' ? 1.1 : size === 'medium' ? 0.6 : 0.32) * (0.7 + Math.random() * 0.5)
+        isSmoke
+          ? (size === 'large' ? 2.1 : size === 'medium' ? 1.35 : 0.72) * (0.75 + Math.random() * 0.5)
+          : (size === 'large' ? 1.35 : size === 'medium' ? 0.78 : 0.42) * (0.65 + Math.random() * 0.55)
       );
     }
   }
 
   private spawnDebrisBurst(s: ShipEntity, def: UnitDef): void {
-    const count = def.shipClass === 'capital' || def.shipClass === 'base' ? 9 : 4;
+    const count =
+      def.shipClass === 'capital' || def.shipClass === 'base'
+        ? 18
+        : def.shipClass === 'cruiser'
+          ? 10
+          : 6;
     const f = FACTIONS[s.faction];
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = 28 + Math.random() * 75;
+      const spd = 34 + Math.random() * 105;
       this.debris.push({
         x: s.x + (Math.random() - 0.5) * def.radius,
         y: s.y + (Math.random() - 0.5) * def.radius,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
+        vx: Math.cos(a) * spd + (s.deadDriftVx ?? 0) * 0.4,
+        vy: Math.sin(a) * spd + (s.deadDriftVy ?? 0) * 0.4,
         angle: Math.random() * Math.PI * 2,
-        spin: (Math.random() - 0.5) * 2.2,
-        size: 5 + Math.random() * Math.min(18, def.radius * 0.36),
-        color: f.secondaryColor,
-        accent: f.primaryColor,
-        life: 3.5 + Math.random() * 3.5,
-        maxLife: 7,
+        spin: (Math.random() - 0.5) * 3.6,
+        size: 5 + Math.random() * Math.min(24, def.radius * 0.42),
+        color: i % 3 === 0 ? '#2b2d34' : f.secondaryColor,
+        accent: i % 4 === 0 ? '#ff6b1a' : f.primaryColor,
+        life: 5.5 + Math.random() * 5.0,
+        maxLife: 10.5,
       });
     }
   }
@@ -3059,7 +3270,18 @@ export class BattleSimulation {
     const eBase = eShips.find((s) => UNITS[s.unitId].shipClass === 'base');
 
     let nextWinner: FactionId | null = null;
-    if (this.sectorId) {
+    if (this.isThreeWay && this.thirdFaction) {
+      const activeFactions = [this.playerFaction, this.enemyFaction, this.thirdFaction].filter((fac) =>
+        this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
+      );
+      if (activeFactions.length === 1) nextWinner = activeFactions[0];
+      else if (activeFactions.length === 0) {
+        const anyAlive = [this.playerFaction, this.enemyFaction, this.thirdFaction].find((fac) =>
+          this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0)
+        );
+        nextWinner = anyAlive ?? this.playerFaction;
+      }
+    } else if (this.sectorId) {
       // Campaign battle ends when all enemy/player combat ships (and any base) are destroyed
       const pHasCombat = pShips.some((s) => !UNITS[s.unitId].isStarfighter);
       const eHasCombat = eShips.some((s) => !UNITS[s.unitId].isStarfighter);

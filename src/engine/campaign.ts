@@ -1,4 +1,5 @@
 import type {
+  ActiveAiBattle,
   CampaignAlert,
   CampaignState,
   Difficulty,
@@ -524,14 +525,24 @@ export function findAvailableAdmiralFleet(
   sectorId: string,
   unitSupply: number,
   preferredFleetId?: string,
-): { fleet: StrategicFleet | null; hasAnyAdmiralFleet: boolean } {
-  const stationed = state.fleets.filter(
+  allowDelegated = false,
+): { fleet: StrategicFleet | null; hasAnyAdmiralFleet: boolean; blockedByDelegation?: boolean } {
+  const allStationed = state.fleets.filter(
     (f) => f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId && getFleetAdmiralIds(f).length > 0
   );
-  if (stationed.length === 0) return { fleet: null, hasAnyAdmiralFleet: false };
+  if (allStationed.length === 0) return { fleet: null, hasAnyAdmiralFleet: false };
+
+  const stationed = allowDelegated ? allStationed : allStationed.filter((f) => !f.delegated);
+  if (stationed.length === 0) {
+    return { fleet: null, hasAnyAdmiralFleet: true, blockedByDelegation: true };
+  }
 
   const q = state.buildQueues[faction] ?? [];
   if (preferredFleetId) {
+    const prefRaw = allStationed.find((f) => f.id === preferredFleetId);
+    if (prefRaw?.delegated && !allowDelegated) {
+      return { fleet: null, hasAnyAdmiralFleet: true, blockedByDelegation: true };
+    }
     const pref = stationed.find((f) => f.id === preferredFleetId);
     if (pref) {
       const cap = getFleetCommandCap(pref);
@@ -558,6 +569,7 @@ export function queueUnitBuild(
   unitId: string,
   sectorId: string,
   targetFleetId?: string,
+  allowDelegated = false,
 ): string | null {
   const def = UNITS[unitId];
   if (!def) return 'Unknown unit.';
@@ -582,15 +594,19 @@ export function queueUnitBuild(
   }
 
   const unitSupply = ECONOMY_CONFIG.supplyOverrides[def.id] ?? def.fleetSupply;
-  const { fleet: hostFleet, hasAnyAdmiralFleet } = findAvailableAdmiralFleet(
+  const { fleet: hostFleet, hasAnyAdmiralFleet, blockedByDelegation } = findAvailableAdmiralFleet(
     state,
     faction,
     sectorId,
     unitSupply,
     targetFleetId,
+    allowDelegated,
   );
   if (!hasAnyAdmiralFleet) {
     return 'Employ an Admiral at this world first to command new ships.';
+  }
+  if (blockedByDelegation) {
+    return 'Fleet is on Autonomous AI. Deactivate Auto AI before building ships for it.';
   }
   if (!hostFleet) {
     return 'Admiral command point limit reached. Employ or combine an Admiral.';
@@ -785,9 +801,17 @@ export function toggleFleetDelegation(
   return null;
 }
 
-export function assignFleetPatrolMoon(state: CampaignState, fleetId: string, moonId: string | null): string | null {
+export function assignFleetPatrolMoon(
+  state: CampaignState,
+  fleetId: string,
+  moonId: string | null,
+  allowDelegated = false,
+): string | null {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return 'Fleet not found.';
+  if (fleet.delegated && !allowDelegated) {
+    return 'Fleet is on Autonomous AI. Deactivate Auto AI first.';
+  }
   if (moonId === null) {
     fleet.patrolMoonId = null;
     return null;
@@ -804,10 +828,14 @@ export function moveFleetToSector(
   state: CampaignState,
   fleetId: string,
   targetSectorId: string,
-  selectedShipIds?: string[]
+  selectedShipIds?: string[],
+  allowDelegated = false,
 ): string | null {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return 'Fleet not found.';
+  if (fleet.delegated && !allowDelegated) {
+    return 'Fleet is on Autonomous AI. Deactivate Auto AI first.';
+  }
   if (fleet.movingToSectorId) return 'Fleet already in transit.';
   if (!areSectorsConnected(fleet.sectorId, targetSectorId)) return 'Sectors not directly connected.';
   const laneCheck = canMoveFleetAlongLane(state, fleet.faction, fleet.sectorId, targetSectorId);
@@ -881,6 +909,9 @@ export function moveFleetToSector(
 export function recallMovingFleet(state: CampaignState, fleetId: string): string | null {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return 'Fleet not found.';
+  if (fleet.delegated) {
+    return 'Fleet is on Autonomous AI. Deactivate Auto AI before recalling it.';
+  }
   if (!fleet.movingToSectorId) return 'Fleet is not travelling.';
   const origin = fleet.originSectorId ?? fleet.sectorId;
   const dest = fleet.movingToSectorId;
@@ -902,8 +933,21 @@ export function combineFleetsInSector(
   sectorId: string,
   primaryFleetId?: string,
 ): string | null {
-  const stationary = state.fleets.filter((f) => f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId);
-  if (stationary.length <= 1) return 'Need at least two friendly fleets orbiting this planet to combine.';
+  const allStationed = state.fleets.filter(
+    (f) => f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId
+  );
+  if (primaryFleetId) {
+    const requested = allStationed.find((f) => f.id === primaryFleetId);
+    if (requested?.delegated) {
+      return 'Deactivate Autonomous AI on this fleet before combining.';
+    }
+  }
+  const stationary = allStationed.filter((f) => !f.delegated);
+  if (stationary.length <= 1) {
+    return allStationed.length > 1
+      ? 'Deactivate Autonomous AI on delegated fleets before combining them.'
+      : 'Need at least two friendly fleets orbiting this planet to combine.';
+  }
   const primary =
     (primaryFleetId ? stationary.find((f) => f.id === primaryFleetId) : undefined) ?? stationary[0];
   const mergedAdmIds = [...getFleetAdmiralIds(primary)];
@@ -935,6 +979,9 @@ export function splitAdmiralFromFleet(
 ): { error: string | null; fleetId?: string } {
   const fleet = state.fleets.find((f) => f.id === fleetId);
   if (!fleet) return { error: 'Fleet not found.' };
+  if (fleet.delegated) {
+    return { error: 'Fleet is on Autonomous AI. Deactivate Auto AI before splitting.' };
+  }
   if (fleet.movingToSectorId) return { error: 'Cannot split a fleet while in transit.' };
 
   const currentAdms = getFleetAdmiralIds(fleet);
@@ -1088,10 +1135,11 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
                   f.faction === faction &&
                   f.sectorId === item.sectorId &&
                   !f.movingToSectorId &&
+                  !f.delegated &&
                   getFleetAdmiralIds(f).length > 0
               ) ??
               state.fleets.find(
-                (f) => f.faction === faction && f.sectorId === item.sectorId && !f.movingToSectorId
+                (f) => f.faction === faction && f.sectorId === item.sectorId && !f.movingToSectorId && !f.delegated
               );
             if (!fleet) {
               fleet = {
@@ -1153,9 +1201,16 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
     state.buildQueues[faction] = remaining;
   }
 
+  // Track fleets locked inside an ongoing Mount & Blade AI battle so they hold position
+  const lockedBattleFleetIds = new Set<string>();
+  for (const b of state.activeAiBattles ?? []) {
+    if (b.fleetIdA) lockedBattleFleetIds.add(b.fleetIdA);
+    if (b.fleetIdB) lockedBattleFleetIds.add(b.fleetIdB);
+  }
+
   // Advance moving fleets
   for (const fleet of state.fleets) {
-    if (!fleet.movingToSectorId) continue;
+    if (!fleet.movingToSectorId || lockedBattleFleetIds.has(fleet.id)) continue;
     fleet.travelProgress += dt / Math.max(0.5, fleet.travelDuration);
     if (fleet.travelProgress >= 1) {
       fleet.sectorId = fleet.movingToSectorId;
@@ -1180,20 +1235,25 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
       return acc + (u ? u.threatRating * (0.4 + 0.6 * s.hullRatio) : 0);
     }, 0);
 
-  const movingFleets = state.fleets.filter((f) => f.movingToSectorId && f.ships.length > 0);
-  const eliminatedFleetIds = new Set<string>();
+  const movingFleets = state.fleets.filter(
+    (f) => f.movingToSectorId && f.ships.length > 0 && !lockedBattleFleetIds.has(f.id)
+  );
+  if (!state.activeAiBattles) state.activeAiBattles = [];
   for (let i = 0; i < movingFleets.length; i++) {
     const a = movingFleets[i];
-    if (eliminatedFleetIds.has(a.id)) continue;
+    if (lockedBattleFleetIds.has(a.id)) continue;
     const aOrig = a.originSectorId ?? a.sectorId;
     const aDest = a.movingToSectorId!;
     for (let j = i + 1; j < movingFleets.length; j++) {
       const b = movingFleets[j];
-      if (eliminatedFleetIds.has(b.id) || a.faction === b.faction) continue;
+      if (lockedBattleFleetIds.has(b.id) || a.faction === b.faction) continue;
       const bOrig = b.originSectorId ?? b.sectorId;
       const bDest = b.movingToSectorId!;
       if (aOrig === bDest && aDest === bOrig && a.travelProgress + b.travelProgress >= 0.92) {
-        if (a.faction === state.playerFaction || b.faction === state.playerFaction) {
+        const isManualPlayerClash =
+          (a.faction === state.playerFaction && !a.delegated) ||
+          (b.faction === state.playerFaction && !b.delegated);
+        if (isManualPlayerClash) {
           const playerFleet = a.faction === state.playerFaction ? a : b;
           const enemyFleet = a.faction === state.playerFaction ? b : a;
           const nameA = SECTOR_BY_ID[aOrig]?.name ?? aOrig;
@@ -1206,26 +1266,44 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
           pushAlert(state, 'incoming_fleet', `Fleets collided in deep space between ${nameA} and ${nameB}!`, { ttl: 12 });
           return { autoSaved: false };
         }
-        // AI-vs-AI mid-route deep-space clash
-        const powA = Math.max(1, fleetPowerCalc(a));
-        const powB = Math.max(1, fleetPowerCalc(b));
-        const winner = powA >= powB ? a : b;
-        const loser = powA >= powB ? b : a;
-        const winPow = Math.max(powA, powB);
-        const losePow = Math.min(powA, powB);
-        const lossFrac = Math.min(0.7, (losePow / winPow) * 0.55);
-        const keepCount = Math.max(1, Math.round(winner.ships.length * (1 - lossFrac)));
-        winner.ships = winner.ships.slice(0, keepCount).map((s) => ({
-          ...s,
-          hullRatio: Math.max(0.28, s.hullRatio * (1 - lossFrac * 0.45)),
-          armorRatio: Math.max(0.15, s.armorRatio * (1 - lossFrac * 0.55)),
-        }));
-        eliminatedFleetIds.add(loser.id);
+        // Launch a live Mount & Blade-style timed battle on the Galaxy Map
+        const fleetA = b.faction === state.playerFaction ? b : a;
+        const fleetB = b.faction === state.playerFaction ? a : b;
+        const powA = Math.max(10, Math.round(fleetPowerCalc(fleetA)));
+        const powB = Math.max(10, Math.round(fleetPowerCalc(fleetB)));
+        const nameA = SECTOR_BY_ID[aOrig]?.name ?? aOrig;
+        const nameB = SECTOR_BY_ID[aDest]?.name ?? aDest;
+        const battle: ActiveAiBattle = {
+          id: uid('aib'),
+          kind: 'deep_space',
+          sectorId: fleetA.originSectorId ?? fleetA.sectorId,
+          originSectorId: aOrig,
+          destSectorId: aDest,
+          label: `${nameA} — ${nameB}`,
+          factionA: fleetA.faction,
+          factionB: fleetB.faction,
+          fleetIdA: fleetA.id,
+          fleetIdB: fleetB.id,
+          initialPowerA: powA,
+          initialPowerB: powB,
+          currentPowerA: powA,
+          currentPowerB: powB,
+          progress: 0,
+          durationSec: 22,
+          elapsedSec: 0,
+          hasPlayerSide: fleetA.faction === state.playerFaction,
+        };
+        state.activeAiBattles.push(battle);
+        lockedBattleFleetIds.add(fleetA.id);
+        lockedBattleFleetIds.add(fleetB.id);
+        pushAlert(
+          state,
+          'info',
+          `${FACTIONS[fleetA.faction].shortName} vs ${FACTIONS[fleetB.faction].shortName} clash between ${nameA} and ${nameB}!`,
+          { ttl: 10 }
+        );
       }
     }
-  }
-  if (eliminatedFleetIds.size > 0) {
-    state.fleets = state.fleets.filter((f) => !eliminatedFleetIds.has(f.id));
   }
 
   // Keep permanent exploration memory updated whenever live sensors/scouts illuminate a sector
@@ -1327,7 +1405,12 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
     });
 
     if (presentFactions.length >= 2) {
-      if (presentFactions.includes(state.playerFaction)) {
+      const pFleetHere = fleetByFaction[state.playerFaction];
+      const manualPlayerInvolved =
+        presentFactions.includes(state.playerFaction) &&
+        (!pFleetHere || !pFleetHere.delegated || sec.owner === state.playerFaction);
+
+      if (manualPlayerInvolved) {
         const enemyFac =
           presentFactions.find((f) => f !== state.playerFaction && Boolean(fleetByFaction[f])) ??
           presentFactions.find((f) => f !== state.playerFaction)!;
@@ -1338,7 +1421,15 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
         return { autoSaved: false };
       }
 
-      // AI-vs-AI conflict in this sector: resolve via power-weighted attrition
+      // Skip if an active live AI battle is already running in this sector
+      const existingBattle = state.activeAiBattles?.find(
+        (b) => b.kind === 'sector' && b.sectorId === secDef.id
+      );
+      if (existingBattle) {
+        continue;
+      }
+
+      // Start a live Mount & Blade-style sector battle
       const powerForSide = (f: FactionId) => {
         const fl = fleetByFaction[f];
         const fPow = fl ? fleetPowerCalc(fl) : 0;
@@ -1347,40 +1438,40 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
             ? (sec.hasBase ? 135 * sec.baseHpRatio : 0) +
               sec.structures.filter((st) => st === 'defense_station').length * 42
             : 0;
-        return Math.max(1, fPow + defBonus);
+        return Math.max(10, Math.round(fPow + defBonus));
       };
-      const sorted = [...presentFactions].sort((a, b) => powerForSide(b) - powerForSide(a));
-      const winFac = sorted[0];
-      const loseFac = sorted[1];
-      const winPow = powerForSide(winFac);
-      const losePow = powerForSide(loseFac);
-      const lossFrac = Math.min(0.68, (losePow / winPow) * 0.52);
-
-      const winFleet = fleetByFaction[winFac];
-      if (winFleet && winFleet.ships.length > 0) {
-        const keep = Math.max(1, Math.round(winFleet.ships.length * (1 - lossFrac)));
-        winFleet.ships = winFleet.ships.slice(0, keep).map((s) => ({
-          ...s,
-          hullRatio: Math.max(0.28, s.hullRatio * (1 - lossFrac * 0.45)),
-          armorRatio: Math.max(0.18, s.armorRatio * (1 - lossFrac * 0.55)),
-        }));
-      }
-      const loseFleet = fleetByFaction[loseFac];
-      if (loseFleet) {
-        state.fleets = state.fleets.filter((f) => f.id !== loseFleet.id);
-      }
-      if (sec.owner === loseFac) {
-        sec.structures = sec.structures.filter((st) => st !== 'defense_station');
-        if (sec.hasBase) {
-          sec.baseHpRatio = Math.max(0, sec.baseHpRatio - 0.35);
-          if (sec.baseHpRatio <= 0.05) {
-            sec.hasBase = false;
-            sec.baseUnitId = null;
-            sec.owner = winFac;
-            transferPlanetMoons(state, secDef.id, winFac);
-          }
-        }
-      }
+      const facA = presentFactions.includes(state.playerFaction)
+        ? state.playerFaction
+        : presentFactions[0];
+      const facB = presentFactions.find((f) => f !== facA)!;
+      const powA = powerForSide(facA);
+      const powB = powerForSide(facB);
+      const battle: ActiveAiBattle = {
+        id: uid('aib'),
+        kind: 'sector',
+        sectorId: secDef.id,
+        label: secDef.name,
+        factionA: facA,
+        factionB: facB,
+        fleetIdA: fleetByFaction[facA]?.id ?? null,
+        fleetIdB: fleetByFaction[facB]?.id ?? null,
+        initialPowerA: powA,
+        initialPowerB: powB,
+        currentPowerA: powA,
+        currentPowerB: powB,
+        progress: 0,
+        durationSec: 26,
+        elapsedSec: 0,
+        hasPlayerSide: facA === state.playerFaction,
+      };
+      if (!state.activeAiBattles) state.activeAiBattles = [];
+      state.activeAiBattles.push(battle);
+      pushAlert(
+        state,
+        'info',
+        `${FACTIONS[facA].shortName} vs ${FACTIONS[facB].shortName} battle erupted over ${secDef.name}!`,
+        { sectorId: secDef.id, ttl: 12 }
+      );
       continue;
     }
 
@@ -1715,7 +1806,237 @@ export function buildDeepSpaceBattle(
   return sim;
 }
 
+/**
+ * Steps all ongoing Mount & Blade-style AI vs AI battles on the Galaxy Map,
+ * gradually updating their power balance bars and finalizing outcomes once complete.
+ */
+function stepActiveAiBattles(state: CampaignState, dt: number): void {
+  if (!state.activeAiBattles || state.activeAiBattles.length === 0) return;
+  const remaining: ActiveAiBattle[] = [];
+  for (const b of state.activeAiBattles) {
+    b.elapsedSec += dt;
+    b.progress = Math.min(100, (b.elapsedSec / Math.max(4, b.durationSec)) * 100);
+
+    const totalInit = Math.max(1, b.initialPowerA + b.initialPowerB);
+    const ratioA = b.initialPowerA / totalInit;
+    const ratioB = b.initialPowerB / totalInit;
+    const jitter = Math.sin(b.elapsedSec * 2.1 + b.initialPowerA * 0.03) * 0.035;
+    const dpsA = b.currentPowerA * (0.048 + ratioA * 0.045 + jitter);
+    const dpsB = b.currentPowerB * (0.048 + ratioB * 0.045 - jitter);
+
+    b.currentPowerA = Math.max(0, b.currentPowerA - dpsB * dt);
+    b.currentPowerB = Math.max(0, b.currentPowerB - dpsA * dt);
+
+    if (b.progress >= 100 || b.currentPowerA <= 1 || b.currentPowerB <= 1) {
+      const aWon = b.currentPowerA >= b.currentPowerB;
+      const winFac = aWon ? b.factionA : b.factionB;
+      const loseFac = aWon ? b.factionB : b.factionA;
+      const winInit = Math.max(1, aWon ? b.initialPowerA : b.initialPowerB);
+      const loseInit = Math.max(1, aWon ? b.initialPowerB : b.initialPowerA);
+      const lossFrac = Math.min(0.72, (loseInit / winInit) * 0.56);
+
+      const winFleet = state.fleets.find((f) => f.id === (aWon ? b.fleetIdA : b.fleetIdB));
+      const loseFleet = state.fleets.find((f) => f.id === (aWon ? b.fleetIdB : b.fleetIdA));
+      if (winFleet && winFleet.ships.length > 0) {
+        const keep = Math.max(1, Math.round(winFleet.ships.length * (1 - lossFrac)));
+        winFleet.ships = winFleet.ships.slice(0, keep).map((s) => ({
+          ...s,
+          hullRatio: Math.max(0.28, s.hullRatio * (1 - lossFrac * 0.45)),
+          armorRatio: Math.max(0.18, s.armorRatio * (1 - lossFrac * 0.55)),
+        }));
+      }
+      if (loseFleet) {
+        state.fleets = state.fleets.filter((f) => f.id !== loseFleet.id);
+      }
+
+      if (b.kind === 'sector') {
+        const sec = state.sectors[b.sectorId];
+        if (sec && sec.owner === loseFac) {
+          sec.structures = sec.structures.filter((st) => st !== 'defense_station');
+          if (sec.hasBase) {
+            sec.baseHpRatio = Math.max(0, sec.baseHpRatio - 0.35);
+            if (sec.baseHpRatio <= 0.05) {
+              sec.hasBase = false;
+              sec.baseUnitId = null;
+              sec.owner = winFac;
+              transferPlanetMoons(state, b.sectorId, winFac);
+            }
+          } else {
+            sec.owner = winFac;
+            transferPlanetMoons(state, b.sectorId, winFac);
+          }
+        }
+      }
+
+      pushAlert(
+        state,
+        'info',
+        `${FACTIONS[winFac].shortName} defeated ${FACTIONS[loseFac].shortName} at ${b.label}!`,
+        { sectorId: b.sectorId, ttl: 9 }
+      );
+    } else {
+      remaining.push(b);
+    }
+  }
+  state.activeAiBattles = remaining;
+}
+
+/**
+ * Lets the player intervene in an ongoing Mount & Blade AI vs AI battle.
+ * - If a delegated friendly Admiral fleet is involved, joins that battle directly.
+ * - If two enemy AI factions are fighting, launches a 1v1v1 THREE-WAY battle on an expanded map!
+ */
+export function joinAiBattle(state: CampaignState, battleId: string): string | null {
+  const b = (state.activeAiBattles ?? []).find((x) => x.id === battleId);
+  if (!b) return 'That battle has already ended.';
+
+  state.pendingBattleAiBattleId = b.id;
+  if (b.hasPlayerSide) {
+    if (b.kind === 'deep_space' && b.fleetIdA && b.fleetIdB) {
+      state.pendingBattleKind = 'deep_space';
+      state.pendingBattleFleetIds = [b.fleetIdA, b.fleetIdB];
+      state.pendingBattleEnemyFaction = b.factionB;
+      state.pendingBattleSectorId = b.sectorId;
+      state.pendingBattleName = `Intervening · ${b.label}`;
+    } else {
+      state.pendingBattleKind = 'sector';
+      state.pendingBattleEnemyFaction = b.factionB;
+      state.pendingBattleSectorId = b.sectorId;
+      state.pendingBattleName = `Intervening · ${b.label}`;
+    }
+    return null;
+  }
+
+  // Enemy AI vs Enemy AI -> Player crashes the party for a 1v1v1 battle on a bigger map!
+  state.pendingBattleKind = 'three_way';
+  state.pendingBattleSectorId = b.sectorId;
+  state.pendingBattleEnemyFaction = b.factionA;
+  state.pendingBattleFleetIds = b.fleetIdA && b.fleetIdB ? [b.fleetIdA, b.fleetIdB] : null;
+  state.pendingBattleName = `3-Way Intervention · ${b.label}`;
+  return null;
+}
+
+/**
+ * Builds a true 1v1v1 three-way battle on a larger tactical map (6800 × 4400)
+ * when the player intervenes in an Enemy AI vs Enemy AI clash.
+ */
+export function buildThreeWayBattle(state: CampaignState, battle: ActiveAiBattle): BattleSimulation {
+  const pf = state.playerFaction;
+  const facA = battle.factionA;
+  const facB = battle.factionB;
+
+  const fleetA = state.fleets.find((f) => f.id === battle.fleetIdA) ?? null;
+  const fleetB = state.fleets.find((f) => f.id === battle.fleetIdB) ?? null;
+  const selectedPFleet =
+    state.fleets.find((f) => f.id === state.selectedFleetId && f.faction === pf && f.ships.length > 0) ??
+    state.fleets.find((f) => f.faction === pf && !f.movingToSectorId && f.ships.length > 0) ??
+    null;
+
+  const sim = new BattleSimulation({
+    playerFaction: pf,
+    enemyFaction: facA,
+    thirdFaction: facB,
+    isThreeWay: true,
+    worldW: 6800,
+    worldH: 4400,
+    difficulty: state.difficulty,
+    sectorId: battle.kind === 'sector' ? battle.sectorId : null,
+    sectorName: `3-Way Battle · ${battle.label}`,
+    planetHue: 268,
+    nebulaTint: 'rgba(110, 62, 168, 0.14)',
+    isDeepSpace: battle.kind === 'deep_space',
+    playerBonus: getResearchBonus(state, pf),
+    enemyBonus: getResearchBonus(state, facA),
+    thirdBonus: getResearchBonus(state, facB),
+    playerAdmiralIds: selectedPFleet ? getFleetAdmiralIds(selectedPFleet) : [],
+    enemyAdmiralIds: fleetA ? getFleetAdmiralIds(fleetA) : [],
+  });
+  sim.battleKind = 'fleet';
+  sim.credits[pf] = state.credits[pf];
+  sim.credits[facA] = state.credits[facA];
+  sim.credits[facB] = state.credits[facB];
+
+  const spawnTriangle = (
+    faction: FactionId,
+    ships: FleetComposition[],
+    cx: number,
+    cy: number,
+    facingAngle: number,
+    isPlayerSide: boolean
+  ) => {
+    ships.forEach((sc, idx) => {
+      const def = UNITS[sc.unitId];
+      if (!def) return;
+      const row = idx % 5;
+      const col = Math.floor(idx / 5);
+      const sx = cx + Math.cos(facingAngle + Math.PI / 2) * (row - 2) * 235 - Math.cos(facingAngle) * col * 210;
+      const sy = cy + Math.sin(facingAngle + Math.PI / 2) * (row - 2) * 235 - Math.sin(facingAngle) * col * 210;
+      const ent = sim.spawnShip(sc.unitId, faction, sx, sy, facingAngle, {
+        campaignShipId: sc.id,
+        hullRatio: sc.hullRatio,
+        armorRatio: sc.armorRatio,
+        shieldRatio: sc.shieldRatio,
+        subsystemEngine: sc.subsystemEngine,
+        subsystemWeapon: sc.subsystemWeapon,
+        admiralId: sc.admiralId ?? null,
+      });
+      if (ent && isPlayerSide && idx === 0) ent.selected = true;
+    });
+  };
+
+  const w = sim.worldW;
+  const h = sim.worldH;
+  const pShips: FleetComposition[] =
+    selectedPFleet && selectedPFleet.ships.length > 0
+      ? selectedPFleet.ships
+      : FACTIONS[pf].campaignStartFleet.slice(0, 5).map((e) => ({
+          id: uid('vw'),
+          unitId: e.unitId,
+          hullRatio: 1,
+          armorRatio: 1,
+          shieldRatio: 1,
+          subsystemEngine: 100,
+          subsystemWeapon: 100,
+        }));
+  const aShips = fleetA?.ships ?? [];
+  const bShips = fleetB?.ships ?? [];
+
+  spawnTriangle(pf, pShips, 1280, h * 0.72, -0.42, true);
+  spawnTriangle(facA, aShips, w * 0.56, 980, Math.PI * 0.65, false);
+  spawnTriangle(facB, bShips, w - 1220, h * 0.74, Math.PI + 0.38, false);
+
+  return sim;
+}
+
 export function applyBattleResultToCampaign(state: CampaignState, sectorId: string, summary: BattleSummary): void {
+  // Remove linked live AI battle if the player intervened in one
+  if (state.pendingBattleAiBattleId && state.activeAiBattles) {
+    state.activeAiBattles = state.activeAiBattles.filter((b) => b.id !== state.pendingBattleAiBattleId);
+    state.pendingBattleAiBattleId = null;
+  }
+  if (state.pendingBattleKind === 'three_way') {
+    const pf = state.playerFaction;
+    const sec = state.sectors[sectorId];
+    if (sec && summary.winner === pf && sec.owner !== pf) {
+      sec.owner = pf;
+      sec.captureProgress = 0;
+      sec.capturingFaction = null;
+      sec.hasBase = false;
+      sec.baseUnitId = null;
+      transferPlanetMoons(state, sectorId, pf);
+    }
+    if (summary.winner === pf) state.battlesWon++;
+    state.shipsLost += summary.shipsLost[pf];
+    state.enemiesDestroyed += summary.shipsDestroyed[pf];
+    state.pendingBattleSectorId = null;
+    state.pendingBattleKind = null;
+    state.pendingBattleFleetIds = null;
+    state.pendingBattleEnemyFaction = null;
+    state.pendingBattleName = null;
+    state.winner = checkCampaignWinner(state);
+    saveCampaignToStorage(state);
+    return;
+  }
   const playerFaction = state.playerFaction;
   const isDeepSpace = state.pendingBattleKind === 'deep_space' && Boolean(state.pendingBattleFleetIds);
   const sec = state.sectors[sectorId];
@@ -1830,6 +2151,7 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
   const pSurvAdms = resolveSurvivingAdmirals(playerFaction, pOldAdmIds, summary.survivingPlayerShips);
   const eSurvAdms = resolveSurvivingAdmirals(enemyFaction, eOldAdmIds, summary.survivingEnemyShips);
 
+  const pWasDelegated = Boolean(oldPlayerFleet?.delegated && pSurvAdms.length > 0);
   if (summary.survivingPlayerShips.length > 0) {
     state.fleets.push({
       id: uid('flt_p'),
@@ -1843,6 +2165,7 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
       patrolMoonId: null,
       admiralId: pSurvAdms[0] ?? null,
       admiralIds: pSurvAdms,
+      delegated: pWasDelegated,
     });
   }
   if (summary.survivingEnemyShips.length > 0) {
