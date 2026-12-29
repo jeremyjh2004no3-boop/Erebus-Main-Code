@@ -157,7 +157,7 @@ function UnitInfoPortrait({ unitId }: { unitId: string }) {
     if (!c || !def) return;
     renderShipPreview(c, def, -0.35, 1.05);
   }, [unitId]);
-  return <canvas ref={ref} style={{ width: '100%', height: '66px' }} className="block" />;
+  return <canvas ref={ref} style={{ width: '100%', height: '54px' }} className="block" />;
 }
 
 function formatDamageNum(val: number): string {
@@ -260,7 +260,7 @@ export function BattleHUD({
       {/* Contextual Portrait Comms Transmission */}
       {commsAnim.rendered && (
         <div
-          className={`fixed top-[116px] md:top-[72px] left-2 sm:left-3 max-w-[calc(100vw-16px)] z-30 pointer-events-none ${
+          className={`fixed bottom-[154px] md:bottom-[152px] left-2 sm:left-3 max-w-[calc(100vw-16px)] z-30 pointer-events-none ${
             commsAnim.exiting ? 'anim-exit-left' : ''
           }`}
         >
@@ -345,7 +345,7 @@ export function BattleHUD({
       {/* TOP BAR */}
       <div className={`flex flex-col md:flex-row items-stretch md:items-start justify-between gap-2 md:gap-3 transition-opacity duration-300 ${killCamActive ? 'opacity-25' : 'opacity-100'}`}>
         {/* Top-left fleet & resource readout */}
-        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-2.5 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-5 pointer-events-auto`}>
+        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-2.5 sm:px-3 py-1.5 flex flex-wrap lg:flex-nowrap items-center gap-x-2.5 gap-y-1 sm:gap-x-3.5 pointer-events-auto`}>
           <div>
             <div className="text-[10px] uppercase tracking-[0.18em] text-slate-400">
               {snap.sectorName}
@@ -561,7 +561,7 @@ export function BattleHUD({
               </>
             )}
             <div className="h-4 w-px bg-slate-700/70 mx-0.5" />
-            <span className="hidden md:inline px-1.5 text-[10px] font-mono-hud text-slate-400">
+            <span className="hidden 2xl:inline px-1.5 text-[10px] font-mono-hud text-slate-400 whitespace-nowrap">
               F Screen · G All · T Target
             </span>
             <button
@@ -569,6 +569,7 @@ export function BattleHUD({
               tabIndex={-1}
               data-testid="open-pause-menu-btn"
               aria-label="Open pause menu"
+              title="Menu · Hotkeys: F Screen · G All · T Target"
               onClick={(e) => {
                 e.currentTarget.blur();
                 audio.playUiClick();
@@ -584,7 +585,7 @@ export function BattleHUD({
           {/* Live Fleet Damage & Combat Kill Feed */}
           <div
             data-testid="combat-telemetry-panel"
-            className={`hud-panel hud-scan-panel ${scanClass} w-full sm:w-[238px] md:w-[264px] px-2.5 py-1.5 md:py-2 pointer-events-auto`}
+            className={`hud-panel hud-scan-panel ${scanClass} w-full sm:w-[222px] md:w-[238px] px-2.5 py-1.5 pointer-events-auto`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0 font-mono-hud text-[10px]">
@@ -624,7 +625,7 @@ export function BattleHUD({
             {feedExpanded && (
               <div className="mt-2 pt-1.5 border-t border-slate-800/90 space-y-1" data-testid="live-kill-feed">
                 {snap.killFeed && snap.killFeed.length > 0 ? (
-                  snap.killFeed.slice(0, 4).map((kf) => {
+                  snap.killFeed.slice(0, 3).map((kf) => {
                     const kDef = UNITS[kf.killerUnitId];
                     const vDef = UNITS[kf.victimUnitId];
                     const km = Math.floor(kf.timestamp / 60);
@@ -924,9 +925,9 @@ export function BattleHUD({
 
         </div>
 
-        {/* Bottom-right Unit Info & Delegation Panel (expanded for easier Admiral delegation) */}
+        {/* Bottom-right Unit Info & Delegation Panel */}
         <div
-          className={`${mobileUnitPanelOpen ? 'block' : 'hidden'} md:block hud-panel hud-scan-panel ${scanClass} anim-enter-right w-full md:w-[332px] max-h-[42dvh] md:max-h-none overflow-y-auto md:overflow-visible hud-scroll p-2.5 md:p-3 pointer-events-auto shrink-0 relative`}
+          className={`${mobileUnitPanelOpen ? 'block' : 'hidden'} md:block hud-panel hud-scan-panel ${scanClass} anim-enter-right w-full md:w-[292px] max-h-[42dvh] md:max-h-[calc(100vh-180px)] overflow-y-auto hud-scroll p-2 md:p-2.5 pointer-events-auto shrink-0 relative`}
           style={{ animationDelay: '120ms' }}
         >
           <button
@@ -938,9 +939,9 @@ export function BattleHUD({
             <X className="w-3.5 h-3.5" />
           </button>
           {primary && primaryDef ? (
-            <div className="space-y-2.5">
-              <div className="flex gap-2.5 items-center">
-                <div className="w-[92px] shrink-0 bg-[#070c14] border border-slate-800">
+            <div className="space-y-1.5">
+              <div className="flex gap-2 items-center">
+                <div className="w-[76px] shrink-0 bg-[#070c14] border border-slate-800">
                   <UnitInfoPortrait unitId={primary.unitId} />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -1124,11 +1125,11 @@ export function BattleHUD({
                   </div>
                 </div>
               )}
-              {/* Enlarged Battle Admiral Sub-Commander Delegation */}
+              {/* Compact Battle Admiral Sub-Commander Delegation */}
               {snap.battleAdmirals && snap.battleAdmirals.length > 0 && onDelegateSelected && (
-                <div className="border-t border-slate-700/90 pt-2.5 space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-mono-hud uppercase tracking-wider text-slate-200 font-semibold">
-                    <span>Delegate Selected ({snap.selectedCount})</span>
+                <div className="border-t border-slate-700/80 pt-1.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-mono-hud uppercase tracking-wider text-slate-200 font-semibold">
+                    <span>Delegate ({snap.selectedCount})</span>
                     {(snap.selectedDelegatedCount ?? 0) > 0 && onReclaimSelected && (
                       <button
                         type="button"
@@ -1137,13 +1138,13 @@ export function BattleHUD({
                           audio.playUiClick(460);
                           onReclaimSelected();
                         }}
-                        className="text-amber-300 hover:text-amber-100 underline cursor-pointer text-[10px]"
+                        className="text-amber-300 hover:text-amber-100 underline cursor-pointer text-[9.5px]"
                       >
                         Reclaim ({snap.selectedDelegatedCount})
                       </button>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1">
                     {snap.battleAdmirals.map((adm) => {
                       const pct = Math.min(100, Math.round((adm.usedPoints / Math.max(1, adm.commandCap)) * 100));
                       return (
@@ -1156,16 +1157,16 @@ export function BattleHUD({
                             onDelegateSelected(adm.admiralId);
                           }}
                           title={`Delegate selected ships to ${adm.name} (${adm.rankLabel}) — ${adm.usedPoints}/${adm.commandCap} command pts`}
-                          className="group px-2.5 py-2 text-left font-mono-hud border-2 bg-slate-900/90 hover:bg-slate-800/95 text-slate-100 cursor-pointer transition-colors space-y-1"
+                          className="group px-2 py-1 text-left font-mono-hud border bg-slate-900/90 hover:bg-slate-800/95 text-slate-100 cursor-pointer transition-colors space-y-0.5"
                           style={{ borderColor: adm.accentColor }}
                         >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[11px] font-bold truncate">{adm.name.split(' ').pop()}</span>
-                            <span className="text-[10px] text-slate-300 shrink-0 font-semibold">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-bold truncate">{adm.name.split(' ').pop()}</span>
+                            <span className="text-[9px] text-slate-300 shrink-0 font-semibold">
                               {adm.usedPoints}/{adm.commandCap}
                             </span>
                           </div>
-                          <div className="text-[9px] uppercase tracking-wider text-slate-400 truncate">
+                          <div className="text-[8px] uppercase tracking-wider text-slate-400 truncate">
                             {adm.rankLabel}
                           </div>
                           <div className="h-1 w-full bg-slate-950 overflow-hidden">

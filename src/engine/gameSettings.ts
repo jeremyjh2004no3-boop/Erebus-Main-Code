@@ -9,6 +9,8 @@ export type HealthBarsMode = 'always' | 'damaged' | 'selected' | 'off';
 export type FpsCapOption = 0 | 30 | 60 | 120;
 export type DefaultBattleSpeed = 1 | 2 | 3;
 
+export type SoundtrackIntensityPresetId = 'balanced' | 'war_horns' | 'deep_space' | 'cinematic' | 'custom';
+
 export interface GameSettings {
   // Audio
   masterVolume: number; // 0 .. 1
@@ -19,6 +21,14 @@ export interface GameSettings {
   uiVolume: number; // 0 .. 1
   spatialAudio: boolean;
   muteOnBlur: boolean;
+  // Soundtrack Intensity Controller (combat horns vs. ambient space drone)
+  soundtrackPreset: SoundtrackIntensityPresetId;
+  hornDroneBalance: number; // -1 (ambient drone) .. +1 (combat horns)
+  combatHornsGain: number; // 0 .. 1.5
+  combatHornsFreq: number; // 650 .. 2600 Hz
+  ambientDroneGain: number; // 0 .. 1.5
+  ambientDroneCutoff: number; // 80 .. 360 Hz
+  dynamicIntensityEnabled: boolean;
 
   // Extra Graphics & Display
   resolutionScale: number; // 0.65 .. 1.5
@@ -64,6 +74,13 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   uiVolume: 0.75,
   spatialAudio: true,
   muteOnBlur: false,
+  soundtrackPreset: 'balanced',
+  hornDroneBalance: 0,
+  combatHornsGain: 1.0,
+  combatHornsFreq: 1250,
+  ambientDroneGain: 1.0,
+  ambientDroneCutoff: 190,
+  dynamicIntensityEnabled: true,
 
   // Extra Graphics & Display
   resolutionScale: 1.0,
@@ -99,6 +116,71 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   fontScale: 1.0,
 };
 
+export const SOUNDTRACK_INTENSITY_DEFAULTS = {
+  soundtrackPreset: DEFAULT_GAME_SETTINGS.soundtrackPreset,
+  hornDroneBalance: DEFAULT_GAME_SETTINGS.hornDroneBalance,
+  combatHornsGain: DEFAULT_GAME_SETTINGS.combatHornsGain,
+  combatHornsFreq: DEFAULT_GAME_SETTINGS.combatHornsFreq,
+  ambientDroneGain: DEFAULT_GAME_SETTINGS.ambientDroneGain,
+  ambientDroneCutoff: DEFAULT_GAME_SETTINGS.ambientDroneCutoff,
+  dynamicIntensityEnabled: DEFAULT_GAME_SETTINGS.dynamicIntensityEnabled,
+} as const;
+
+export const SOUNDTRACK_INTENSITY_PRESETS: Record<
+  Exclude<SoundtrackIntensityPresetId, 'custom'>,
+  {
+    label: string;
+    description: string;
+    hornDroneBalance: number;
+    combatHornsGain: number;
+    combatHornsFreq: number;
+    ambientDroneGain: number;
+    ambientDroneCutoff: number;
+    dynamicIntensityEnabled: boolean;
+  }
+> = {
+  balanced: {
+    label: 'Balanced',
+    description: 'Even brass presence and warm sub-space drone bed.',
+    hornDroneBalance: 0,
+    combatHornsGain: 1.0,
+    combatHornsFreq: 1250,
+    ambientDroneGain: 1.0,
+    ambientDroneCutoff: 190,
+    dynamicIntensityEnabled: true,
+  },
+  war_horns: {
+    label: 'War Horns',
+    description: 'Punchy aggressive brass swells over tight low-end.',
+    hornDroneBalance: 0.65,
+    combatHornsGain: 1.38,
+    combatHornsFreq: 1480,
+    ambientDroneGain: 0.62,
+    ambientDroneCutoff: 140,
+    dynamicIntensityEnabled: true,
+  },
+  deep_space: {
+    label: 'Deep Space',
+    description: 'Heavy cavernous drone resonance with softened horns.',
+    hornDroneBalance: -0.68,
+    combatHornsGain: 0.6,
+    combatHornsFreq: 960,
+    ambientDroneGain: 1.4,
+    ambientDroneCutoff: 250,
+    dynamicIntensityEnabled: false,
+  },
+  cinematic: {
+    label: 'Cinematic',
+    description: 'Wide low sub-bass with crisp, soaring combat brass.',
+    hornDroneBalance: 0.25,
+    combatHornsGain: 1.24,
+    combatHornsFreq: 1360,
+    ambientDroneGain: 1.22,
+    ambientDroneCutoff: 210,
+    dynamicIntensityEnabled: true,
+  },
+};
+
 export const AUDIO_DEFAULTS = {
   masterVolume: DEFAULT_GAME_SETTINGS.masterVolume,
   musicVolume: DEFAULT_GAME_SETTINGS.musicVolume,
@@ -108,6 +190,7 @@ export const AUDIO_DEFAULTS = {
   uiVolume: DEFAULT_GAME_SETTINGS.uiVolume,
   spatialAudio: DEFAULT_GAME_SETTINGS.spatialAudio,
   muteOnBlur: DEFAULT_GAME_SETTINGS.muteOnBlur,
+  ...SOUNDTRACK_INTENSITY_DEFAULTS,
 } as const;
 
 export const EXTRA_GRAPHICS_DEFAULTS = {
@@ -182,6 +265,15 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
       ? raw.defaultBattleSpeed
       : d.defaultBattleSpeed;
 
+  const soundtrackPreset: SoundtrackIntensityPresetId =
+    raw.soundtrackPreset === 'balanced' ||
+    raw.soundtrackPreset === 'war_horns' ||
+    raw.soundtrackPreset === 'deep_space' ||
+    raw.soundtrackPreset === 'cinematic' ||
+    raw.soundtrackPreset === 'custom'
+      ? raw.soundtrackPreset
+      : d.soundtrackPreset;
+
   return {
     masterVolume: clamp(raw.masterVolume, 0, 1, d.masterVolume),
     musicVolume: clamp(raw.musicVolume, 0, 1, d.musicVolume),
@@ -191,6 +283,13 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
     uiVolume: clamp(raw.uiVolume, 0, 1, d.uiVolume),
     spatialAudio: bool(raw.spatialAudio, d.spatialAudio),
     muteOnBlur: bool(raw.muteOnBlur, d.muteOnBlur),
+    soundtrackPreset,
+    hornDroneBalance: clamp(raw.hornDroneBalance, -1, 1, d.hornDroneBalance),
+    combatHornsGain: clamp(raw.combatHornsGain, 0, 1.5, d.combatHornsGain),
+    combatHornsFreq: Math.round(clamp(raw.combatHornsFreq, 650, 2600, d.combatHornsFreq)),
+    ambientDroneGain: clamp(raw.ambientDroneGain, 0, 1.5, d.ambientDroneGain),
+    ambientDroneCutoff: Math.round(clamp(raw.ambientDroneCutoff, 80, 360, d.ambientDroneCutoff)),
+    dynamicIntensityEnabled: bool(raw.dynamicIntensityEnabled, d.dynamicIntensityEnabled),
 
     resolutionScale: clamp(raw.resolutionScale, 0.65, 1.5, d.resolutionScale),
     shadowsEnabled: bool(raw.shadowsEnabled, d.shadowsEnabled),

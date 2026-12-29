@@ -27,6 +27,7 @@ import { BATTLE_CONFIG } from './data/battleConfig';
 import { audio } from './engine/audio';
 import {
   loadGameSettings,
+  patchGameSettings,
   subscribeGameSettings,
   type GameSettings,
 } from './engine/gameSettings';
@@ -62,6 +63,7 @@ import {
 import {
   DEFAULT_SCROLL_SENSITIVITY,
   GRAPHICS_PRESETS,
+  GRAPHICS_PRESET_META,
   isMobileDevice,
   loadGraphicsSettings,
   saveGraphicsSettings,
@@ -378,6 +380,12 @@ export default function App() {
   const handleChangeGraphicsPreset = useCallback((p: GraphicsPresetId) => {
     const cur = loadGraphicsSettings();
     saveGraphicsSettings({ ...GRAPHICS_PRESETS[p], scrollSensitivity: cur.scrollSensitivity });
+    const meta = GRAPHICS_PRESET_META[p];
+    patchGameSettings({
+      resolutionScale: meta.resolutionScale,
+      shadowsEnabled: meta.shadowsEnabled,
+      starfieldDensity: meta.starfieldDensity,
+    });
     setGraphicsPreset(p);
     const q: GraphicsQuality = p === 'cinematic' ? 'high' : p;
     setQuality(q);
@@ -509,6 +517,15 @@ export default function App() {
     const arRatio = canEvalAr ? (pPower >= ePower ? pPower / ePower : ePower / pPower) : 1;
     const arFavored = canEvalAr ? (pPower >= ePower ? sim.playerFaction : sim.enemyFaction) : null;
     const canAutoResolve = Boolean(canEvalAr && cooldownRemaining <= 0 && arRatio >= BATTLE_CONFIG.autoResolveRatio);
+
+    // Drive dynamic soundtrack intensity (combat horns vs ambient space drone) from live battle activity
+    if (!sim.paused && !sim.isDemo) {
+      const firingActivity =
+        sim.projectiles.length / 26 +
+        sim.beams.length / 6 +
+        sim.rings.length / 5;
+      audio.setBattleIntensity(Math.max(0.1, Math.min(1, firingActivity)));
+    }
 
     setHudSnap({
       sectorName: sim.sectorName,
@@ -654,6 +671,8 @@ export default function App() {
         cfg.enemies[0]?.faction && cfg.enemies[0].faction !== f
           ? cfg.enemies[0].faction
           : getDefaultOpponentFaction(f);
+      const isThreeWay = Boolean(cfg.isThreeWay && cfg.thirdFactionSlot);
+      const thirdFaction = isThreeWay ? cfg.thirdFactionSlot!.faction : null;
       const defaultAvatar = (fac: FactionId) =>
         fac === 'thanaric'
           ? 'thanaric_command_0'
@@ -663,12 +682,15 @@ export default function App() {
       skirmishAvatarsRef.current = {
         [f]: cfg.allies[0]?.avatarId ?? defaultAvatar(f),
         [enemyFaction]: cfg.enemies[0]?.avatarId ?? defaultAvatar(enemyFaction),
+        ...(thirdFaction ? { [thirdFaction]: cfg.thirdFactionSlot!.avatarId ?? defaultAvatar(thirdFaction) } : {}),
       } as Record<FactionId, string>;
-      const sectorLabel = 'Erebus Skirmish Zone';
+      const sectorLabel = isThreeWay ? 'Tri-Power Skirmish Zone' : 'Erebus Skirmish Zone';
       runSceneTransition(sectorLabel, 'battle', (report) => {
         const sim = new BattleSimulation({
           playerFaction: f,
           enemyFaction,
+          thirdFaction,
+          isThreeWay,
           difficulty: d,
           sectorName: sectorLabel,
           isDeepSpace: true,
@@ -682,7 +704,7 @@ export default function App() {
                 ? 'rgba(22, 163, 74, 0.16)'
                 : 'rgba(56, 138, 198, 0.16)',
         });
-        sim.setupMultiSkirmish({ ...cfg, teamSize: 1 });
+        sim.setupMultiSkirmish(cfg);
         sim.speed = gameSettingsRef.current.defaultBattleSpeed;
         sim.paused = gameSettingsRef.current.autoPauseOnBattleStart;
         report(68);
@@ -691,7 +713,11 @@ export default function App() {
         setDifficulty(d);
         tacticalAIRef.current.setPersonality(Math.random() < 0.5 ? 'aggressive' : 'cautious');
         renderer3dRef.current?.clearDynamicShips();
-        renderer3dRef.current?.setCameraPose(1420, WORLD_H / 2, 1650, 0.88, -0.2);
+        if (sim.isThreeWay) {
+          renderer3dRef.current?.setCameraPose(sim.worldW / 2, sim.worldH / 2, 2600, 0.88, -0.2);
+        } else {
+          renderer3dRef.current?.setCameraPose(1420, WORLD_H / 2, 1650, 0.88, -0.2);
+        }
         setIsTopDown(false);
         setBattleOver(false);
         setPauseMenuOpen(false);
@@ -867,6 +893,12 @@ export default function App() {
         alertVolume: gs.alertVolume,
         uiVolume: gs.uiVolume,
         spatialAudio: gs.spatialAudio,
+        hornDroneBalance: gs.hornDroneBalance,
+        combatHornsGain: gs.combatHornsGain,
+        combatHornsFreq: gs.combatHornsFreq,
+        ambientDroneGain: gs.ambientDroneGain,
+        ambientDroneCutoff: gs.ambientDroneCutoff,
+        dynamicIntensityEnabled: gs.dynamicIntensityEnabled,
       });
       commsManagerRef.current.setDurationScale(gs.commsDurationScale);
       document.body.classList.toggle('reduced-motion', gs.reducedMotion);
@@ -1140,7 +1172,13 @@ export default function App() {
             0.66,
             -0.35 + Math.sin(now * 0.0001) * 0.45
           );
-          if (sim.ships.filter((s) => !UNITS[s.unitId].isStarfighter).length < 5) {
+          let nonFighterCount = 0;
+          for (let i = 0; i < sim.ships.length; i++) {
+            if (!UNITS[sim.ships[i].unitId].isStarfighter) {
+              if (++nonFighterCount >= 5) break;
+            }
+          }
+          if (nonFighterCount < 5) {
             initDemoBattle(sim.playerFaction);
           }
         }

@@ -270,11 +270,11 @@ export function createSpaceSkyDome(palette: SpaceBackdropPalette): THREE.Mesh {
         float dustRift = smoothstep(0.40, 0.72, dustNoise) * exp(-pow((planeDist - 0.02 * (warp.y - 0.5)) * 10.5, 2.0));
         col *= 1.0 - dustRift * uDustStrength * 0.74;
 
-        // Tiny resolved white starlight specks embedded in the far sky
-        float pinpoint = smoothstep(0.86, 0.96, noise3(d * 210.0 + uSeedOffset));
-        col += vec3(0.88, 0.93, 1.0) * pinpoint * (0.18 + bandWide * 0.38);
+        // Subtle distant pinpoint stars embedded in the far sky (sparse & crisp, not noisy snow)
+        float pinpoint = smoothstep(0.955, 0.992, noise3(d * 290.0 + uSeedOffset));
+        col += vec3(0.75, 0.84, 1.0) * pinpoint * (0.06 + bandWide * 0.14);
 
-        float dith = (hash31(d * 1024.0) - 0.5) * 0.003;
+        float dith = (hash31(d * 1024.0) - 0.5) * 0.0025;
         col = min(max(vec3(0.0), col + dith), vec3(0.48));
         gl_FragColor = vec4(col, 1.0);
       }
@@ -365,19 +365,19 @@ export function createLayeredStarfield(
     let worldSize: number;
     let spike = 0;
 
-    if (tier > 0.985) {
-      // Hero bright stars with clean 4-point sparkle
-      bright = 1.0;
-      worldSize = 68 + rand() * 44;
+    if (tier > 0.988) {
+      // Sparse subtle hero stars with delicate 4-point sparkle
+      bright = 0.72;
+      worldSize = 24 + rand() * 14;
       spike = 1.0;
-    } else if (tier > 0.82) {
-      // Medium crisp white stars
-      bright = 0.88 + rand() * 0.14;
-      worldSize = 30 + rand() * 20;
+    } else if (tier > 0.86) {
+      // Subtle medium background stars
+      bright = 0.48 + rand() * 0.18;
+      worldSize = 11 + rand() * 7;
     } else {
-      // Crisp white background pinpoint dots
-      bright = 0.65 + rand() * 0.35;
-      worldSize = 15 + rand() * 14;
+      // Quiet deep-space pinpoint dots
+      bright = 0.24 + rand() * 0.24;
+      worldSize = 6 + rand() * 5;
     }
 
     colors[i * 3] = tmp.r * bright;
@@ -416,10 +416,9 @@ export function createLayeredStarfield(
         vColor = aColor;
         vSpike = aSpike;
         vTwinkle = tw;
-        // True 3D perspective size attenuation so closer stars read larger and shift faster!
-        float viewDist = max(250.0, -mvPosition.z);
-        float atten = aSize * (2200.0 / viewDist) * uPixelRatio;
-        gl_PointSize = clamp(atten * (0.94 + 0.06 * tw), 1.8, 30.0);
+        float viewDist = max(400.0, -mvPosition.z);
+        float atten = aSize * (1600.0 / viewDist) * uPixelRatio;
+        gl_PointSize = clamp(atten * (0.94 + 0.06 * tw), 1.0, 6.5);
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -462,16 +461,38 @@ export function createLayeredStarfield(
   return points;
 }
 
+let cachedStarDotTex: THREE.CanvasTexture | null = null;
+function getSoftStarDotTexture(): THREE.CanvasTexture {
+  if (cachedStarDotTex) return cachedStarDotTex;
+  const size = 32;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  grad.addColorStop(0.35, 'rgba(235,244,255,0.75)');
+  grad.addColorStop(0.75, 'rgba(180,210,255,0.18)');
+  grad.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.shared = true;
+  cachedStarDotTex = tex;
+  return tex;
+}
+
 /**
- * Generates crisp pure-white 3D pinpoint star dots distributed across a huge 3D volume around
- * and beneath the battlefield using Three.js native PointsMaterial for crisp anti-aliased dots
- * and unmistakable 3D parallax during camera pans and orbits.
+ * Generates sparse, soft circular pinpoint star dots distributed in the far background
+ * so ships, projectiles, and tactical overlays always read cleanly.
  */
 export function createCrispWhiteStarDots(
   count: number,
   seed = 7071,
-  innerRadius = 2800,
-  outerRadius = 15500
+  innerRadius = 7000,
+  outerRadius = 20000
 ): THREE.Points {
   const rand = mulberry32(seed);
   const positions = new Float32Array(count * 3);
@@ -485,22 +506,23 @@ export function createCrispWhiteStarDots(
     positions[i * 3 + 1] = r * Math.cos(phi);
     positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
 
-    const b = 0.76 + rand() * 0.24;
+    const b = 0.36 + rand() * 0.3;
     colors[i * 3] = b;
     colors[i * 3 + 1] = b;
-    colors[i * 3 + 2] = Math.min(1, b * 1.03);
+    colors[i * 3 + 2] = Math.min(1, b * 1.05);
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const mat = new THREE.PointsMaterial({
-    size: 20,
+    size: 8.5,
     sizeAttenuation: true,
+    map: getSoftStarDotTexture(),
     vertexColors: true,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.45,
     depthWrite: false,
     fog: false,
   });
@@ -594,9 +616,9 @@ export function createDeepNebulaDepthPlanes(
   const g = new THREE.Group();
   const rand = mulberry32(palette.seed ^ 0x41c6);
   const specs = [
-    { x: arenaW * 0.25, y: -1850, z: arenaH * 0.22, w: 6800, h: 4200, rx: -Math.PI * 0.42, ry: 0.24, rz: 0.35, op: 0.065 },
-    { x: arenaW * 0.78, y: -2350, z: arenaH * 0.68, w: 7600, h: 4800, rx: -Math.PI * 0.36, ry: -0.28, rz: -0.45, op: 0.055 },
-    { x: arenaW * 0.48, y: -3100, z: arenaH * 0.45, w: 9200, h: 5600, rx: -Math.PI * 0.48, ry: 0.14, rz: 0.9, op: 0.048 },
+    { x: arenaW * 0.25, y: -1850, z: arenaH * 0.22, w: 6800, h: 4200, rx: -Math.PI * 0.42, ry: 0.24, rz: 0.35, op: 0.042 },
+    { x: arenaW * 0.78, y: -2350, z: arenaH * 0.68, w: 7600, h: 4800, rx: -Math.PI * 0.36, ry: -0.28, rz: -0.45, op: 0.036 },
+    { x: arenaW * 0.48, y: -3100, z: arenaH * 0.45, w: 9200, h: 5600, rx: -Math.PI * 0.48, ry: 0.14, rz: 0.9, op: 0.03 },
   ];
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
@@ -731,8 +753,8 @@ export function createAmbientSpaceDust(
         p.y += cos(uTime * 0.11 + position.x * 0.0011) * 9.0;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         float dist = max(120.0, -mv.z);
-        gl_PointSize = clamp((2400.0 / dist) * uPixelRatio, 1.5, 4.6);
-        vAlpha = aAlpha * smoothstep(80.0, 260.0, dist) * (1.0 - smoothstep(4600.0, 8200.0, dist));
+        gl_PointSize = clamp((1400.0 / dist) * uPixelRatio, 0.9, 2.2);
+        vAlpha = aAlpha * smoothstep(180.0, 420.0, dist) * (1.0 - smoothstep(3800.0, 6800.0, dist));
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -744,7 +766,7 @@ export function createAmbientSpaceDust(
         float d = length(p) * 2.0;
         if (d > 1.0) discard;
         float dotShape = smoothstep(0.95, 0.25, d);
-        gl_FragColor = vec4(uColor, dotShape * vAlpha * 0.62);
+        gl_FragColor = vec4(uColor, dotShape * vAlpha * 0.18);
       }
     `,
     transparent: true,

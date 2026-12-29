@@ -41,6 +41,18 @@ test('skirmish presets produce valid fleets and totals for all 3 factions', () =
   assert.ok(xynTotals.totalShips >= 4);
   assert.ok(xynBalanced.every((e) => UNITS[e.unitId]?.faction === 'xyntaria'));
 
+  for (const faction of ['thanaric', 'vanati', 'xyntaria'] as const) {
+    const siege = buildSkirmishPreset(faction, 'artillery');
+    const specOps = buildSkirmishPreset(faction, 'spec_ops');
+    assert.ok(siege.length >= 3 && siege.every((e) => UNITS[e.unitId]?.faction === faction));
+    assert.ok(specOps.length >= 3 && specOps.every((e) => UNITS[e.unitId]?.faction === faction));
+  }
+
+  const defaultCosts = (['thanaric', 'vanati', 'xyntaria'] as const).map(
+    (f) => computeSkirmishFleetTotals(getDefaultSkirmishFleet(f)).totalCost,
+  );
+  assert.ok(Math.max(...defaultCosts) - Math.min(...defaultCosts) <= 120, `default skirmish cost spread too wide: ${defaultCosts.join(', ')}`);
+
   assert.equal(buildSkirmishPreset('thanaric', 'clear').length, 0);
   assert.equal(clampFleetCount(99), 10);
   assert.equal(clampFleetCount(-5), 0);
@@ -100,5 +112,42 @@ test('BattleSimulation.setupSkirmish spawns custom fleets on both sides and supp
     5,
     'Enemy should spawn 5 command ships',
   );
+});
+
+test('1v1v1 Skirmish spawns all 3 factions, 3 orbital bases, 3 capture zones, and 15 command ships', () => {
+  const baseCfg = createDefaultMultiSkirmishConfig('thanaric', 1);
+  const threeWayCfg = resizeMultiSkirmishConfig(baseCfg, 1, 'thanaric', 'vanati', true);
+  assert.equal(threeWayCfg.isThreeWay, true);
+  assert.equal(threeWayCfg.thirdFactionSlot?.faction, 'xyntaria');
+
+  const sim = new BattleSimulation({
+    playerFaction: 'thanaric',
+    enemyFaction: 'vanati',
+    thirdFaction: 'xyntaria',
+    isThreeWay: true,
+    difficulty: 'normal',
+  });
+  sim.setupMultiSkirmish(threeWayCfg);
+
+  assert.equal(sim.isThreeWay, true);
+  assert.equal(sim.thirdFaction, 'xyntaria');
+  assert.equal(sim.worldW, 6800);
+  assert.equal(sim.worldH, 4400);
+  assert.equal(sim.captureZones.length, 3);
+
+  for (const fac of ['thanaric', 'vanati', 'xyntaria'] as const) {
+    assert.ok(sim.ships.some((s) => s.faction === fac && UNITS[s.unitId]?.shipClass === 'base'), `${fac} base missing`);
+    assert.equal(
+      sim.ships.filter((s) => s.faction === fac && UNITS[s.unitId]?.isCommandShip).length,
+      5,
+      `${fac} should spawn 5 command ships`,
+    );
+    assert.ok(sim.skirmishLoadouts[fac].length > 0, `${fac} loadout should be populated`);
+  }
+
+  // Switching rival faction in 1v1v1 mode keeps all 3 factions distinct
+  const swapped = resizeMultiSkirmishConfig(threeWayCfg, 1, 'thanaric', 'xyntaria', true);
+  assert.equal(swapped.enemies[0]?.faction, 'xyntaria');
+  assert.equal(swapped.thirdFactionSlot?.faction, 'vanati');
 });
 

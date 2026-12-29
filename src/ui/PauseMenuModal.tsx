@@ -30,6 +30,7 @@ import {
 import {
   DEFAULT_SCROLL_SENSITIVITY,
   GRAPHICS_PRESETS,
+  GRAPHICS_PRESET_META,
   getDefaultGraphicsPresetId,
   loadGraphicsSettings,
   saveGraphicsSettings,
@@ -43,6 +44,7 @@ import {
   DEFAULT_GAME_SETTINGS,
   EXTRA_GRAPHICS_DEFAULTS,
   GAMEPLAY_DEFAULTS,
+  SOUNDTRACK_INTENSITY_PRESETS,
   loadGameSettings,
   patchGameSettings,
   resetGameSettings,
@@ -56,6 +58,7 @@ import type { CampaignState, FactionId } from '../data/types';
 import type { BattleSimulation } from '../engine/simulation';
 import { DebugPanel } from './DebugPanel';
 import { EconomyDebugPanel } from './EconomyDebugPanel';
+import { SoundtrackIntensityModal } from './SoundtrackIntensityModal';
 
 export type PauseTab = 'menu' | 'settings' | 'help' | 'dev';
 type SettingsCategory = 'audio' | 'graphics' | 'camera' | 'gameplay' | 'accessibility' | 'system';
@@ -330,6 +333,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   const [tab, setTab] = useState<PauseTab>(defaultTab);
   const [category, setCategory] = useState<SettingsCategory>('audio');
   const [economyOpen, setEconomyOpen] = useState(false);
+  const [intensityModalOpen, setIntensityModalOpen] = useState(false);
   const [gs, setGs] = useState<GameSettings>(() => loadGameSettings());
   const [gfx, setGfx] = useState<GraphicsSettings>(() => loadGraphicsSettings());
   const [trackTitle, setTrackTitle] = useState<string>(() => audio.getCurrentTrackTitle());
@@ -370,6 +374,12 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       alertVolume: next.alertVolume,
       uiVolume: next.uiVolume,
       spatialAudio: next.spatialAudio,
+      hornDroneBalance: next.hornDroneBalance,
+      combatHornsGain: next.combatHornsGain,
+      combatHornsFreq: next.combatHornsFreq,
+      ambientDroneGain: next.ambientDroneGain,
+      ambientDroneCutoff: next.ambientDroneCutoff,
+      dynamicIntensityEnabled: next.dynamicIntensityEnabled,
     });
   };
 
@@ -408,6 +418,12 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       alertVolume: nextGs.alertVolume,
       uiVolume: nextGs.uiVolume,
       spatialAudio: nextGs.spatialAudio,
+      hornDroneBalance: nextGs.hornDroneBalance,
+      combatHornsGain: nextGs.combatHornsGain,
+      combatHornsFreq: nextGs.combatHornsFreq,
+      ambientDroneGain: nextGs.ambientDroneGain,
+      ambientDroneCutoff: nextGs.ambientDroneCutoff,
+      dynamicIntensityEnabled: nextGs.dynamicIntensityEnabled,
     });
     const defaultPreset = getDefaultGraphicsPresetId();
     const nextGfx = saveGraphicsSettings({ ...GRAPHICS_PRESETS[defaultPreset] });
@@ -658,6 +674,40 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 </div>
               </div>
 
+              {/* Advanced Soundtrack Intensity Controller launcher */}
+              <div className="rounded-lg border border-amber-500/30 bg-[#12110e]/85 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Sliders className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-100">
+                        Battle Soundtrack Intensity Controller
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded border border-sky-400/40 bg-sky-950/50 text-[9px] font-mono uppercase tracking-wider text-sky-200">
+                        {gs.soundtrackPreset === 'custom'
+                          ? 'Custom'
+                          : SOUNDTRACK_INTENSITY_PRESETS[gs.soundtrackPreset].label}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Dynamically balance combat horns vs. ambient space drone frequencies with live EQ shaping.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="open-soundtrack-intensity-btn"
+                  onClick={() => {
+                    audio.unlock();
+                    audio.playUiClick(640);
+                    setIntensityModalOpen(true);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded border border-amber-400/60 bg-amber-950/55 hover:bg-amber-900/60 text-amber-100 text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors shrink-0"
+                >
+                  <Sliders className="w-3.5 h-3.5" /> Intensity Controller
+                </button>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <SliderCard
                   label="Master Volume"
@@ -777,25 +827,30 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                   </button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {(['low', 'medium', 'high', 'cinematic'] as GraphicsPresetId[]).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      data-testid={`gfx-preset-${p}`}
-                      onClick={() => {
-                        audio.playUiClick(620);
-                        settings.onChangeGraphicsPreset(p);
-                        setGfx(loadGraphicsSettings());
-                      }}
-                      className={`py-2 rounded-md text-[11px] font-bold uppercase tracking-wider border cursor-pointer transition-colors ${
-                        gfx.preset === p
-                          ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                          : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  ))}
+                  {(['low', 'medium', 'high', 'cinematic'] as GraphicsPresetId[]).map((p) => {
+                    const meta = GRAPHICS_PRESET_META[p];
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        data-testid={`gfx-preset-${p}`}
+                        onClick={() => {
+                          audio.playUiClick(620);
+                          settings.onChangeGraphicsPreset(p);
+                          setGfx(loadGraphicsSettings());
+                          setGs(loadGameSettings());
+                        }}
+                        className={`p-2 rounded-md text-left border cursor-pointer transition-colors ${
+                          gfx.preset === p
+                            ? 'bg-sky-500/20 border-sky-400 text-sky-100'
+                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold uppercase tracking-wider">{meta.label}</div>
+                        <div className="text-[9px] text-slate-400 mt-0.5 leading-tight">{meta.summary}</div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1584,6 +1639,12 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           )}
         </div>
       </div>
+      <SoundtrackIntensityModal
+        open={intensityModalOpen}
+        gs={gs}
+        onUpdateGs={updateGs}
+        onClose={() => setIntensityModalOpen(false)}
+      />
     </div>
   );
 };

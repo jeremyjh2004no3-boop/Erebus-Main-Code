@@ -75,9 +75,9 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     skirmishFleet: [
       { unitId: 'defiler', count: 1 },
       { unitId: 'falk', count: 2 },
+      { unitId: 'striker', count: 1 },
       { unitId: 'ghost', count: 1 },
-      { unitId: 'wasp', count: 3 },
-      { unitId: 'hornet', count: 1 },
+      { unitId: 'wasp', count: 2 },
     ],
     campaignStartFleet: [
       { unitId: 'ghost', count: 1 },
@@ -130,7 +130,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     productionSpeedMult: 1.08,
     skirmishFleet: [
       { unitId: 'sovereign', count: 1 },
-      { unitId: 'concord', count: 2 },
+      { unitId: 'concord', count: 1 },
       { unitId: 'concrete', count: 1 },
       { unitId: 'swift', count: 2 },
       { unitId: 'watcher', count: 1 },

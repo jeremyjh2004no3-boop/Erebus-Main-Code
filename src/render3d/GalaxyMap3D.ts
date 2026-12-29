@@ -17,7 +17,7 @@ import {
 import { generateMoonTextureSet, generatePlanetTextureSet, type PlanetArchetype } from './proceduralTextures';
 import { buildGalaxyFleetCluster } from './shipModels';
 import { getFleetCompositionKey } from './galaxyFleetFormation';
-import { isMobileDevice, loadGraphicsSettings, subscribeGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
+import { getLodProfile, isMobileDevice, loadGraphicsSettings, subscribeGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
 import { loadGameSettings, subscribeGameSettings, type GameSettings } from '../engine/gameSettings';
 import {
   afterDraw,
@@ -408,6 +408,10 @@ export class GalaxyMap3D {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
+  private hemiLight: THREE.HemisphereLight;
+  private starLight: THREE.PointLight;
+  private keyLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
   private envTex: THREE.Texture;
   private isSoftwareGl: boolean;
 
@@ -565,17 +569,20 @@ export class GalaxyMap3D {
       this.labelsDirty = true;
     });
 
-    // Central star lighting + calm rim light so planets & moons show crisp terminators
-    this.scene.add(new THREE.HemisphereLight(0x88b5e8, 0x161218, 0.72));
-    const starLight = new THREE.PointLight(0xffe9c2, 3.2, 1950, 0.30);
-    starLight.position.set(0, 8, 0);
-    this.scene.add(starLight);
-    const key = new THREE.DirectionalLight(0xf6ead2, 1.05);
-    key.position.set(160, 260, 140);
-    this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x52a6dc, 0.48);
-    rim.position.set(-220, 90, -180);
-    this.scene.add(rim);
+    // Central star lighting + calm rim light scaled by active graphics preset tier
+    const initLod = getLodProfile(this.gfxSettings.preset);
+    this.hemiLight = new THREE.HemisphereLight(0x88b5e8, 0x161218, initLod.lighting.hemiIntensity * 0.92);
+    this.scene.add(this.hemiLight);
+    this.starLight = new THREE.PointLight(0xffe9c2, initLod.lighting.galaxyStarLightIntensity, 1950, 0.30);
+    this.starLight.position.set(0, 8, 0);
+    this.scene.add(this.starLight);
+    this.keyLight = new THREE.DirectionalLight(0xf6ead2, initLod.lighting.galaxyKeyIntensity);
+    this.keyLight.position.set(160, 260, 140);
+    this.scene.add(this.keyLight);
+    this.rimLight = new THREE.DirectionalLight(0x52a6dc, initLod.lighting.galaxyRimIntensity);
+    this.rimLight.position.set(-220, 90, -180);
+    this.rimLight.visible = initLod.lighting.rimEnabled;
+    this.scene.add(this.rimLight);
 
     // Vast deep-space starfield & galactic system dust plane enclosing all 46 worlds
     const starA = mobile ? 750 : quality === 'low' ? 1100 : 2100;
@@ -611,12 +618,38 @@ export class GalaxyMap3D {
 
     this.unsubscribeGfx = subscribeGraphicsSettings((next) => {
       this.gfxSettings = next;
+      const lod = getLodProfile(next.preset);
+      this.hemiLight.intensity = lod.lighting.hemiIntensity * 0.92;
+      this.starLight.intensity = lod.lighting.galaxyStarLightIntensity;
+      this.keyLight.intensity = lod.lighting.galaxyKeyIntensity;
+      this.rimLight.intensity = lod.lighting.galaxyRimIntensity;
+      this.rimLight.visible = lod.lighting.rimEnabled;
+      this.scene.environmentIntensity = lod.lighting.envIntensity;
+
       const zoomDir = this.gameSettings.invertZoom ? -1 : 1;
       this.controls.zoomSpeed = 1.9 * next.scrollSensitivity * zoomDir;
       this.renderer.toneMappingExposure = next.exposure;
-      if (this.postPipeline) {
+      if (next.preset === 'low' && this.postPipeline) {
+        this.postPipeline.dispose();
+        this.postPipeline = null;
+      } else if (this.postPipeline) {
         this.postPipeline.updateSettings(next);
+      } else if (!this.isSoftwareGl && next.preset !== 'low') {
+        try {
+          const rect = this.container.getBoundingClientRect();
+          this.postPipeline = createPostPipeline(
+            this.renderer,
+            this.scene,
+            this.camera,
+            Math.max(1, Math.floor(rect.width)),
+            Math.max(1, Math.floor(rect.height)),
+            next
+          );
+        } catch {
+          this.postPipeline = null;
+        }
       }
+      this.labelsDirty = true;
     });
 
     this.unsubscribeGameSettings = subscribeGameSettings((next) => {

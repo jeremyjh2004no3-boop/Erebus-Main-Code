@@ -16,6 +16,7 @@ import type { Difficulty, FactionId } from '../data/types';
 import { FACTIONS } from '../data/factions';
 import {
   createDefaultMultiSkirmishConfig,
+  resizeMultiSkirmishConfig,
   type MultiSkirmishConfig,
 } from '../data/skirmishPresets';
 import { SkirmishSetupView } from './SkirmishSetupModal';
@@ -211,7 +212,17 @@ export function TitleScreen({
           setSkirmishConfig((prev) => {
             const curEnemy = prev.enemies[0]?.faction;
             const nextEnemy = curEnemy && curEnemy !== nextFac ? curEnemy : undefined;
-            return createDefaultMultiSkirmishConfig(nextFac, 1, undefined, undefined, nextEnemy);
+            const fresh = createDefaultMultiSkirmishConfig(nextFac, 1, undefined, undefined, nextEnemy);
+            if (!prev.isThreeWay) {
+              return { ...fresh, startingCredits: prev.startingCredits, captureZonesEnabled: prev.captureZonesEnabled };
+            }
+            return resizeMultiSkirmishConfig(
+              { ...fresh, isThreeWay: true, startingCredits: prev.startingCredits, captureZonesEnabled: prev.captureZonesEnabled },
+              1,
+              nextFac,
+              nextEnemy,
+              true,
+            );
           });
         }}
         onDifficultyChange={onDifficultyChange}

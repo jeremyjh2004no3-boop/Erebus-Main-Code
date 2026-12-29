@@ -60,6 +60,19 @@ class SpaceAudioEngine {
   private gestureListenerAttached = false;
   private boundGestureHandler: (() => void) | null = null;
 
+  // Dynamic Soundtrack Intensity Controller (combat horns peaking vs. ambient space drone low-shelf)
+  private hornDroneBalance = 0; // -1..1
+  private combatHornsGain = 1.0; // 0..1.5
+  private combatHornsFreq = 1250; // 650..2600 Hz
+  private ambientDroneGain = 1.0; // 0..1.5
+  private ambientDroneCutoff = 190; // 80..360 Hz
+  private dynamicIntensityEnabled = true;
+  private battleIntensity = 0.0; // 0..1 live combat tension
+  private previewIntensityOverride: number | null = null;
+  private droneFilter: BiquadFilterNode | null = null;
+  private hornsFilter: BiquadFilterNode | null = null;
+  private routedMusicEls = new WeakSet<HTMLAudioElement>();
+
   private get effectivelyMuted(): boolean {
     return this.muted || this.blurMuted;
   }
@@ -150,6 +163,92 @@ class SpaceAudioEngine {
     if (this.uiGain) {
       this.uiGain.gain.setTargetAtTime(this.uiVolume, t, 0.02);
     }
+    this.syncSoundtrackEq();
+  }
+
+  private getEffectiveIntensity(): number {
+    if (this.previewIntensityOverride !== null) return this.previewIntensityOverride;
+    if (!this.dynamicIntensityEnabled) return 0.5;
+    if (this.musicMode === 'battle') return Math.max(0.25, this.battleIntensity);
+    if (this.musicMode === 'galaxy') return 0.15;
+    return 0.1;
+  }
+
+  private ensureMusicEqNodes(ctx: AudioContext): boolean {
+    if (this.droneFilter && this.hornsFilter) return true;
+    try {
+      const drone = ctx.createBiquadFilter();
+      drone.type = 'lowshelf';
+      drone.frequency.value = this.ambientDroneCutoff;
+      drone.gain.value = 0;
+
+      const horns = ctx.createBiquadFilter();
+      horns.type = 'peaking';
+      horns.Q.value = 0.9;
+      horns.frequency.value = this.combatHornsFreq;
+      horns.gain.value = 0;
+
+      drone.connect(horns);
+      horns.connect(ctx.destination);
+      this.droneFilter = drone;
+      this.hornsFilter = horns;
+      this.syncSoundtrackEq();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private attachMusicToEq(el: HTMLAudioElement): void {
+    if (this.routedMusicEls.has(el)) return;
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (typeof this.ctx.createMediaElementSource !== 'function') return;
+    if (!this.ensureMusicEqNodes(this.ctx) || !this.droneFilter) return;
+    try {
+      const src = this.ctx.createMediaElementSource(el);
+      src.connect(this.droneFilter);
+      this.routedMusicEls.add(el);
+    } catch {
+      // Safe fallback: leave element playing directly through browser audio output
+    }
+  }
+
+  private syncSoundtrackEq(): void {
+    if (!this.ctx || !this.droneFilter || !this.hornsFilter) return;
+    const t = this.ctx.currentTime;
+    const intensity = this.getEffectiveIntensity(); // 0..1
+    const balanceTilt = this.hornDroneBalance; // -1 (drone) .. +1 (horns)
+    const hornDb = Math.max(
+      -12,
+      Math.min(
+        10,
+        (this.combatHornsGain - 1) * 11 + balanceTilt * 5.5 + (intensity - 0.5) * (this.dynamicIntensityEnabled ? 4.5 : 0)
+      )
+    );
+    const droneDb = Math.max(
+      -12,
+      Math.min(
+        10,
+        (this.ambientDroneGain - 1) * 11 - balanceTilt * 5.5 + (0.5 - intensity) * (this.dynamicIntensityEnabled ? 4.0 : 0)
+      )
+    );
+    this.droneFilter.frequency.setTargetAtTime(this.ambientDroneCutoff, t, 0.08);
+    this.droneFilter.gain.setTargetAtTime(droneDb, t, 0.08);
+    this.hornsFilter.frequency.setTargetAtTime(this.combatHornsFreq, t, 0.08);
+    this.hornsFilter.gain.setTargetAtTime(hornDb, t, 0.08);
+  }
+
+  public setBattleIntensity(intensity: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(intensity) ? intensity : 0));
+    if (Math.abs(clamped - this.battleIntensity) < 0.03) return;
+    this.battleIntensity = clamped;
+    this.syncSoundtrackEq();
+  }
+
+  public setPreviewIntensityOverride(intensity: number | null): void {
+    this.previewIntensityOverride =
+      intensity === null ? null : Math.max(0, Math.min(1, Number.isFinite(intensity) ? intensity : 0.5));
+    this.syncSoundtrackEq();
   }
 
   private attachGestureUnlock(): void {
@@ -229,6 +328,7 @@ class SpaceAudioEngine {
 
     const prev = this.activeMusicEl;
     const next = new Audio(url);
+    next.crossOrigin = 'anonymous';
     next.preload = 'auto';
     next.loop = loop;
     next.muted = this.effectivelyMuted || this.musicMuted;
@@ -239,6 +339,7 @@ class SpaceAudioEngine {
       this.musicUnlocked = true;
       this.musicPlayInFlight = false;
       this.detachGestureUnlock();
+      this.attachMusicToEq(next);
     });
 
     next.addEventListener('ended', () => {
@@ -403,6 +504,12 @@ class SpaceAudioEngine {
     alertVolume: number;
     uiVolume: number;
     spatialAudio: boolean;
+    hornDroneBalance?: number;
+    combatHornsGain?: number;
+    combatHornsFreq?: number;
+    ambientDroneGain?: number;
+    ambientDroneCutoff?: number;
+    dynamicIntensityEnabled?: boolean;
   }): void {
     this.volume = Math.max(0, Math.min(1, opts.masterVolume));
     this.musicVolume = Math.max(0, Math.min(1, opts.musicVolume));
@@ -411,8 +518,29 @@ class SpaceAudioEngine {
     this.alertVolume = Math.max(0, Math.min(1, opts.alertVolume));
     this.uiVolume = Math.max(0, Math.min(1, opts.uiVolume));
     this.spatialAudio = opts.spatialAudio;
+    if (typeof opts.hornDroneBalance === 'number') {
+      this.hornDroneBalance = Math.max(-1, Math.min(1, opts.hornDroneBalance));
+    }
+    if (typeof opts.combatHornsGain === 'number') {
+      this.combatHornsGain = Math.max(0, Math.min(1.5, opts.combatHornsGain));
+    }
+    if (typeof opts.combatHornsFreq === 'number') {
+      this.combatHornsFreq = Math.max(650, Math.min(2600, opts.combatHornsFreq));
+    }
+    if (typeof opts.ambientDroneGain === 'number') {
+      this.ambientDroneGain = Math.max(0, Math.min(1.5, opts.ambientDroneGain));
+    }
+    if (typeof opts.ambientDroneCutoff === 'number') {
+      this.ambientDroneCutoff = Math.max(80, Math.min(360, opts.ambientDroneCutoff));
+    }
+    if (typeof opts.dynamicIntensityEnabled === 'boolean') {
+      this.dynamicIntensityEnabled = opts.dynamicIntensityEnabled;
+    }
     this.syncChannelGains();
     this.syncMusicElement();
+    if (this.activeMusicEl && !this.activeMusicEl.paused && this.ctx?.state === 'running') {
+      this.attachMusicToEq(this.activeMusicEl);
+    }
   }
 
   private ensureContext(): AudioContext | null {
@@ -996,21 +1124,53 @@ class SpaceAudioEngine {
     this.trackVoice(0.28);
   }
 
+  public previewHornCue(): void {
+    if (this.effectivelyMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (this.activeMusicEl && !this.activeMusicEl.paused && ctx.state === 'running') {
+      this.attachMusicToEq(this.activeMusicEl);
+    }
+    const t = ctx.currentTime;
+    const intensity = this.getEffectiveIntensity();
+    const hornMult = Math.max(0.15, this.combatHornsGain * (1 + this.hornDroneBalance * 0.45) * (0.75 + intensity * 0.45));
+    [130.81, 196.0, 261.63, 392.0].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sawtooth';
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = idx === 0 ? Math.max(120, this.ambientDroneCutoff * 1.4) : Math.max(550, this.combatHornsFreq * 0.9);
+      osc.frequency.setValueAtTime(freq, t);
+      const peak = (idx === 0 ? 0.032 * Math.max(0.2, this.ambientDroneGain) : 0.022 * hornMult);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.05);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.getChannelDest(ctx, 'alert'));
+      osc.start(t);
+      osc.stop(t + 1.1);
+    });
+    this.trackVoice(1.12);
+  }
+
   public playReinforcementHorn(): void {
     if (!this.canPlayAlertSfx()) return;
     if (!this.throttle('reinf', 2500)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const t = ctx.currentTime;
+    const hornMult = Math.max(0.2, this.combatHornsGain * (1 + this.hornDroneBalance * 0.35));
     [261.63, 392.0, 523.25].forEach((freq) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 920;
+      lp.frequency.value = Math.max(600, this.combatHornsFreq * 0.85);
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.025, t);
+      gain.gain.setValueAtTime(0.025 * hornMult, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
       osc.connect(lp);
       lp.connect(gain);

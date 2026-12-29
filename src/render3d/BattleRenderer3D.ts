@@ -7,7 +7,14 @@ import { classifyKillCamTarget } from '../engine/rules';
 import { getAdmiralProfile } from '../engine/admirals';
 import { generateMoonTextureSet, generatePlanetTextureSet, type PlanetArchetype } from './proceduralTextures';
 import { buildShipModel, getMergedFighterGeometry, type BuiltShipModel } from './shipModels';
-import { isMobileDevice, loadGraphicsSettings, subscribeGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
+import {
+  getLodProfile,
+  isMobileDevice,
+  loadGraphicsSettings,
+  subscribeGraphicsSettings,
+  type GraphicsLodProfile,
+  type GraphicsSettings,
+} from './graphicsSettings';
 import { loadGameSettings, subscribeGameSettings, type GameSettings } from '../engine/gameSettings';
 import {
   createAtmosphereMesh,
@@ -174,6 +181,10 @@ export class BattleRenderer3D {
   private tacticalBorder: THREE.Line | null = null;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private hemiLight: THREE.HemisphereLight;
+  private keyLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
+  private lodProfile: GraphicsLodProfile;
   private envTex: THREE.Texture;
   public readonly isSoftwareGl: boolean;
   private quality: GraphicsQuality;
@@ -271,6 +282,13 @@ export class BattleRenderer3D {
   private _fighterGroups = new Map<string, ShipEntity[]>();
   private _chargesScratch: Array<{ x: number; y: number; r: number; color: string }> = [];
   private _labelWidthCache = new Map<string, number>();
+  private _ndcVec = new THREE.Vector2();
+  private _selectedCapScratch: ShipEntity[] = [];
+  private _prevProjCount = -1;
+  private _prevPartCount = -1;
+  private _prevSmokeCount = -1;
+  private _prevDebrisCount = -1;
+  private _prevTrailQuads = -1;
 
   private resizeObserver: ResizeObserver;
   private width = 1280;
@@ -297,6 +315,7 @@ export class BattleRenderer3D {
     this.renderer = bundle.renderer;
     this.renderer.toneMappingExposure = this.gfxSettings.exposure;
     this.isSoftwareGl = bundle.isSoftwareGl;
+    this.lodProfile = getLodProfile(this.gfxSettings.preset);
     this.applyRendererQualityPrefs();
 
     this.width = container.clientWidth || window.innerWidth;
@@ -330,14 +349,17 @@ export class BattleRenderer3D {
     this.camera = new THREE.PerspectiveCamera(this.gameSettings.battleFov, this.width / Math.max(1, this.height), 6, 36000);
     this.updateCameraTransform(0, 0);
 
-    // Space lighting rig — calm matte naval key + cool fill + soft rim (anti-glare)
-    this.scene.add(new THREE.HemisphereLight(0x88b5e8, 0x161216, 0.78));
-    const key = new THREE.DirectionalLight(0xf6ead2, 1.65);
-    key.position.set(2600, 3200, 1800);
-    this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x52a6dc, 0.58);
-    rim.position.set(-2200, 900, -1600);
-    this.scene.add(rim);
+    // Space lighting rig — scaled dynamically by preset LOD lighting tier
+    this.hemiLight = new THREE.HemisphereLight(0x88b5e8, 0x161216, this.lodProfile.lighting.hemiIntensity);
+    this.scene.add(this.hemiLight);
+    this.keyLight = new THREE.DirectionalLight(0xf6ead2, this.lodProfile.lighting.keyIntensity);
+    this.keyLight.position.set(2600, 3200, 1800);
+    this.scene.add(this.keyLight);
+    this.rimLight = new THREE.DirectionalLight(0x52a6dc, this.lodProfile.lighting.rimIntensity);
+    this.rimLight.position.set(-2200, 900, -1600);
+    this.rimLight.visible = this.lodProfile.lighting.rimEnabled;
+    this.scene.add(this.rimLight);
+    this.scene.environmentIntensity = this.lodProfile.lighting.envIntensity;
 
     // Faint tactical plane boundary & reference grid
     const borderGeo = new THREE.BufferGeometry().setFromPoints([
@@ -453,6 +475,8 @@ export class BattleRenderer3D {
 
     this.unsubscribeGfx = subscribeGraphicsSettings((next) => {
       this.gfxSettings = next;
+      this.lodProfile = getLodProfile(next.preset);
+      this.applyLightingTier();
       this.renderer.toneMappingExposure = next.exposure;
       if (this.postPipeline) {
         this.postPipeline.updateSettings(next);
@@ -508,7 +532,22 @@ export class BattleRenderer3D {
       ? 1
       : Math.max(0.5, Math.min(dprLimit, baseDpr * (this.gameSettings.resolutionScale ?? 1)));
     this.renderer.setPixelRatio(scaled);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !mobile && this.quality === 'high' && this.gameSettings.shadowsEnabled;
+    this.renderer.shadowMap.enabled =
+      !this.isSoftwareGl &&
+      !mobile &&
+      this.quality === 'high' &&
+      this.lodProfile.lighting.shadowsAllowed &&
+      this.gameSettings.shadowsEnabled;
+  }
+
+  private applyLightingTier(): void {
+    const l = this.lodProfile.lighting;
+    this.hemiLight.intensity = l.hemiIntensity;
+    this.keyLight.intensity = l.keyIntensity;
+    this.rimLight.intensity = l.rimIntensity;
+    this.rimLight.visible = l.rimEnabled;
+    this.scene.environmentIntensity = l.envIntensity;
+    this.applyRendererQualityPrefs();
   }
 
   private rebuildStarfield(): void {
@@ -528,19 +567,19 @@ export class BattleRenderer3D {
     this.backdropPalette = palette;
     const mobileScale = isMobileDevice() ? 0.55 : 1;
     const density = (this.gameSettings.starfieldDensity ?? 1) * mobileScale;
-    const baseCount = this.quality === 'low' ? 1200 : this.quality === 'medium' ? 2400 : 3800;
-    const count = Math.max(300, Math.round(baseCount * density));
-    // World-space anchored star shell (3,800..21,000) for true 3D depth parallax as camera pans/orbits
-    this.starfield = createLayeredStarfield(count, palette, 3800, 21000);
+    const baseCount = this.quality === 'low' ? 260 : this.quality === 'medium' ? 500 : 780;
+    const count = Math.max(120, Math.round(baseCount * density));
+    // World-space anchored star shell pushed far back so ships stay crisp against dark space
+    this.starfield = createLayeredStarfield(count, palette, 6500, 24000);
     const mat = this.starfield.material as THREE.ShaderMaterial;
     mat.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
     this.starfield.position.set(this.arenaW / 2, 0, this.arenaH / 2);
     this.scene.add(this.starfield);
 
-    // Crisp pure-white 3D star dots across midground & deep shells
-    const dotBase = this.quality === 'low' ? 650 : this.quality === 'medium' ? 1300 : 2100;
-    const dotCount = Math.max(200, Math.round(dotBase * density));
-    this.whiteStarDots = createCrispWhiteStarDots(dotCount, palette.seed ^ 0x7071, 2800, 15500);
+    // Sparse soft circular background star dots
+    const dotBase = this.quality === 'low' ? 110 : this.quality === 'medium' ? 200 : 340;
+    const dotCount = Math.max(60, Math.round(dotBase * density));
+    this.whiteStarDots = createCrispWhiteStarDots(dotCount, palette.seed ^ 0x7071, 7000, 20000);
     this.whiteStarDots.position.set(this.arenaW / 2, 0, this.arenaH / 2);
     this.scene.add(this.whiteStarDots);
   }
@@ -568,7 +607,8 @@ export class BattleRenderer3D {
   public setQuality(q: GraphicsQuality): void {
     if (q === this.quality) return;
     this.quality = q;
-    this.applyRendererQualityPrefs();
+    this.lodProfile = getLodProfile(this.gfxSettings.preset);
+    this.applyLightingTier();
     this.renderer.setSize(this.width, this.height, false);
     this.rebuildStarfield();
     this.rebuildComposer();
@@ -631,15 +671,14 @@ export class BattleRenderer3D {
   public screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return { x: this.targetX, y: this.targetZ };
-    const ndc = new THREE.Vector2(
+    this._ndcVec.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1
     );
     this.camera.updateMatrixWorld();
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hit = new THREE.Vector3();
-    if (this.raycaster.ray.intersectPlane(this.groundPlane, hit)) {
-      return { x: hit.x, y: hit.z };
+    this.raycaster.setFromCamera(this._ndcVec, this.camera);
+    if (this.raycaster.ray.intersectPlane(this.groundPlane, this.tmpVec)) {
+      return { x: this.tmpVec.x, y: this.tmpVec.z };
     }
     return { x: this.targetX, y: this.targetZ };
   }
@@ -658,14 +697,14 @@ export class BattleRenderer3D {
   /** Returns player-controlled ship IDs whose world coordinates fall inside the current camera frustum. */
   public getOnScreenShipIds(ships: ShipEntity[], playerFaction: FactionId): number[] {
     this.camera.updateMatrixWorld();
-    const projScreen = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
-    const frustum = new THREE.Frustum().setFromProjectionMatrix(projScreen);
-    const tmp = new THREE.Vector3();
+    this._frustumMat.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this._viewFrustum.setFromProjectionMatrix(this._frustumMat);
     const out: number[] = [];
-    for (const s of ships) {
+    for (let i = 0; i < ships.length; i++) {
+      const s = ships[i];
       if (s.faction !== playerFaction || s.dyingTimer > 0 || s.isAlliedAi) continue;
-      tmp.set(s.x, 0, s.y);
-      if (frustum.containsPoint(tmp)) out.push(s.id);
+      this.tmpVec.set(s.x, 0, s.y);
+      if (this._viewFrustum.containsPoint(this.tmpVec)) out.push(s.id);
     }
     return out;
   }
@@ -826,8 +865,8 @@ export class BattleRenderer3D {
     }
 
     const mobileScale = isMobileDevice() ? 0.55 : 1;
-    const dustBase = this.quality === 'low' ? 160 : this.quality === 'medium' ? 320 : 480;
-    const dustCount = Math.max(80, Math.round(dustBase * mobileScale));
+    const dustBase = this.quality === 'low' ? 32 : this.quality === 'medium' ? 60 : 95;
+    const dustCount = Math.max(20, Math.round(dustBase * mobileScale));
     this.spaceDust = createAmbientSpaceDust(
       dustCount,
       sim.worldW,
@@ -1231,6 +1270,10 @@ export class BattleRenderer3D {
       entry.orderLineMat.dispose();
     }
     this.shipVisuals.clear();
+    this._fighterGroups.clear();
+    for (const pool of this.fighterPools.values()) {
+      pool.mesh.count = 0;
+    }
     this.killCamShot = null;
     this.triggeredKillIds.clear();
   }
@@ -1256,27 +1299,29 @@ export class BattleRenderer3D {
     this.syncBackdrop(sim);
     this.syncTacticalTerrain(sim);
     const t = sim.elapsed;
-    if (this.terrainRockMesh && this.terrainRocksMeta.length > 0) {
-      for (let i = 0; i < this.terrainRocksMeta.length; i++) {
-        const m = this.terrainRocksMeta[i];
-        this.dummy.position.set(m.x, m.y + Math.sin(t * 0.4 + i) * 2.2, m.z);
-        this.dummy.rotation.set(m.rx + t * m.spin * 0.4, m.ry + t * m.spin, m.rz);
-        this.dummy.scale.set(m.sx, m.sy, m.sz);
-        this.dummy.updateMatrix();
-        this.terrainRockMesh.setMatrixAt(i, this.dummy.matrix);
+    if (this.quality !== 'low') {
+      if (this.terrainRockMesh && this.terrainRocksMeta.length > 0) {
+        for (let i = 0; i < this.terrainRocksMeta.length; i++) {
+          const m = this.terrainRocksMeta[i];
+          this.dummy.position.set(m.x, m.y + Math.sin(t * 0.4 + i) * 2.2, m.z);
+          this.dummy.rotation.set(m.rx + t * m.spin * 0.4, m.ry + t * m.spin, m.rz);
+          this.dummy.scale.set(m.sx, m.sy, m.sz);
+          this.dummy.updateMatrix();
+          this.terrainRockMesh.setMatrixAt(i, this.dummy.matrix);
+        }
+        this.terrainRockMesh.instanceMatrix.needsUpdate = true;
       }
-      this.terrainRockMesh.instanceMatrix.needsUpdate = true;
-    }
-    for (let i = 0; i < this.terrainNebulaSprites.length; i++) {
-      const n = this.terrainNebulaSprites[i];
-      n.sprite.position.x = n.baseX + Math.sin(t * 0.16 + n.phase) * 18;
-      n.sprite.position.z = n.baseZ + Math.cos(t * 0.13 + n.phase) * 14;
-      const mat = n.sprite.material as THREE.SpriteMaterial;
-      if (n.isIon) {
-        const surge = Math.pow(Math.max(0, Math.sin(t * 2.6 + n.phase * 3.1)), 6);
-        mat.opacity = n.baseOpacity + surge * 0.14;
-      } else {
-        mat.opacity = n.baseOpacity * (0.9 + Math.sin(t * 0.45 + n.phase) * 0.12);
+      for (let i = 0; i < this.terrainNebulaSprites.length; i++) {
+        const n = this.terrainNebulaSprites[i];
+        n.sprite.position.x = n.baseX + Math.sin(t * 0.16 + n.phase) * 18;
+        n.sprite.position.z = n.baseZ + Math.cos(t * 0.13 + n.phase) * 14;
+        const mat = n.sprite.material as THREE.SpriteMaterial;
+        if (n.isIon) {
+          const surge = Math.pow(Math.max(0, Math.sin(t * 2.6 + n.phase * 3.1)), 6);
+          mat.opacity = n.baseOpacity + surge * 0.14;
+        } else {
+          mat.opacity = n.baseOpacity * (0.9 + Math.sin(t * 0.45 + n.phase) * 0.12);
+        }
       }
     }
     const pr = this.renderer.getPixelRatio();
@@ -1433,6 +1478,7 @@ export class BattleRenderer3D {
       }
     }
 
+    let onScreenWarships = 0;
     for (let si = 0; si < sim.ships.length; si++) {
       const s = sim.ships[si];
       const def = UNITS[s.unitId];
@@ -1577,10 +1623,13 @@ export class BattleRenderer3D {
           ? true
           : !isHeavyFleet || viewFrustum.intersectsSphere(cullPt);
       const distToCam = Math.hypot(s.x - camPosX, s.y - camPosZ);
+      const lod = this.lodProfile;
       const skipDetailAnim =
         !inFrustum ||
-        (isExtremeFleet && distToCam > 1900 && !s.selected) ||
-        (isHeavyFleet && distToCam > 3100 && !s.selected);
+        (!s.selected && distToCam > lod.shipDetailDist) ||
+        (isExtremeFleet && distToCam > Math.min(1900, lod.shipDetailDist) && !s.selected) ||
+        (isHeavyFleet && distToCam > Math.min(3100, lod.shipDetailDist) && !s.selected);
+      const showAfterburners = inFrustum && (s.selected || distToCam <= lod.afterburnerDist);
 
       entry.model.root.visible = !hideUnidentified && inFrustum;
       if (!entry.model.root.visible) {
@@ -1588,6 +1637,9 @@ export class BattleRenderer3D {
         entry.orderLine.visible = false;
         entry.lodIcon.visible = false;
         continue;
+      }
+      if (isHeavyFleet ? inFrustum : viewFrustum.intersectsSphere(cullPt)) {
+        onScreenWarships++;
       }
 
       entry.model.root.position.set(s.x, yPos, s.y);
@@ -1623,6 +1675,10 @@ export class BattleRenderer3D {
           eg.scale.set(Math.max(0.05, pulse), 1, 1);
         }
         for (const ab of entry.model.afterburners) {
+          if (!showAfterburners) {
+            ab.pivot.visible = false;
+            continue;
+          }
           const flicker = 0.92 + Math.sin(t * 28 + s.id * 1.7 + ab.phase) * 0.09;
           const thrust = Math.max(0.28, Math.min(1.65, 0.36 + speedRatio * 1.15)) * aliveDrive;
           const lenScale = ab.baseLen * thrust * flicker;
@@ -1635,10 +1691,10 @@ export class BattleRenderer3D {
           ab.innerMat.uniforms.uIntensity.value = thrust * 1.15;
         }
 
-        // Progressive hull scorch darkening & fiery breach glow for damaged/dead hulls
+        // Progressive hull scorch darkening & fiery breach glow for damaged/dead hulls (disabled on Low preset)
         // Clone shared faction materials once per damaged ship so healthy ships stay pristine
         const hpFrac = s.maxHull > 0 ? Math.max(0, Math.min(1, s.hull / s.maxHull)) : 1;
-        if (hpFrac < 0.72 || s.dyingTimer > 0) {
+        if (lod.damageScorchEnabled && (hpFrac < 0.72 || s.dyingTimer > 0)) {
           if (!entry.damageMatsCloned) {
             entry.damageMatsCloned = true;
             const matMap = new Map<THREE.Material, THREE.MeshStandardMaterial>();
@@ -1681,9 +1737,9 @@ export class BattleRenderer3D {
         }
       }
 
-      // Non-spinning directional hexagonal Fresnel shield ripple flash on hit
+      // Non-spinning directional hexagonal Fresnel shield ripple flash on hit (distance-LOD culled)
       const rip = rippleMap.get(s.id);
-      if (rip && rip.intensity > 0.01 && s.maxShield > 0 && s.shield > 0) {
+      if (rip && rip.intensity > 0.01 && s.maxShield > 0 && s.shield > 0 && distToCam <= lod.shieldRippleDist) {
         entry.model.shieldMesh.visible = true;
         entry.model.shieldMesh.rotation.set(0, 0, 0);
         const sm = entry.model.shieldMesh.material as THREE.ShaderMaterial;
@@ -1779,6 +1835,9 @@ export class BattleRenderer3D {
       }
     }
 
+    // Update dynamic FX LOD based on actual frustum-visible warship count
+    sim.setOnScreenWarshipCount(onScreenWarships);
+
     // Remove dead/expired ship meshes
     for (const [id, entry] of this.shipVisuals.entries()) {
       if (!aliveNonFighters.has(id)) {
@@ -1802,6 +1861,7 @@ export class BattleRenderer3D {
       pool.mesh.count = 0;
     }
     for (const [unitId, list] of fighterGroups.entries()) {
+      if (list.length === 0) continue;
       const pool = this.getOrCreateFighterPool(unitId, list[0].faction);
       const count = Math.min(pool.capacity, list.length);
       for (let i = 0; i < count; i++) {
@@ -1852,8 +1912,9 @@ export class BattleRenderer3D {
       const bCol = isThan ? 0.22 : isXyn ? 0.62 : 1.55;
       const boost = Math.min(1.25, 0.35 + (speedMag / Math.max(10, def.speed)) * 0.9);
 
+      const lod = this.lodProfile;
       if (def.isStarfighter) {
-        if (s.trail.length < 1) continue;
+        if (!lod.fighterTrailsEnabled || s.trail.length < 1) continue;
         const alt = s.alt + Math.sin(t * 2.2 + s.id * 1.7) * 5;
         const headX = s.x - Math.cos(s.angle) * (def.length * 0.48);
         const headZ = s.y - Math.sin(s.angle) * (def.length * 0.48);
@@ -1895,7 +1956,7 @@ export class BattleRenderer3D {
           }
 
           const latOff = noz.offset.z;
-          const trailStep = (isExtremeFleet ? 3 : isHeavyFleet ? 2 : 1) + (isMobileDevice() ? 1 : 0);
+          const trailStep = (isExtremeFleet ? 3 : isHeavyFleet ? 2 : 1) + lod.trailStepAdd + (isMobileDevice() ? 1 : 0);
           for (let k = total - 1; k >= 0; k -= trailStep) {
             const p0 = k === total - 1 ? null : pts[Math.min(total - 1, k + trailStep)];
             const p1 = pts[k];
@@ -1924,9 +1985,14 @@ export class BattleRenderer3D {
       }
     }
     const trailGeo = this.trailMesh.geometry;
-    trailGeo.setDrawRange(0, this.trailQuadCount * 6);
-    (trailGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (trailGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    if (this.trailQuadCount > 0 || this._prevTrailQuads > 0) {
+      trailGeo.setDrawRange(0, this.trailQuadCount * 6);
+      if (this.trailQuadCount > 0) {
+        (trailGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+        (trailGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+      }
+      this._prevTrailQuads = this.trailQuadCount;
+    }
 
     // Instanced projectiles
     const pCount = Math.min(MAX_PROJECTILES, sim.projectiles.length);
@@ -1969,32 +2035,67 @@ export class BattleRenderer3D {
       this.projMesh.setColorAt(i, this.tmpColor);
     }
     this.projMesh.count = pCount;
-    this.projMesh.instanceMatrix.needsUpdate = true;
-    if (this.projMesh.instanceColor) this.projMesh.instanceColor.needsUpdate = true;
+    if (pCount > 0 || this._prevProjCount > 0) {
+      if (pCount > 0) {
+        this.projMesh.instanceMatrix.needsUpdate = true;
+        if (this.projMesh.instanceColor) this.projMesh.instanceColor.needsUpdate = true;
+      }
+      this._prevProjCount = pCount;
+    }
 
-    // Instanced particles (fiery explosions/sparks -> additive partMesh; dark smoke plumes -> normal smokeMesh)
+    // Instanced particles with preset budget + dynamic on-screen warship LOD & camera-distance culling
+    const lodFx = this.lodProfile;
+    const dynFx = sim.dynamicFxLod;
+    const partCap = Math.min(MAX_PARTICLES, Math.max(48, Math.round(lodFx.maxParticles * dynFx.particleBudgetScale)));
+    const smokeCap = Math.min(MAX_PARTICLES, Math.max(24, Math.round(lodFx.maxSmoke * dynFx.particleBudgetScale)));
+    const debrisCap = Math.min(MAX_DEBRIS, Math.max(12, Math.round(lodFx.maxDebris * dynFx.debrisBudgetScale)));
+    const partCullDist = lodFx.particleCullDist * dynFx.cullDistScale;
+    const smokeCullDist = lodFx.smokeCullDist * dynFx.cullDistScale;
+    const debrisCullDist = lodFx.debrisCullDist * dynFx.cullDistScale;
+    const partCullSq = partCullDist * partCullDist;
+    const partMidSq = (partCullDist * 0.55) * (partCullDist * 0.55);
+    const smokeCullSq = smokeCullDist * smokeCullDist;
+    const debrisCullSq = debrisCullDist * debrisCullDist;
+    const strideFar = Math.max(lodFx.particleStrideFar, dynFx.renderStride);
+
     let ptIdx = 0;
     let smIdx = 0;
     for (let i = 0; i < sim.particles.length; i++) {
+      if (ptIdx >= partCap && smIdx >= smokeCap) break;
       const pt = sim.particles[i];
       if (!pt.active) continue;
+      const dxC = pt.x - camX;
+      const dzC = pt.y - camZ;
+      const distSq = dxC * dxC + dzC * dzC;
+      if (distSq > partCullSq) continue;
+      if (strideFar > 1 && distSq > partMidSq && (i & 1) === 1) continue;
+
       const lifeRatio = Math.max(0.05, pt.life / Math.max(0.01, pt.maxLife));
       this.tmpColor.set(pt.color || '#ffaa44');
       const luma = 0.2126 * this.tmpColor.r + 0.7152 * this.tmpColor.g + 0.0722 * this.tmpColor.b;
-      if (luma < 0.14 && smIdx < MAX_PARTICLES) {
+      if (luma < 0.14) {
+        if (smIdx >= smokeCap || distSq > smokeCullSq) continue;
         const sz = Math.max(2.0, pt.size * (0.9 + (1 - lifeRatio) * 1.9));
         this.dummy.position.set(pt.x, 10 + (1 - lifeRatio) * 24, pt.y);
-        this.dummy.rotation.set(t * 0.6 + i * 0.4, i * 0.9, t * 0.3);
+        if (distSq < partMidSq) {
+          this.dummy.rotation.set(t * 0.6 + i * 0.4, i * 0.9, t * 0.3);
+        } else {
+          this.dummy.rotation.set(0, i * 0.9, 0);
+        }
         this.dummy.scale.setScalar(sz);
         this.dummy.updateMatrix();
         this.smokeMesh.setMatrixAt(smIdx, this.dummy.matrix);
         this.tmpColor.multiplyScalar(0.35 + lifeRatio * 0.65);
         this.smokeMesh.setColorAt(smIdx, this.tmpColor);
         smIdx++;
-      } else if (ptIdx < MAX_PARTICLES) {
+      } else if (ptIdx < partCap) {
         const sz = Math.max(1.0, pt.size * (0.75 + (1 - lifeRatio) * 1.25));
         this.dummy.position.set(pt.x, 8 + (1 - lifeRatio) * 14, pt.y);
-        this.dummy.rotation.set(t + i, i * 0.7, 0);
+        if (distSq < partMidSq) {
+          this.dummy.rotation.set(t + i, i * 0.7, 0);
+        } else {
+          this.dummy.rotation.set(0, i * 0.7, 0);
+        }
         this.dummy.scale.setScalar(sz);
         this.dummy.updateMatrix();
         this.partMesh.setMatrixAt(ptIdx, this.dummy.matrix);
@@ -2004,28 +2105,47 @@ export class BattleRenderer3D {
       }
     }
     this.partMesh.count = ptIdx;
-    this.partMesh.instanceMatrix.needsUpdate = true;
-    if (this.partMesh.instanceColor) this.partMesh.instanceColor.needsUpdate = true;
+    if (ptIdx > 0 || this._prevPartCount > 0) {
+      if (ptIdx > 0) {
+        this.partMesh.instanceMatrix.needsUpdate = true;
+        if (this.partMesh.instanceColor) this.partMesh.instanceColor.needsUpdate = true;
+      }
+      this._prevPartCount = ptIdx;
+    }
     this.smokeMesh.count = smIdx;
-    this.smokeMesh.instanceMatrix.needsUpdate = true;
-    if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
+    if (smIdx > 0 || this._prevSmokeCount > 0) {
+      if (smIdx > 0) {
+        this.smokeMesh.instanceMatrix.needsUpdate = true;
+        if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
+      }
+      this._prevSmokeCount = smIdx;
+    }
 
-    // Instanced spinning debris chunks
-    const dCount = Math.min(MAX_DEBRIS, sim.debris.length);
-    for (let i = 0; i < dCount; i++) {
+    // Instanced spinning debris chunks with preset budget & distance LOD culling
+    let dOut = 0;
+    for (let i = 0; i < sim.debris.length && dOut < debrisCap; i++) {
       const d = sim.debris[i];
+      const dxD = d.x - camX;
+      const dzD = d.y - camZ;
+      if (dxD * dxD + dzD * dzD > debrisCullSq) continue;
       const lr = Math.max(0.1, d.life / Math.max(0.01, d.maxLife));
       this.dummy.position.set(d.x, (1 - lr) * -14, d.y);
       this.dummy.rotation.set(d.angle * 0.7, -d.angle, d.spin * t);
       this.dummy.scale.set(d.size * 1.35, d.size * 0.62, d.size * 0.95);
       this.dummy.updateMatrix();
-      this.debrisMesh.setMatrixAt(i, this.dummy.matrix);
+      this.debrisMesh.setMatrixAt(dOut, this.dummy.matrix);
       this.tmpColor.set(d.color || '#525b68');
-      this.debrisMesh.setColorAt(i, this.tmpColor);
+      this.debrisMesh.setColorAt(dOut, this.tmpColor);
+      dOut++;
     }
-    this.debrisMesh.count = dCount;
-    this.debrisMesh.instanceMatrix.needsUpdate = true;
-    if (this.debrisMesh.instanceColor) this.debrisMesh.instanceColor.needsUpdate = true;
+    this.debrisMesh.count = dOut;
+    if (dOut > 0 || this._prevDebrisCount > 0) {
+      if (dOut > 0) {
+        this.debrisMesh.instanceMatrix.needsUpdate = true;
+        if (this.debrisMesh.instanceColor) this.debrisMesh.instanceColor.needsUpdate = true;
+      }
+      this._prevDebrisCount = dOut;
+    }
 
     // Dynamic beams (ion lances, supercannon, repair beams, shield tethers — HDR selective glow!)
     this.syncDynamicGroup(this.beamGroup, sim.beams.length, () => {
@@ -2101,12 +2221,16 @@ export class BattleRenderer3D {
       mat.opacity = (1 - prog) * 0.9;
     }
 
-    // Charging weapon telegraph glows (per-weapon color: EMP violet, solar gold, prism cyan, breach orange)
+    // Charging weapon telegraph glows (distance-LOD culled by preset)
+    const chargeCullSq = lodFx.chargeGlowDist * lodFx.chargeGlowDist;
     const charges = this._chargesScratch;
     let chargeCount = 0;
     for (let si = 0; si < sim.ships.length; si++) {
       const s = sim.ships[si];
       if (s.dyingTimer > 0) continue;
+      const dxCh = s.x - camX;
+      const dzCh = s.y - camZ;
+      if (dxCh * dxCh + dzCh * dzCh > chargeCullSq) continue;
       const c = Math.cos(s.angle);
       const sn = Math.sin(s.angle);
       for (let ti = 0; ti < s.turrets.length; ti++) {
@@ -2179,7 +2303,7 @@ export class BattleRenderer3D {
     r1: number, g1: number, b1: number,
     camX: number, camY: number, camZ: number
   ): void {
-    if (this.trailQuadCount >= MAX_TRAIL_QUADS) return;
+    if (this.trailQuadCount >= Math.min(MAX_TRAIL_QUADS, this.lodProfile.maxTrailQuads)) return;
     const dx = x1 - x0;
     const dy = y1 - y0;
     const dz = z1 - z0;
@@ -2373,7 +2497,8 @@ export class BattleRenderer3D {
     }
 
     // Draw weapon range rings & fire-arc wedges for SELECTED warships (cap at 5 ships to keep crisp)
-    const selectedCap: ShipEntity[] = [];
+    const selectedCap = this._selectedCapScratch;
+    selectedCap.length = 0;
     if (this.gameSettings.showTacticalArcs) {
       for (let i = 0; i < sim.ships.length; i++) {
         const s = sim.ships[i];
@@ -2449,7 +2574,6 @@ export class BattleRenderer3D {
         const cx = (this.tmpVec.x * 0.5 + 0.5) * this.width;
         const cy = (-this.tmpVec.y * 0.5 + 0.5) * this.height;
         if (cx < -30 || cx > this.width + 30 || cy < -30 || cy > this.height + 30) continue;
-        ctx.save();
         ctx.strokeStyle = 'rgba(251, 146, 60, 0.9)';
         ctx.fillStyle = 'rgba(124, 45, 18, 0.45)';
         ctx.lineWidth = 1.6;
@@ -2466,7 +2590,6 @@ export class BattleRenderer3D {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('?', cx, cy + 0.5);
-        ctx.restore();
         continue;
       }
 

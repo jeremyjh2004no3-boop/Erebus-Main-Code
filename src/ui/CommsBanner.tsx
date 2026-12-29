@@ -113,15 +113,15 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
       data-comms-event={message.eventType}
       data-comms-faction={message.faction}
       data-comms-role={message.role}
-      className={`pointer-events-auto relative w-[332px] max-w-[calc(100vw-24px)] sm:w-[372px] bg-slate-950/92 backdrop-blur-md border ${accentBorder} ${glowStyle} hud-scan-panel ${scanTint} anim-enter-left overflow-hidden select-none transition-all duration-200 ${className}`}
+      className={`pointer-events-auto relative w-[288px] max-w-[calc(100vw-24px)] sm:w-[324px] bg-slate-950/90 backdrop-blur-md border ${accentBorder} ${glowStyle} hud-scan-panel ${scanTint} anim-enter-left overflow-hidden select-none transition-all duration-200 ${className}`}
     >
       {/* Top tactical bar */}
       <div className={`h-[2px] w-full ${stripeColor}`} />
 
-      <div className="flex items-stretch gap-3 p-2.5 pr-2">
+      <div className="flex items-stretch gap-2.5 p-2 pr-1.5">
         {/* Character portrait */}
         <div
-          className={`relative shrink-0 w-[68px] h-[74px] sm:w-[76px] sm:h-[82px] bg-slate-900 border ${frameBorder} overflow-hidden`}
+          className={`relative shrink-0 w-[52px] h-[56px] sm:w-[56px] sm:h-[60px] bg-slate-900 border ${frameBorder} overflow-hidden`}
         >
           <img
             src={message.avatarSrc}
@@ -142,14 +142,14 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
         </div>
 
         {/* Transmission copy */}
-        <div className="min-w-0 flex-1 flex flex-col justify-between py-0.5">
+        <div className="min-w-0 flex-1 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className={`flex items-center gap-1.5 text-[9px] font-mono uppercase tracking-[0.16em] ${eyebrowColor} truncate`}>
+            <div className="flex items-center justify-between gap-1.5">
+              <div className={`flex items-center gap-1 text-[8.5px] font-mono uppercase tracking-[0.14em] ${eyebrowColor} truncate`}>
                 {message.isHostile ? (
-                  <ShieldAlert className="w-3 h-3 shrink-0 animate-pulse" />
+                  <ShieldAlert className="w-2.5 h-2.5 shrink-0 animate-pulse" />
                 ) : (
-                  <Radio className="w-3 h-3 shrink-0" />
+                  <Radio className="w-2.5 h-2.5 shrink-0" />
                 )}
                 <span className="truncate">{message.channelLabel}</span>
               </div>
@@ -159,21 +159,21 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
                 title="Dismiss transmission"
                 className="text-slate-400 hover:text-white p-0.5 -mr-0.5 -mt-0.5 transition-colors cursor-pointer shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3 h-3" />
               </button>
             </div>
 
             <div className="flex items-baseline gap-1.5 mt-0.5 min-w-0">
-              <span className="text-[12px] font-semibold tracking-wide text-slate-50 truncate">
+              <span className="text-[11px] font-semibold tracking-wide text-slate-50 truncate">
                 {message.speakerName}
               </span>
-              <span className="text-[10px] text-slate-400 truncate hidden sm:inline">
+              <span className="text-[9px] text-slate-400 truncate hidden sm:inline">
                 {message.speakerTitle}
               </span>
             </div>
           </div>
 
-          <p className="mt-1.5 text-[11.5px] leading-[1.35] text-slate-200 font-normal">
+          <p className="mt-1 text-[10.5px] leading-[1.3] text-slate-200 font-normal">
             “{message.text}”
           </p>
         </div>

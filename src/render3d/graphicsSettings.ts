@@ -107,6 +107,193 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsSettings> = {
   },
 };
 
+export interface GraphicsLodProfile {
+  maxParticles: number;
+  maxSmoke: number;
+  maxDebris: number;
+  particleCullDist: number;
+  smokeCullDist: number;
+  debrisCullDist: number;
+  particleStrideFar: number;
+  shipDetailDist: number;
+  afterburnerDist: number;
+  shieldRippleDist: number;
+  chargeGlowDist: number;
+  damageScorchEnabled: boolean;
+  fighterTrailsEnabled: boolean;
+  maxTrailQuads: number;
+  trailStepAdd: number;
+  lighting: {
+    hemiIntensity: number;
+    keyIntensity: number;
+    rimIntensity: number;
+    envIntensity: number;
+    rimEnabled: boolean;
+    shadowsAllowed: boolean;
+    galaxyStarLightIntensity: number;
+    galaxyKeyIntensity: number;
+    galaxyRimIntensity: number;
+  };
+}
+
+export const GRAPHICS_LOD_PROFILES: Record<GraphicsPresetId, GraphicsLodProfile> = {
+  low: {
+    maxParticles: 260,
+    maxSmoke: 140,
+    maxDebris: 60,
+    particleCullDist: 2600,
+    smokeCullDist: 2100,
+    debrisCullDist: 2300,
+    particleStrideFar: 2,
+    shipDetailDist: 1300,
+    afterburnerDist: 1400,
+    shieldRippleDist: 1900,
+    chargeGlowDist: 1900,
+    damageScorchEnabled: false,
+    fighterTrailsEnabled: false,
+    maxTrailQuads: 1200,
+    trailStepAdd: 2,
+    lighting: {
+      hemiIntensity: 0.92,
+      keyIntensity: 1.48,
+      rimIntensity: 0.0,
+      envIntensity: 0.1,
+      rimEnabled: false,
+      shadowsAllowed: false,
+      galaxyStarLightIntensity: 2.6,
+      galaxyKeyIntensity: 1.0,
+      galaxyRimIntensity: 0.0,
+    },
+  },
+  medium: {
+    maxParticles: 600,
+    maxSmoke: 340,
+    maxDebris: 120,
+    particleCullDist: 3800,
+    smokeCullDist: 3100,
+    debrisCullDist: 3300,
+    particleStrideFar: 1,
+    shipDetailDist: 2400,
+    afterburnerDist: 2600,
+    shieldRippleDist: 3100,
+    chargeGlowDist: 2900,
+    damageScorchEnabled: true,
+    fighterTrailsEnabled: true,
+    maxTrailQuads: 2400,
+    trailStepAdd: 1,
+    lighting: {
+      hemiIntensity: 0.82,
+      keyIntensity: 1.58,
+      rimIntensity: 0.42,
+      envIntensity: 0.18,
+      rimEnabled: true,
+      shadowsAllowed: false,
+      galaxyStarLightIntensity: 2.95,
+      galaxyKeyIntensity: 1.02,
+      galaxyRimIntensity: 0.34,
+    },
+  },
+  high: {
+    maxParticles: 1000,
+    maxSmoke: 680,
+    maxDebris: 180,
+    particleCullDist: 5400,
+    smokeCullDist: 4500,
+    debrisCullDist: 4700,
+    particleStrideFar: 1,
+    shipDetailDist: 3600,
+    afterburnerDist: 4000,
+    shieldRippleDist: 4600,
+    chargeGlowDist: 4200,
+    damageScorchEnabled: true,
+    fighterTrailsEnabled: true,
+    maxTrailQuads: 3800,
+    trailStepAdd: 0,
+    lighting: {
+      hemiIntensity: 0.78,
+      keyIntensity: 1.65,
+      rimIntensity: 0.58,
+      envIntensity: 0.24,
+      rimEnabled: true,
+      shadowsAllowed: true,
+      galaxyStarLightIntensity: 3.2,
+      galaxyKeyIntensity: 1.05,
+      galaxyRimIntensity: 0.48,
+    },
+  },
+  cinematic: {
+    maxParticles: 1200,
+    maxSmoke: 1200,
+    maxDebris: 220,
+    particleCullDist: 7600,
+    smokeCullDist: 6500,
+    debrisCullDist: 6800,
+    particleStrideFar: 1,
+    shipDetailDist: 5400,
+    afterburnerDist: 5800,
+    shieldRippleDist: 6600,
+    chargeGlowDist: 6000,
+    damageScorchEnabled: true,
+    fighterTrailsEnabled: true,
+    maxTrailQuads: 3800,
+    trailStepAdd: 0,
+    lighting: {
+      hemiIntensity: 0.74,
+      keyIntensity: 1.78,
+      rimIntensity: 0.72,
+      envIntensity: 0.3,
+      rimEnabled: true,
+      shadowsAllowed: true,
+      galaxyStarLightIntensity: 3.6,
+      galaxyKeyIntensity: 1.12,
+      galaxyRimIntensity: 0.62,
+    },
+  },
+};
+
+export interface GraphicsPresetDisplayMeta {
+  label: string;
+  summary: string;
+  resolutionScale: number;
+  shadowsEnabled: boolean;
+  starfieldDensity: number;
+}
+
+export const GRAPHICS_PRESET_META: Record<GraphicsPresetId, GraphicsPresetDisplayMeta> = {
+  low: {
+    label: 'Low',
+    summary: 'Best FPS · 75% res · No shadows/bloom',
+    resolutionScale: 0.75,
+    shadowsEnabled: false,
+    starfieldDensity: 0.5,
+  },
+  medium: {
+    label: 'Medium',
+    summary: 'Balanced · 100% res · Bloom · Soft LOD',
+    resolutionScale: 1.0,
+    shadowsEnabled: false,
+    starfieldDensity: 0.85,
+  },
+  high: {
+    label: 'High',
+    summary: 'Sharp · Shadows · FXAA · Full FX',
+    resolutionScale: 1.0,
+    shadowsEnabled: true,
+    starfieldDensity: 1.0,
+  },
+  cinematic: {
+    label: 'Cinematic',
+    summary: 'Ultra · 120% res · Max particles & glow',
+    resolutionScale: 1.2,
+    shadowsEnabled: true,
+    starfieldDensity: 1.25,
+  },
+};
+
+export function getLodProfile(preset: GraphicsPresetId): GraphicsLodProfile {
+  return GRAPHICS_LOD_PROFILES[preset] ?? GRAPHICS_LOD_PROFILES.high;
+}
+
 const STORAGE_KEY = 'erebus_gfx_settings_v2';
 
 type Listener = (settings: GraphicsSettings) => void;

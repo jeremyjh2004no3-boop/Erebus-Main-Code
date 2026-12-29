@@ -374,8 +374,8 @@ test('Providence Cruiser forward barrier blocks frontal hits, allows rear hits, 
   assert.ok(prov.forwardBarrierHp >= Math.round(prov.maxForwardBarrierHp * 0.65));
 });
 
-test('40-warship battle cap queues excess ships in rear reserves, deploys on wave/casualty, and preserves them in summary', () => {
-  assert.equal(MAX_ACTIVE_WARSHIPS_PER_SIDE, 40);
+test('20-warship-per-team battle cap queues excess ships in rear reserves, deploys on wave/casualty, and preserves them in summary', () => {
+  assert.equal(MAX_ACTIVE_WARSHIPS_PER_SIDE, 20);
   assert.equal(REINFORCEMENT_WAVE_INTERVAL_SEC, 90);
 
   const sim = new BattleSimulation({

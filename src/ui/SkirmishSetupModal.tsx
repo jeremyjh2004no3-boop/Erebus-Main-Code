@@ -13,11 +13,13 @@ import {
   getDefaultOpponentFaction,
   getDefaultTierAdmirals,
   getSkirmishRoster,
+  getThirdFaction,
   mapToFleetEntries,
   MAX_COUNT_PER_UNIT,
   MAX_LOADOUT_TYPES,
   resizeMultiSkirmishConfig,
   SKIRMISH_ADMIRAL_TIERS,
+  SKIRMISH_CREDIT_OPTIONS,
   type MultiSkirmishConfig,
   type SkirmishPresetId,
   type SkirmishSlotConfig,
@@ -95,6 +97,16 @@ function Ship3DThumbnail({ unit }: { unit: UnitDef }) {
       3D...
     </div>
   );
+}
+
+function computeUnitDps(unit: UnitDef): number {
+  let sum = 0;
+  for (const hp of unit.hardpoints) {
+    const w = WEAPONS[hp.weaponId];
+    if (!w) continue;
+    sum += (w.damage * (w.burstCount || 1)) / Math.max(0.1, w.cooldown);
+  }
+  return Math.round(sum);
 }
 
 const CLASS_LABEL: Record<ShipClass, string> = {
@@ -191,32 +203,40 @@ export function SkirmishSetupView({
 }: SkirmishSetupProps) {
   const [allySlotIdx, setAllySlotIdx] = useState(0);
   const [enemySlotIdx, setEnemySlotIdx] = useState(0);
-  const [columnTab, setColumnTab] = useState<Record<'allies' | 'enemies', 'roster' | 'pick'>>({
+  type ColumnSide = 'allies' | 'enemies' | 'third';
+  const [columnTab, setColumnTab] = useState<Record<ColumnSide, 'roster' | 'pick'>>({
     allies: 'roster',
     enemies: 'roster',
+    third: 'roster',
   });
-  const [shipSearch, setShipSearch] = useState<Record<'allies' | 'enemies', string>>({
+  const [shipSearch, setShipSearch] = useState<Record<ColumnSide, string>>({
     allies: '',
     enemies: '',
+    third: '',
   });
-  const [classFilter, setClassFilter] = useState<Record<'allies' | 'enemies', 'all' | ShipClass>>({
+  const [classFilter, setClassFilter] = useState<Record<ColumnSide, 'all' | ShipClass>>({
     allies: 'all',
     enemies: 'all',
+    third: 'all',
   });
   const [pickerTarget, setPickerTarget] = useState<{
-    side: 'allies' | 'enemies';
+    side: ColumnSide;
     index: number;
     faction: FactionId;
     tierRole?: PortraitRole;
   } | null>(null);
   const [pickerRole, setPickerRole] = useState<'all' | PortraitRole>('all');
 
+  const isThreeWay = Boolean(config.isThreeWay && config.thirdFactionSlot);
   const enemyFaction: FactionId =
     config.enemies[0]?.faction && config.enemies[0].faction !== playerFaction
       ? config.enemies[0].faction
       : getDefaultOpponentFaction(playerFaction);
+  const thirdFaction: FactionId =
+    config.thirdFactionSlot?.faction ?? getThirdFaction(playerFaction, enemyFaction);
   const playerTheme = getFactionTheme(playerFaction);
   const enemyTheme = getFactionTheme(enemyFaction);
+  const thirdTheme = getFactionTheme(thirdFaction);
 
   const safeAllyIdx = Math.min(allySlotIdx, Math.max(0, config.allies.length - 1));
   const safeEnemyIdx = Math.min(enemySlotIdx, Math.max(0, config.enemies.length - 1));
@@ -253,9 +273,26 @@ export function SkirmishSetupView({
     );
   }, [config.enemies]);
 
-  const totalPower = Math.max(1, allyCombinedTotals.threatScore + enemyCombinedTotals.threatScore);
+  const thirdTotals = useMemo(() => {
+    if (!isThreeWay || !config.thirdFactionSlot) {
+      return { totalShips: 0, capitalShips: 0, totalSupply: 0, totalCost: 0, threatScore: 0 };
+    }
+    return computeSkirmishFleetTotals(config.thirdFactionSlot.fleet);
+  }, [isThreeWay, config.thirdFactionSlot]);
+
+  const totalPower = Math.max(
+    1,
+    allyCombinedTotals.threatScore + enemyCombinedTotals.threatScore + (isThreeWay ? thirdTotals.threatScore : 0),
+  );
   const playerSharePct = Math.round((allyCombinedTotals.threatScore / totalPower) * 100);
-  const canLaunch = allyCombinedTotals.totalShips > 0 && enemyCombinedTotals.totalShips > 0;
+  const enemySharePct = isThreeWay
+    ? Math.round((enemyCombinedTotals.threatScore / totalPower) * 100)
+    : 100 - playerSharePct;
+  const thirdSharePct = isThreeWay ? Math.max(0, 100 - playerSharePct - enemySharePct) : 0;
+  const canLaunch =
+    allyCombinedTotals.totalShips > 0 &&
+    enemyCombinedTotals.totalShips > 0 &&
+    (!isThreeWay || thirdTotals.totalShips > 0);
 
   const pickerPortraits = useMemo(() => {
     if (!pickerTarget) return [];
@@ -264,18 +301,31 @@ export function SkirmishSetupView({
     );
   }, [pickerTarget, pickerRole]);
 
+  const getSideSlot = (side: ColumnSide, index: number): SkirmishSlotConfig | undefined => {
+    if (side === 'third') return config.thirdFactionSlot;
+    return config[side][index] ?? config[side][0];
+  };
+
   const mutateSlot = (
-    side: 'allies' | 'enemies',
+    side: ColumnSide,
     index: number,
     updater: (slot: SkirmishSlotConfig) => SkirmishSlotConfig,
   ) => {
+    if (side === 'third') {
+      if (!config.thirdFactionSlot) return;
+      onConfigChange({
+        ...config,
+        thirdFactionSlot: updater(config.thirdFactionSlot),
+      });
+      return;
+    }
     onConfigChange({
       ...config,
       [side]: config[side].map((sl, i) => (i === index ? updater(sl) : sl)),
     });
   };
 
-  const updateUnitCount = (side: 'allies' | 'enemies', index: number, unitId: string, delta: number) => {
+  const updateUnitCount = (side: ColumnSide, index: number, unitId: string, delta: number) => {
     mutateSlot(side, index, (slot) => {
       const map = fleetEntriesToMap(slot.fleet);
       const currentTypes = Object.keys(map).filter((k) => (map[k] ?? 0) > 0);
@@ -295,7 +345,7 @@ export function SkirmishSetupView({
     });
   };
 
-  const applyPreset = (side: 'allies' | 'enemies', index: number, preset: SkirmishPresetId) => {
+  const applyPreset = (side: ColumnSide, index: number, preset: SkirmishPresetId) => {
     mutateSlot(side, index, (slot) => {
       const nextFleet = buildSkirmishPreset(slot.faction, preset);
       return {
@@ -307,13 +357,14 @@ export function SkirmishSetupView({
     });
   };
 
-  const renderColumn = (side: 'allies' | 'enemies', slotIdx: number, setSlotIdx: (n: number) => void) => {
-    const slots = config[side];
-    const slot = slots[slotIdx] ?? slots[0];
+  const renderColumn = (side: ColumnSide, slotIdx: number, _setSlotIdx: (n: number) => void) => {
+    const slot = getSideSlot(side, slotIdx);
     if (!slot) return null;
     const sideFaction = slot.faction;
     const theme = getFactionTheme(sideFaction);
     const isAllied = side === 'allies';
+    const isEnemyCol = side === 'enemies';
+    const isThirdCol = side === 'third';
     const roster = getSkirmishRoster(sideFaction);
     const counts = fleetEntriesToMap(slot.fleet);
     const selectedRoster = roster.filter((u) => (counts[u.id] ?? 0) > 0);
@@ -327,13 +378,13 @@ export function SkirmishSetupView({
     });
     const availableClasses = Array.from(new Set(roster.map((u) => u.shipClass)));
     const slotTotals = computeSkirmishFleetTotals(slot.fleet);
-    const teamTotals = isAllied ? allyCombinedTotals : enemyCombinedTotals;
+    const teamTotals = isAllied ? allyCombinedTotals : isEnemyCol ? enemyCombinedTotals : thirdTotals;
     const leader = findPortrait(sideFaction, slot.avatarId);
     const { borderTone, topRim, accentText, badgeBg } = theme;
 
     return (
       <section
-        data-testid={isAllied ? 'skirmish-player-column' : 'skirmish-enemy-column'}
+        data-testid={isAllied ? 'skirmish-player-column' : isEnemyCol ? 'skirmish-enemy-column' : 'skirmish-third-column'}
         className={`relative flex flex-col min-h-[380px] lg:min-h-0 bg-[#070c16]/94 border ${borderTone} overflow-hidden`}
       >
         <div className={`h-[1px] w-full shrink-0 ${topRim}`} />
@@ -342,7 +393,7 @@ export function SkirmishSetupView({
         <div className={`flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3.5 py-2 sm:py-2.5 border-b border-slate-800/90 ${theme.headerBg}`}>
           <button
             type="button"
-            data-testid={`skirmish-avatar-btn-${isAllied ? 'player' : 'enemy'}`}
+            data-testid={`skirmish-avatar-btn-${isAllied ? 'player' : isEnemyCol ? 'enemy' : 'third'}`}
             onClick={() => {
               audio.playUiClick(620);
               setPickerRole('all');
@@ -398,11 +449,15 @@ export function SkirmishSetupView({
         {/* 5-Tier Command Staff (1 Admiral per hierarchy tier — each spawns their Command Ship!) */}
         <div
           data-testid={`skirmish-admirals-${side}-${slotIdx}`}
-          className="px-3 py-1.5 border-b border-slate-800/80 bg-[#050911]/95 flex items-center gap-1.5 overflow-x-auto shrink-0"
+          className={`px-2.5 py-1.5 border-b border-slate-800/80 bg-[#050911]/95 shrink-0 ${
+            isThreeWay ? 'grid grid-cols-5 gap-1' : 'flex items-center gap-1.5 overflow-x-auto'
+          }`}
         >
-          <span className="text-[8px] font-mono-hud uppercase tracking-[0.14em] text-slate-500 shrink-0 mr-0.5">
-            5 Staff<br />Ships
-          </span>
+          {!isThreeWay && (
+            <span className="text-[8px] font-mono-hud uppercase tracking-[0.14em] text-slate-500 shrink-0 mr-0.5">
+              5 Staff<br />Ships
+            </span>
+          )}
           {SKIRMISH_ADMIRAL_TIERS.map((tier) => {
             const tierDefaults = getDefaultTierAdmirals(sideFaction, slotIdx);
             const pickedId = slot.tierAdmirals?.[tier] ?? tierDefaults[tier];
@@ -418,20 +473,22 @@ export function SkirmishSetupView({
                   setPickerRole(tier);
                   setPickerTarget({ side, index: slotIdx, faction: sideFaction, tierRole: tier });
                 }}
-                className={`group flex items-center gap-1.5 px-1.5 py-1 border ${borderTone} bg-[#080e1a] hover:border-white cursor-pointer shrink-0 transition-colors`}
+                className={`group flex items-center gap-1 border ${borderTone} bg-[#080e1a] hover:border-white cursor-pointer transition-colors min-w-0 ${
+                  isThreeWay ? 'px-1 py-1 flex-col text-center' : 'px-1.5 py-1 shrink-0'
+                }`}
               >
                 <img
                   src={adm.src}
                   alt={adm.name}
-                  className="w-6 h-6 object-cover object-top border border-slate-700 shrink-0"
+                  className={`${isThreeWay ? 'w-5 h-5' : 'w-6 h-6'} object-cover object-top border border-slate-700 shrink-0`}
                   decoding="async"
                   draggable={false}
                 />
-                <div className="text-left leading-none min-w-0">
-                  <div className="text-[7px] font-mono-hud uppercase tracking-wider text-slate-400">
+                <div className={`${isThreeWay ? 'text-center w-full' : 'text-left'} leading-none min-w-0`}>
+                  <div className="text-[7px] font-mono-hud uppercase tracking-wider text-slate-400 truncate">
                     {tier === 'gov' ? 'Council' : tier === 'soldier' ? 'Infantry' : tier === 'pilot' ? 'Pilot' : tier === 'admin' ? 'Admin' : 'Cmd'}
                   </div>
-                  <div className="text-[9px] text-slate-100 font-medium truncate max-w-[66px]">
+                  <div className={`text-[9px] text-slate-100 font-medium truncate ${isThreeWay ? 'max-w-full' : 'max-w-[66px]'}`}>
                     {adm.name.split(' ')[0]}
                   </div>
                 </div>
@@ -441,10 +498,10 @@ export function SkirmishSetupView({
         </div>
 
         {/* Rival Faction Switcher inside Enemy Column */}
-        {!isAllied && (
+        {isEnemyCol && (
           <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-slate-800/80 bg-[#050911] flex-wrap">
             <span className="text-[9px] font-mono-hud uppercase tracking-[0.16em] text-slate-500 mr-1">
-              Rival
+              {isThreeWay ? 'Rival 1' : 'Rival'}
             </span>
             {(['thanaric', 'xyntaria', 'vanati'] as FactionId[]).map((fid) => {
               const ft = getFactionTheme(fid);
@@ -458,7 +515,7 @@ export function SkirmishSetupView({
                   data-testid={`skirmish-enemy-faction-${fid}`}
                   onClick={() => {
                     audio.playUiClick(ft.toneHz);
-                    onConfigChange(resizeMultiSkirmishConfig(config, 1, playerFaction, fid));
+                    onConfigChange(resizeMultiSkirmishConfig(config, 1, playerFaction, fid, isThreeWay));
                   }}
                   className={`px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider border cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${
                     isSelectedEnemy ? ft.activeBtn : 'hud-btn text-slate-400'
@@ -468,6 +525,18 @@ export function SkirmishSetupView({
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {/* Third Faction indicator in 1v1v1 mode */}
+        {isThirdCol && (
+          <div className="flex items-center justify-between gap-1.5 px-3 py-1.5 border-b border-slate-800/80 bg-[#050911]">
+            <span className="text-[9px] font-mono-hud uppercase tracking-[0.16em] text-slate-400">
+              Rival 2 · Tri-Power Free-For-All
+            </span>
+            <span className={`px-2 py-0.5 text-[9px] font-mono-hud uppercase tracking-wider border ${theme.badgeBg}`}>
+              Hostile to All
+            </span>
           </div>
         )}
 
@@ -481,6 +550,8 @@ export function SkirmishSetupView({
               ['balanced', 'Balanced'],
               ['capital_duel', 'Capitals'],
               ['swarm', 'Swarm'],
+              ['artillery', 'Siege'],
+              ['spec_ops', 'Spec-Ops'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -594,7 +665,7 @@ export function SkirmishSetupView({
                 return (
                   <div
                     key={unit.id}
-                    data-testid={`skirmish-unit-${isAllied ? 'player' : 'enemy'}-${unit.id}`}
+                    data-testid={`skirmish-unit-${isAllied ? 'player' : isEnemyCol ? 'enemy' : 'third'}-${unit.id}`}
                     className={`flex items-center gap-2.5 px-3 py-1.5 transition-colors ${theme.rowBg}`}
                   >
                     <div className="bg-[#050911] border border-slate-800/90 rounded overflow-hidden shrink-0">
@@ -617,6 +688,9 @@ export function SkirmishSetupView({
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                         <span className="text-[10px] font-mono-hud text-slate-400">
                           {unit.cost} cr · {unit.fleetSupply} sup
+                        </span>
+                        <span className="text-[9px] font-mono-hud text-slate-500">
+                          {unit.maxShield + unit.maxArmor + unit.maxHull} EHP · {computeUnitDps(unit)} DPS · {unit.speed} SPD
                         </span>
                         {uniqueWeapons.map((wid) => {
                           const w = WEAPONS[wid];
@@ -760,7 +834,7 @@ export function SkirmishSetupView({
                           type="button"
                           disabled={maxed || loadoutFull}
                           title={loadoutFull ? `Loadout full (${MAX_LOADOUT_TYPES}/${MAX_LOADOUT_TYPES} ship classes). Remove a class first.` : `Add ${unit.name} (${unit.cost} cr)`}
-                          data-testid={`skirmish-pick-name-${isAllied ? 'player' : 'enemy'}-${unit.id}`}
+                          data-testid={`skirmish-pick-name-${isAllied ? 'player' : isEnemyCol ? 'enemy' : 'third'}-${unit.id}`}
                           onClick={() => {
                             audio.playUiClick(680);
                             updateUnitCount(side, slotIdx, unit.id, 1);
@@ -836,7 +910,9 @@ export function SkirmishSetupView({
       <div
         className="pointer-events-none absolute inset-0"
         style={{
-          background: `radial-gradient(circle at 18% 50%, ${playerTheme.radialRgb}, transparent 44%), radial-gradient(circle at 82% 50%, ${enemyTheme.radialRgb}, transparent 44%)`,
+          background: isThreeWay
+            ? `radial-gradient(circle at 15% 55%, ${playerTheme.radialRgb}, transparent 40%), radial-gradient(circle at 50% 25%, ${thirdTheme.radialRgb}, transparent 42%), radial-gradient(circle at 85% 55%, ${enemyTheme.radialRgb}, transparent 40%)`
+            : `radial-gradient(circle at 18% 50%, ${playerTheme.radialRgb}, transparent 44%), radial-gradient(circle at 82% 50%, ${enemyTheme.radialRgb}, transparent 44%)`,
         }}
       />
 
@@ -889,6 +965,43 @@ export function SkirmishSetupView({
             })}
           </div>
 
+          <div className="flex items-center gap-1" title="Skirmish format: 1v1 duel or 1v1v1 tri-power free-for-all">
+            <button
+              type="button"
+              data-testid="skirmish-mode-1v1"
+              onClick={() => {
+                audio.playUiClick(600);
+                setAllySlotIdx(0);
+                setEnemySlotIdx(0);
+                onConfigChange(resizeMultiSkirmishConfig(config, 1, playerFaction, enemyFaction, false));
+              }}
+              className={`px-2.5 py-1 text-[10px] font-mono-hud uppercase border cursor-pointer transition-colors ${
+                !isThreeWay
+                  ? 'bg-sky-500/25 border-sky-400 text-sky-100 font-bold'
+                  : 'hud-btn text-slate-400'
+              }`}
+            >
+              1v1
+            </button>
+            <button
+              type="button"
+              data-testid="skirmish-mode-1v1v1"
+              onClick={() => {
+                audio.playUiClick(660);
+                setAllySlotIdx(0);
+                setEnemySlotIdx(0);
+                onConfigChange(resizeMultiSkirmishConfig(config, 1, playerFaction, enemyFaction, true));
+              }}
+              className={`px-2.5 py-1 text-[10px] font-mono-hud uppercase border cursor-pointer transition-colors ${
+                isThreeWay
+                  ? 'bg-amber-500/25 border-amber-400 text-amber-100 font-bold'
+                  : 'hud-btn text-slate-400'
+              }`}
+            >
+              1v1v1
+            </button>
+          </div>
+
           <div className="flex items-center gap-1">
             {(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => (
               <button
@@ -911,31 +1024,51 @@ export function SkirmishSetupView({
         </div>
       </header>
 
-      {/* Two-Column Multi-Commander Fleet Builder */}
-      <main className="relative z-10 flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3.5 max-w-[1440px] w-full mx-auto">
+      {/* Fleet Builder Grid (2 columns for 1v1, 3 columns for 1v1v1) */}
+      <main
+        className={`relative z-10 flex-1 lg:min-h-0 grid grid-cols-1 gap-3.5 w-full mx-auto ${
+          isThreeWay ? 'lg:grid-cols-3 max-w-[1680px]' : 'lg:grid-cols-2 max-w-[1440px]'
+        }`}
+      >
         {renderColumn('allies', safeAllyIdx, setAllySlotIdx)}
         {renderColumn('enemies', safeEnemyIdx, setEnemySlotIdx)}
+        {isThreeWay && renderColumn('third', 0, () => {})}
       </main>
 
       {/* Bottom Balance Bar & Launch CTA */}
-      <footer className="relative z-10 mt-3 pt-3 border-t border-slate-800/90 flex flex-wrap items-center justify-between gap-3 sm:gap-4 max-w-[1440px] w-full mx-auto">
+      <footer
+        className={`relative z-10 mt-3 pt-3 border-t border-slate-800/90 flex flex-wrap items-center justify-between gap-3 sm:gap-4 w-full mx-auto ${
+          isThreeWay ? 'max-w-[1680px]' : 'max-w-[1440px]'
+        }`}
+      >
         <div className="flex-1 min-w-[200px]">
-          <div className="flex justify-between text-[10px] font-mono-hud uppercase tracking-wider mb-1">
+          <div className="flex flex-wrap justify-between gap-x-2 text-[10px] font-mono-hud uppercase tracking-wider mb-1">
             <span className={playerTheme.accentText}>
-              {FACTIONS[playerFaction].shortName} Team ({allyCombinedTotals.totalShips}) · {playerSharePct}%
+              {FACTIONS[playerFaction].shortName} ({allyCombinedTotals.totalShips}) · {playerSharePct}%
             </span>
+            {isThreeWay && (
+              <span className={thirdTheme.accentText}>
+                {FACTIONS[thirdFaction].shortName} ({thirdTotals.totalShips}) · {thirdSharePct}%
+              </span>
+            )}
             <span className={enemyTheme.accentText}>
-              {FACTIONS[enemyFaction].shortName} Team ({enemyCombinedTotals.totalShips}) · {100 - playerSharePct}%
+              {FACTIONS[enemyFaction].shortName} ({enemyCombinedTotals.totalShips}) · {enemySharePct}%
             </span>
           </div>
-          <div className="h-2 w-full bg-slate-900 border border-slate-700/80 flex overflow-hidden">
+          <div className="h-2 w-full bg-slate-900 border border-slate-700/80 flex overflow-hidden" data-testid="skirmish-power-bar">
             <div
               className={`h-full transition-all duration-300 bg-gradient-to-r ${playerTheme.barFrom}`}
               style={{ width: `${playerSharePct}%` }}
             />
+            {isThreeWay && (
+              <div
+                className={`h-full transition-all duration-300 bg-gradient-to-r ${thirdTheme.barFrom}`}
+                style={{ width: `${thirdSharePct}%` }}
+              />
+            )}
             <div
               className={`h-full transition-all duration-300 bg-gradient-to-l ${enemyTheme.barTo}`}
-              style={{ width: `${100 - playerSharePct}%` }}
+              style={{ width: `${enemySharePct}%` }}
             />
           </div>
         </div>
@@ -944,7 +1077,7 @@ export function SkirmishSetupView({
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <div className="flex items-center gap-1 flex-wrap" title="Starting reinforcement credits for summoning ships from your 10-ship loadout during battle">
             <span className="text-[9px] font-mono-hud uppercase tracking-wider text-slate-400 mr-0.5">Reserve Cr</span>
-            {[1500, 2400, 3600, 5000].map((cr) => {
+            {SKIRMISH_CREDIT_OPTIONS.map((cr) => {
               const cur = config.startingCredits ?? DEFAULT_SKIRMISH_CREDITS;
               return (
                 <button
@@ -991,10 +1124,11 @@ export function SkirmishSetupView({
             onClick={() => {
               audio.playUiClick();
               onConfigChange(resizeMultiSkirmishConfig(
-                { ...config, allies: [], enemies: [] },
+                { ...config, allies: [], enemies: [], thirdFactionSlot: undefined },
                 1,
                 playerFaction,
                 enemyFaction,
+                isThreeWay,
               ));
             }}
             className="hud-btn px-3 py-2.5 text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
@@ -1079,7 +1213,7 @@ export function SkirmishSetupView({
             <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-3">
               <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2.5">
                 {pickerPortraits.map((p) => {
-                  const targetSlot = config[pickerTarget.side][pickerTarget.index];
+                  const targetSlot = getSideSlot(pickerTarget.side, pickerTarget.index);
                   const selected = pickerTarget.tierRole
                     ? (targetSlot?.tierAdmirals?.[pickerTarget.tierRole] ?? getDefaultTierAdmirals(pickerTarget.faction, pickerTarget.index)[pickerTarget.tierRole]) === p.id
                     : targetSlot?.avatarId === p.id;
