@@ -9,6 +9,7 @@ import type {
   SectorState,
   StrategicFleet,
   StructureDef,
+  TradeConvoy,
 } from '../data/types';
 import {
   computeTravelDurationFromDistance,
@@ -37,11 +38,13 @@ import {
   calculateFactionIncomeBreakdown,
   calculateFactionStorageCaps,
   canMoveFleetAlongLane,
+  canonicalLaneKey,
   checkCampaignWinner,
   computeFleetSiegeSpeedMult,
   computeSectorVisibility,
   computeSiegeDurationSec,
   countOwnedAndQueuedUnit,
+  getBlockadedLanes,
   isEnemyFleetVisible,
   stepSectorCapture,
 } from './rules';
@@ -370,6 +373,8 @@ export function loadCampaignFromStorage(): CampaignState | null {
     if (parsed.pendingBattleEnemyFaction === undefined) parsed.pendingBattleEnemyFaction = null;
     if (!parsed.aiPersonality) parsed.aiPersonality = parsed.difficulty === 'hard' ? 'aggressive' : Math.random() < 0.85 ? 'aggressive' : 'cautious';
     if (!parsed.cameraState) parsed.cameraState = null;
+    if (!Array.isArray(parsed.tradeConvoys)) parsed.tradeConvoys = [];
+    if (typeof parsed.convoySpawnTimer !== 'number') parsed.convoySpawnTimer = 3.0;
 
     if (!parsed.hiredAdmirals) {
       parsed.hiredAdmirals = makeFactionRecord(() => []);
@@ -919,6 +924,36 @@ export function toggleFleetDelegation(
     return 'Assign an Admiral to this fleet before delegating command.';
   }
   fleet.delegated = next;
+  if (next) fleet.blockading = false;
+  return null;
+}
+
+export function toggleFleetBlockade(
+  state: CampaignState,
+  fleetId: string,
+  value?: boolean,
+  allowDelegated = false,
+): string | null {
+  const fleet = state.fleets.find((f) => f.id === fleetId);
+  if (!fleet) return 'Fleet not found.';
+  if (fleet.delegated && !allowDelegated) {
+    return 'Fleet is on Autonomous AI. Deactivate Auto AI first.';
+  }
+  if (fleet.movingToSectorId) {
+    return 'Cannot establish hyperlane blockade while in transit.';
+  }
+  if (fleet.ships.length === 0) {
+    return 'Fleet has no warships to enforce a blockade.';
+  }
+  const next = value !== undefined ? value : !fleet.blockading;
+  fleet.blockading = next;
+  if (next && fleet.faction === state.playerFaction) {
+    const secName = SECTOR_BY_ID[fleet.sectorId]?.name ?? fleet.sectorId;
+    pushAlert(state, 'blockade_established', `Hyperlane blockade established at ${secName}.`, {
+      sectorId: fleet.sectorId,
+      ttl: 6,
+    });
+  }
   return null;
 }
 
@@ -1004,11 +1039,26 @@ export function moveFleetToSector(
   }
 
   const dist = getSectorDistance(dispatchFleet.sectorId, targetSectorId);
+  const blockadedLanes = getBlockadedLanes(state);
+  const laneKey = canonicalLaneKey(dispatchFleet.sectorId, targetSectorId);
+  const blockaderFaction = blockadedLanes.get(laneKey);
+  const isLaneBlockaded = Boolean(blockaderFaction && blockaderFaction !== dispatchFleet.faction);
+  const slowMult = isLaneBlockaded ? ECONOMY_CONFIG.trade.blockadeTransitSlowMult : 1.0;
+
   dispatchFleet.originSectorId = dispatchFleet.sectorId;
   dispatchFleet.movingToSectorId = targetSectorId;
   dispatchFleet.travelProgress = 0;
-  dispatchFleet.travelDuration = computeTravelDurationFromDistance(dist);
+  dispatchFleet.travelDuration = Number((computeTravelDurationFromDistance(dist) * slowMult).toFixed(1));
   dispatchFleet.patrolMoonId = null;
+  dispatchFleet.blockading = false;
+
+  if (isLaneBlockaded && dispatchFleet.faction === state.playerFaction) {
+    const destName = SECTOR_BY_ID[targetSectorId]?.name ?? targetSectorId;
+    pushAlert(state, 'info', `Running hostile blockade toward ${destName} — transit slowed!`, {
+      sectorId: targetSectorId,
+      ttl: 7,
+    });
+  }
 
   // Incoming enemy fleet warning ONLY when targeting player territory or detected by live sensors / outposts
   const targetSec = state.sectors[targetSectorId];
@@ -1691,6 +1741,115 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
       } else {
         sec.captureProgress = 0;
         sec.capturingFaction = null;
+      }
+    }
+  }
+
+  // Step Trade Convoys & Hyperlane Blockade Interceptions
+  if (!state.tradeConvoys) state.tradeConvoys = [];
+  if (typeof state.convoySpawnTimer !== 'number') state.convoySpawnTimer = 3.5;
+
+  const currentBlockadedLanes = getBlockadedLanes(state);
+  const survivors: TradeConvoy[] = [];
+  for (const convoy of state.tradeConvoys) {
+    convoy.progress += dt / Math.max(2, convoy.duration);
+    const laneKey = canonicalLaneKey(convoy.fromSectorId, convoy.toSectorId);
+    const blockader = currentBlockadedLanes.get(laneKey);
+    const enemyAtDest = state.fleets.find(
+      (f) => f.faction !== convoy.faction && f.sectorId === convoy.toSectorId && !f.movingToSectorId && f.ships.length > 0
+    );
+    const interceptedBy: FactionId | null =
+      blockader && blockader !== convoy.faction && convoy.progress >= 0.42
+        ? blockader
+        : enemyAtDest && convoy.progress >= 0.88
+          ? enemyAtDest.faction
+          : null;
+
+    if (interceptedBy) {
+      const caps = calculateFactionStorageCaps(state, interceptedBy);
+      const stolenCreds = Math.round(convoy.creditValue * ECONOMY_CONFIG.trade.plunderShare);
+      const stolenAlloys = Math.round(convoy.alloyValue * ECONOMY_CONFIG.trade.plunderShare);
+      state.credits[interceptedBy] = Math.min(caps.creditCap, (state.credits[interceptedBy] ?? 0) + stolenCreds);
+      state.alloys[interceptedBy] = Math.min(caps.alloyCap, (state.alloys[interceptedBy] ?? 0) + stolenAlloys);
+      if (interceptedBy === state.playerFaction || convoy.faction === state.playerFaction) {
+        const destName = SECTOR_BY_ID[convoy.toSectorId]?.name ?? convoy.toSectorId;
+        pushAlert(
+          state,
+          'convoy_plundered',
+          interceptedBy === state.playerFaction
+            ? `Blockade intercepted ${FACTIONS[convoy.faction].shortName} convoy (+${stolenCreds} Cr, +${stolenAlloys} Al)`
+            : `Trade convoy to ${destName} plundered by ${FACTIONS[interceptedBy].shortName} blockade!`,
+          { sectorId: convoy.toSectorId, ttl: 8 }
+        );
+      }
+      continue;
+    }
+
+    if (convoy.progress >= 1) {
+      const toSec = state.sectors[convoy.toSectorId];
+      if (toSec && toSec.owner === convoy.faction && !toSec.isBesieged) {
+        const caps = calculateFactionStorageCaps(state, convoy.faction);
+        state.credits[convoy.faction] = Math.min(caps.creditCap, (state.credits[convoy.faction] ?? 0) + convoy.creditValue);
+        state.alloys[convoy.faction] = Math.min(caps.alloyCap, (state.alloys[convoy.faction] ?? 0) + convoy.alloyValue);
+      }
+      continue;
+    }
+    survivors.push(convoy);
+  }
+  state.tradeConvoys = survivors;
+
+  state.convoySpawnTimer -= dt;
+  if (state.convoySpawnTimer <= 0) {
+    state.convoySpawnTimer = ECONOMY_CONFIG.trade.convoyDispatchIntervalSec;
+    for (const faction of FACTION_IDS) {
+      const activeCount = state.tradeConvoys.filter((c) => c.faction === faction).length;
+      if (activeCount >= ECONOMY_CONFIG.trade.maxActiveConvoysPerFaction) continue;
+      const candidates: Array<{ fromId: string; toId: string; score: number; creditValue: number; alloyValue: number }> = [];
+      for (const secDef of GALAXY_SECTORS) {
+        const sec = state.sectors[secDef.id];
+        if (!sec || sec.owner !== faction || sec.isBesieged) continue;
+        for (const nbId of secDef.neighbors) {
+          const nbSec = state.sectors[nbId];
+          const nbDef = SECTOR_BY_ID[nbId];
+          if (!nbSec || !nbDef || nbSec.owner !== faction || nbSec.isBesieged) continue;
+          const lKey = canonicalLaneKey(secDef.id, nbId);
+          const blk = currentBlockadedLanes.get(lKey);
+          if (blk && blk !== faction) continue;
+          const alreadyActive = state.tradeConvoys.some(
+            (c) => c.faction === faction && canonicalLaneKey(c.fromSectorId, c.toSectorId) === lKey
+          );
+          if (alreadyActive) continue;
+          const richMult = ECONOMY_CONFIG.trade.richnessBonus[secDef.richness] ?? 1;
+          const hubMult =
+            (nbSec.hasBase ? 0.35 : 0) +
+            (sec.structures.includes('mining_station') ? 0.25 : 0) +
+            (nbSec.structures.includes('storage_vault') ? 0.25 : 0);
+          const totalMult = richMult + hubMult;
+          const creditValue = Math.round(ECONOMY_CONFIG.trade.baseCreditValue * totalMult);
+          const alloyValue = Math.round(ECONOMY_CONFIG.trade.baseAlloyValue * totalMult);
+          candidates.push({
+            fromId: secDef.id,
+            toId: nbId,
+            score: totalMult * (0.7 + Math.random() * 0.6),
+            creditValue,
+            alloyValue,
+          });
+        }
+      }
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => b.score - a.score);
+        const chosen = candidates[0];
+        const dist = getSectorDistance(chosen.fromId, chosen.toId);
+        state.tradeConvoys.push({
+          id: uid('cnv'),
+          faction,
+          fromSectorId: chosen.fromId,
+          toSectorId: chosen.toId,
+          progress: 0,
+          duration: Math.max(7.5, computeTravelDurationFromDistance(dist) * 1.45),
+          creditValue: chosen.creditValue,
+          alloyValue: chosen.alloyValue,
+        });
       }
     }
   }

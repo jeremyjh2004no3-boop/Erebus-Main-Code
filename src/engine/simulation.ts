@@ -108,6 +108,44 @@ export interface TrailPoint {
   y: number;
 }
 
+export interface BattleTerrainRock {
+  x: number;
+  y: number;
+  radius: number;
+  seed: number;
+}
+
+export type NebulaTerrainKind = 'sensor_cloud' | 'ion_storm';
+
+export interface BattleTerrainFeature {
+  id: string;
+  kind: 'asteroid_belt' | 'nebula';
+  nebulaKind?: NebulaTerrainKind;
+  label: string;
+  x: number;
+  y: number;
+  radius: number;
+  angle: number;
+  halfLength: number;
+  halfWidth: number;
+  color: string;
+  rocks?: BattleTerrainRock[];
+}
+
+export function isPointInTerrain(f: BattleTerrainFeature, x: number, y: number): boolean {
+  const dx = x - f.x;
+  const dy = y - f.y;
+  const bound = Math.max(f.halfLength, f.halfWidth, f.radius) + 32;
+  if (dx * dx + dy * dy > bound * bound) return false;
+  const cos = Math.cos(-f.angle);
+  const sin = Math.sin(-f.angle);
+  const lx = dx * cos - dy * sin;
+  const ly = dx * sin + dy * cos;
+  const rx = Math.max(1, f.halfLength);
+  const ry = Math.max(1, f.halfWidth);
+  return (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1;
+}
+
 export interface ShipEntity {
   id: number;
   unitId: string;
@@ -210,6 +248,10 @@ export interface ShipEntity {
   spawnY?: number;
   /** When true on a starfighter or carrier, wings leave home-ship patrol to recon while keeping safe range from enemies. */
   reconMode?: boolean;
+  /** Active tactical nebula feature the ship is currently inside, if any. */
+  inNebula?: NebulaTerrainKind | null;
+  /** True when the ship is flying inside an asteroid belt. */
+  inAsteroidBelt?: boolean;
 }
 
 export interface CaptureZone {
@@ -433,12 +475,22 @@ export class BattleSimulation {
   public captureZones: CaptureZone[] = [];
   private loggedBattle = false;
   private lastCrossingTAlert = false;
+  private shipById = new Map<number, ShipEntity>();
 
   public nextId = 1;
   public worldW = WORLD_W;
   public worldH = WORLD_H;
   public thirdFaction: FactionId | null = null;
   public isThreeWay = false;
+  public terrain: BattleTerrainFeature[] = [];
+
+  private rebuildShipIndex(): void {
+    this.shipById.clear();
+    for (let i = 0; i < this.ships.length; i++) {
+      const s = this.ships[i];
+      this.shipById.set(s.id, s);
+    }
+  }
 
   constructor(options: {
     playerFaction: FactionId;
@@ -547,6 +599,144 @@ export class BattleSimulation {
         maxLife: 1,
       });
     }
+
+    this.generateTerrain(this.sectorId ?? 'skirmish');
+  }
+
+  public generateTerrain(seedKey = 'skirmish'): void {
+    let h = 2166136261 ^ Math.round(this.planetHue * 31) ^ Math.round(this.worldW);
+    for (let i = 0; i < seedKey.length; i++) {
+      h ^= seedKey.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    let state = (h >>> 0) || 1337;
+    const rand = (): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const w = this.worldW;
+    const hh = this.worldH;
+    const features: BattleTerrainFeature[] = [];
+
+    const buildRocks = (cx: number, cy: number, halfL: number, halfW: number, ang: number, count: number): BattleTerrainRock[] => {
+      const rocks: BattleTerrainRock[] = [];
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      let attempts = 0;
+      while (rocks.length < count && attempts < count * 12) {
+        attempts++;
+        const u = (rand() * 2 - 1) * 0.92;
+        const v = (rand() * 2 - 1) * 0.92;
+        if (u * u + v * v > 1) continue;
+        const lx = u * halfL;
+        const ly = v * halfW;
+        const rx = cx + lx * cos - ly * sin;
+        const ry = cy + lx * sin + ly * cos;
+        const radius = Math.round(20 + rand() * 26);
+        // Never overlap spawn edges or dead center
+        if (rx < 2150 || rx > w - 2150) continue;
+        if ((rx - w * 0.5) ** 2 + (ry - hh * 0.5) ** 2 < 460 * 460) continue;
+        let tooClose = false;
+        for (const ex of rocks) {
+          const minDist = ex.radius + radius + 58;
+          if ((ex.x - rx) ** 2 + (ex.y - ry) ** 2 < minDist * minDist) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+        rocks.push({
+          x: Math.round(rx),
+          y: Math.round(ry),
+          radius,
+          seed: Math.floor(rand() * 99999),
+        });
+      }
+      return rocks;
+    };
+
+    // 1. North-West Flank Asteroid Belt
+    const nwX = Math.round(w * (0.36 + (rand() - 0.5) * 0.03));
+    const nwY = Math.round(hh * (0.23 + (rand() - 0.5) * 0.04));
+    const nwAng = -0.22 + (rand() - 0.5) * 0.14;
+    features.push({
+      id: 'asteroid_nw',
+      kind: 'asteroid_belt',
+      label: 'Asteroid Belt',
+      x: nwX,
+      y: nwY,
+      radius: 620,
+      angle: nwAng,
+      halfLength: 620,
+      halfWidth: 215,
+      color: '#94a3b8',
+      rocks: buildRocks(nwX, nwY, 590, 195, nwAng, 16),
+    });
+
+    // 2. South-East Flank Asteroid Belt
+    const seX = Math.round(w * (0.64 + (rand() - 0.5) * 0.03));
+    const seY = Math.round(hh * (0.77 + (rand() - 0.5) * 0.04));
+    const seAng = -0.22 + (rand() - 0.5) * 0.14;
+    features.push({
+      id: 'asteroid_se',
+      kind: 'asteroid_belt',
+      label: 'Asteroid Belt',
+      x: seX,
+      y: seY,
+      radius: 620,
+      angle: seAng,
+      halfLength: 620,
+      halfWidth: 215,
+      color: '#94a3b8',
+      rocks: buildRocks(seX, seY, 590, 195, seAng, 16),
+    });
+
+    // 3. Sensor-Masking Nebula (conceals warships from distant enemy sensors)
+    features.push({
+      id: 'nebula_sensor_sw',
+      kind: 'nebula',
+      nebulaKind: 'sensor_cloud',
+      label: 'Sensor-Masking Nebula',
+      x: Math.round(w * (0.37 + (rand() - 0.5) * 0.03)),
+      y: Math.round(hh * (0.71 + (rand() - 0.5) * 0.04)),
+      radius: 440,
+      angle: 0.25,
+      halfLength: 450,
+      halfWidth: 330,
+      color: '#38bdf8',
+    });
+
+    // 4. Ion Storm Cloud (halves shield regeneration + slight sensor interference)
+    features.push({
+      id: 'nebula_ion_ne',
+      kind: 'nebula',
+      nebulaKind: 'ion_storm',
+      label: 'Ion Storm Nebula',
+      x: Math.round(w * (0.63 + (rand() - 0.5) * 0.03)),
+      y: Math.round(hh * (0.29 + (rand() - 0.5) * 0.04)),
+      radius: 440,
+      angle: -0.25,
+      halfLength: 450,
+      halfWidth: 330,
+      color: '#a855f7',
+    });
+
+    this.terrain = features;
+  }
+
+  public getTerrainAt(x: number, y: number): { inNebula: NebulaTerrainKind | null; inAsteroidBelt: boolean } {
+    let inNebula: NebulaTerrainKind | null = null;
+    let inAsteroidBelt = false;
+    for (let i = 0; i < this.terrain.length; i++) {
+      const f = this.terrain[i];
+      if (!isPointInTerrain(f, x, y)) continue;
+      if (f.kind === 'asteroid_belt') inAsteroidBelt = true;
+      else if (f.kind === 'nebula') inNebula = f.nebulaKind ?? 'sensor_cloud';
+    }
+    return { inNebula, inAsteroidBelt };
   }
 
   public spawnParticle(
@@ -709,6 +899,7 @@ export class BattleSimulation {
     };
 
     this.ships.push(ship);
+    this.shipById.set(ship.id, ship);
 
     if (opts.spawnWings !== false && hangars.length > 0) {
       this.launchAllWings(ship);
@@ -759,6 +950,7 @@ export class BattleSimulation {
     customFleets?: Partial<Record<FactionId, Array<{ unitId: string; count: number }>>>,
   ): void {
     this.ships = [];
+    this.shipById.clear();
     this.projectiles = [];
     this.beams = [];
     this.rings = [];
@@ -776,6 +968,7 @@ export class BattleSimulation {
     this.casualtiesMap.clear();
     this.fallenMvpCandidates = [];
     this.credits = makeFactionRecord(() => 650);
+    this.generateTerrain(this.sectorId ?? 'skirmish');
 
     const leftFaction: FactionId = this.playerFaction;
     const rightFaction: FactionId = this.enemyFaction;
@@ -852,6 +1045,7 @@ export class BattleSimulation {
    */
   public setupMultiSkirmish(config: MultiSkirmishConfig): void {
     this.ships = [];
+    this.shipById.clear();
     this.projectiles = [];
     this.beams = [];
     this.rings = [];
@@ -875,6 +1069,7 @@ export class BattleSimulation {
     this.loggedBattle = false;
     this.reinforcementTimer = BATTLE_CONFIG.reinforcements.waveIntervalSec;
     this.reinforcementWaveCount = makeFactionRecord(() => 0);
+    this.generateTerrain(this.sectorId ?? `multi_${config.teamSize}`);
 
     const leftFaction = this.playerFaction;
     const rightFaction = this.enemyFaction;
@@ -1025,7 +1220,13 @@ export class BattleSimulation {
 
   public getShip(id: number | null): ShipEntity | undefined {
     if (id === null) return undefined;
-    return this.ships.find((s) => s.id === id);
+    const hit = this.shipById.get(id);
+    if (hit) return hit;
+    if (this.shipById.size !== this.ships.length) {
+      this.rebuildShipIndex();
+      return this.shipById.get(id);
+    }
+    return undefined;
   }
 
   public getSelectedShips(): ShipEntity[] {
@@ -1314,6 +1515,9 @@ export class BattleSimulation {
 
     const dt = clampedDt * this.speed;
     this.elapsed += dt;
+    if (this.shipById.size !== this.ships.length) {
+      this.rebuildShipIndex();
+    }
 
     // Gentle passive resource flow in skirmish so carriers can rebuild wings
     for (const f of FACTION_IDS) {
@@ -1321,7 +1525,8 @@ export class BattleSimulation {
     }
 
     // Reset transient aura flags
-    for (const s of this.ships) {
+    for (let i = 0; i < this.ships.length; i++) {
+      const s = this.ships[i];
       s.shieldProjectBonus = 0;
       if (s.commandBuffTimer > 0) s.commandBuffTimer -= dt;
       if (s.fighterBuffTimer > 0) s.fighterBuffTimer -= dt;
@@ -1570,11 +1775,14 @@ export class BattleSimulation {
     for (const z of this.captureZones) {
       let playerWeight = 0;
       let enemyWeight = 0;
-      for (const s of this.ships) {
+      for (let si = 0; si < this.ships.length; si++) {
+        const s = this.ships[si];
         if (s.dyingTimer > 0) continue;
         const def = UNITS[s.unitId];
         if (!def || def.isStarfighter || def.shipClass === 'base' || def.shipClass === 'structure') continue;
-        if (Math.hypot(s.x - z.x, s.y - z.y) <= z.radius) {
+        const dx = s.x - z.x;
+        const dy = s.y - z.y;
+        if (dx * dx + dy * dy <= z.radius * z.radius) {
           const w = def.shipClass === 'capital' ? 3 : def.shipClass === 'cruiser' ? 2 : 1;
           if (s.faction === this.playerFaction) playerWeight += w;
           else if (s.faction === this.enemyFaction) enemyWeight += w;
@@ -1606,14 +1814,17 @@ export class BattleSimulation {
 
   private updateMorale(dt: number): void {
     for (const fac of [this.playerFaction, this.enemyFaction] as FactionId[]) {
-      const aliveCmds = this.ships.filter(
-        (s) => s.faction === fac && s.isCommandShip && s.dyingTimer <= 0
-      );
-      if (aliveCmds.length > 0) {
-        const moraleAura = aliveCmds.reduce((acc, s) => {
+      let aliveCount = 0;
+      let moraleAura = 0;
+      for (let i = 0; i < this.ships.length; i++) {
+        const s = this.ships[i];
+        if (s.faction === fac && s.isCommandShip && s.dyingTimer <= 0) {
+          aliveCount++;
           const p = getAdmiralProfile(s.admiralId);
-          return acc + (p ? p.moraleBonus : 4);
-        }, 0);
+          moraleAura += p ? p.moraleBonus : 4;
+        }
+      }
+      if (aliveCount > 0) {
         const recoveryRate = 1.8 + moraleAura * 0.09;
         this.morale[fac] = Math.min(100, this.morale[fac] + recoveryRate * dt);
       } else {
@@ -1627,34 +1838,49 @@ export class BattleSimulation {
 
   private updateSensorDetection(): void {
     const bonusPlayer = this.research[this.playerFaction].sensorBonus;
+    const playerObservers: ShipEntity[] = [];
+    for (let i = 0; i < this.ships.length; i++) {
+      const obs = this.ships[i];
+      if (obs.faction === this.playerFaction && obs.dyingTimer <= 0) {
+        const tObs = this.getTerrainAt(obs.x, obs.y);
+        obs.inNebula = tObs.inNebula;
+        obs.inAsteroidBelt = tObs.inAsteroidBelt;
+        playerObservers.push(obs);
+      }
+    }
 
-    for (const s of this.ships) {
+    for (let i = 0; i < this.ships.length; i++) {
+      const s = this.ships[i];
       if (s.dyingTimer > 0) continue;
-      if (s.faction === this.playerFaction) {
+      if (s.faction === this.playerFaction || this.revealAll) {
         s.detected = true;
         s.identified = true;
         continue;
       }
       const def = UNITS[s.unitId];
-      if (this.revealAll) {
-        s.detected = true;
-        s.identified = true;
-        continue;
-      }
 
-      // Two-stage naval sensors:
-      // - Identified when inside a friendly ship/scout's sensorRange (spotters share targets!)
-      // - Unknown radar contact visible at 1.65x sensor range for non-cloaked warships
+      // Two-stage naval sensors with tactical nebula concealment:
+      // - Sensor-Masking Nebulae slash external sensor reach to 0.45x
+      // - Ion Storms interfere with long-range lock (0.72x range)
+      const tgtTerrain = this.getTerrainAt(s.x, s.y);
+      s.inNebula = tgtTerrain.inNebula;
+      s.inAsteroidBelt = tgtTerrain.inAsteroidBelt;
+      const inSensorCloud = tgtTerrain.inNebula === 'sensor_cloud';
+      const inIonStorm = tgtTerrain.inNebula === 'ion_storm';
+
       let identified = false;
       let contact = false;
-      for (const obs of this.ships) {
-        if (obs.faction !== this.playerFaction || obs.dyingTimer > 0) continue;
+      for (let j = 0; j < playerObservers.length; j++) {
+        const obs = playerObservers[j];
         const obsDef = UNITS[obs.unitId];
+        const obsInSameCloud = inSensorCloud && obs.inNebula === 'sensor_cloud' && (obs.x - s.x) ** 2 + (obs.y - s.y) ** 2 < 520 * 520;
+        const terrainSensorMult = inSensorCloud && !obsInSameCloud ? 0.45 : inIonStorm ? 0.72 : 1.0;
+        const effRange = obsDef.sensorRange * terrainSensorMult;
         if (
           isDetectedBySensor(
             obs.x,
             obs.y,
-            obsDef.sensorRange,
+            effRange,
             s.x,
             s.y,
             def.cloaked,
@@ -1671,7 +1897,7 @@ export class BattleSimulation {
           isDetectedBySensor(
             obs.x,
             obs.y,
-            obsDef.sensorRange * 1.65,
+            effRange * 1.65,
             s.x,
             s.y,
             false,
@@ -1700,10 +1926,13 @@ export class BattleSimulation {
           continue;
         }
 
+        const rangeSq = ab.range * ab.range;
         if (ab.id === 'command_aura') {
           for (const ally of this.ships) {
             if (ally.faction !== s.faction || ally.dyingTimer > 0 || ally.id === s.id) continue;
-            if (Math.hypot(ally.x - s.x, ally.y - s.y) <= ab.range) {
+            const dx = ally.x - s.x;
+            const dy = ally.y - s.y;
+            if (dx * dx + dy * dy <= rangeSq) {
               ally.commandBuffTimer = 1.4;
             }
           }
@@ -1711,8 +1940,12 @@ export class BattleSimulation {
         } else if (ab.id === 'hangar_coord') {
           for (const ally of this.ships) {
             if (ally.faction !== s.faction || ally.dyingTimer > 0) continue;
-            if (UNITS[ally.unitId].isStarfighter && Math.hypot(ally.x - s.x, ally.y - s.y) <= ab.range) {
-              ally.fighterBuffTimer = 1.4;
+            if (UNITS[ally.unitId].isStarfighter) {
+              const dx = ally.x - s.x;
+              const dy = ally.y - s.y;
+              if (dx * dx + dy * dy <= rangeSq) {
+                ally.fighterBuffTimer = 1.4;
+              }
             }
           }
           s.abilityCooldowns[ab.id] = 0.6;
@@ -1721,7 +1954,9 @@ export class BattleSimulation {
           for (const ally of this.ships) {
             if (ally.faction !== s.faction || ally.dyingTimer > 0 || ally.id === s.id) continue;
             if (ally.maxShield <= 0 || ally.shield >= ally.maxShield * 0.99) continue;
-            if (Math.hypot(ally.x - s.x, ally.y - s.y) <= ab.range) {
+            const dx = ally.x - s.x;
+            const dy = ally.y - s.y;
+            if (dx * dx + dy * dy <= rangeSq) {
               ally.shieldProjectBonus += ab.value;
               this.beams.push({
                 x1: s.x,
@@ -1742,7 +1977,9 @@ export class BattleSimulation {
         } else if (ab.id === 'base_repair') {
           for (const ally of this.ships) {
             if (ally.faction !== s.faction || ally.dyingTimer > 0 || ally.id === s.id) continue;
-            if (Math.hypot(ally.x - s.x, ally.y - s.y) <= ab.range) {
+            const dx = ally.x - s.x;
+            const dy = ally.y - s.y;
+            if (dx * dx + dy * dy <= rangeSq) {
               if (ally.hull < ally.maxHull || ally.armor < ally.maxArmor || ally.subsystemEngine < 100 || ally.subsystemWeapon < 100) {
                 ally.armor = Math.min(ally.maxArmor, ally.armor + ab.value * 0.5);
                 ally.hull = Math.min(ally.maxHull, ally.hull + ab.value * 0.5);
@@ -1764,38 +2001,38 @@ export class BattleSimulation {
           }
           s.abilityCooldowns[ab.id] = 0.7;
         } else if (ab.id === 'shock_drive') {
-          const hasEnemy = this.ships.some(
-            (e) => e.faction !== s.faction && e.dyingTimer <= 0 && Math.hypot(e.x - s.x, e.y - s.y) <= ab.range
-          );
-          if (hasEnemy) {
-            this.rings.push({
-              x: s.x,
-              y: s.y,
-              radius: 16,
-              maxRadius: ab.range,
-              color: '#f59e0b',
-              life: 0.65,
-              maxLife: 0.65,
-              width: 3,
-            });
-            for (const e of this.ships) {
-              if (e.faction === s.faction || e.dyingTimer > 0) continue;
-              if (Math.hypot(e.x - s.x, e.y - s.y) <= ab.range) {
-                e.slowTimer = Math.max(e.slowTimer, 4.2);
-                e.subsystemWeapon = Math.max(20, e.subsystemWeapon - 12);
+          let hitAny = false;
+          for (const e of this.ships) {
+            if (e.faction === s.faction || e.dyingTimer > 0) continue;
+            const dx = e.x - s.x;
+            const dy = e.y - s.y;
+            if (dx * dx + dy * dy <= rangeSq) {
+              if (!hitAny) {
+                hitAny = true;
+                this.rings.push({
+                  x: s.x,
+                  y: s.y,
+                  radius: 16,
+                  maxRadius: ab.range,
+                  color: '#f59e0b',
+                  life: 0.65,
+                  maxLife: 0.65,
+                  width: 3,
+                });
               }
+              e.slowTimer = Math.max(e.slowTimer, 4.2);
+              e.subsystemWeapon = Math.max(20, e.subsystemWeapon - 12);
             }
-            s.abilityCooldowns[ab.id] = ab.cooldown;
-          } else {
-            s.abilityCooldowns[ab.id] = 0.8;
           }
+          s.abilityCooldowns[ab.id] = hitAny ? ab.cooldown : 0.8;
         } else if (ab.id === 'target_mark') {
           let bestEnemy: ShipEntity | null = null;
           let bestThreat = 0;
           for (const e of this.ships) {
             if (e.faction === s.faction || e.dyingTimer > 0) continue;
-            const d = Math.hypot(e.x - s.x, e.y - s.y);
-            if (d <= ab.range) {
+            const dx = e.x - s.x;
+            const dy = e.y - s.y;
+            if (dx * dx + dy * dy <= rangeSq) {
               const t = UNITS[e.unitId].threatRating + (e.markedTimer <= 0 ? 25 : 0);
               if (t > bestThreat) {
                 bestThreat = t;
@@ -1814,7 +2051,9 @@ export class BattleSimulation {
           let worstRatio = 0.99;
           for (const ally of this.ships) {
             if (ally.faction !== s.faction || ally.dyingTimer > 0 || ally.id === s.id) continue;
-            if (Math.hypot(ally.x - s.x, ally.y - s.y) <= ab.range) {
+            const dx = ally.x - s.x;
+            const dy = ally.y - s.y;
+            if (dx * dx + dy * dy <= rangeSq) {
               const r = (ally.hull + ally.armor) / Math.max(1, ally.maxHull + ally.maxArmor);
               if (r < worstRatio) {
                 worstRatio = r;
@@ -1841,9 +2080,22 @@ export class BattleSimulation {
           }
         } else if (ab.id === 'boarding_craft') {
           // Priority 1: relief shuttle to clear enemy boarders on an ally
-          const boardedAlly = this.ships.find(
-            (a) => a.faction === s.faction && a.dyingTimer <= 0 && a.boardedTimer > 0 && Math.hypot(a.x - s.x, a.y - s.y) <= ab.range
-          );
+          let boardedAlly: ShipEntity | undefined;
+          let enemyTarget: ShipEntity | undefined;
+          for (const other of this.ships) {
+            if (other.dyingTimer > 0) continue;
+            const dx = other.x - s.x;
+            const dy = other.y - s.y;
+            if (dx * dx + dy * dy > rangeSq) continue;
+            if (other.faction === s.faction) {
+              if (!boardedAlly && other.boardedTimer > 0) {
+                boardedAlly = other;
+                break;
+              }
+            } else if (!enemyTarget && !UNITS[other.unitId].isStarfighter && UNITS[other.unitId].shipClass !== 'base') {
+              enemyTarget = other;
+            }
+          }
           if (boardedAlly) {
             this.supportCraft.push({
               id: this.nextId++,
@@ -1858,33 +2110,22 @@ export class BattleSimulation {
               speed: 185,
             });
             s.abilityCooldowns[ab.id] = ab.cooldown * 0.7;
+          } else if (enemyTarget) {
+            this.supportCraft.push({
+              id: this.nextId++,
+              kind: 'boarding_pod',
+              faction: s.faction,
+              sourceId: s.id,
+              targetId: enemyTarget.id,
+              x: s.x,
+              y: s.y,
+              angle: s.angle,
+              life: 7,
+              speed: 150,
+            });
+            s.abilityCooldowns[ab.id] = ab.cooldown;
           } else {
-            // Priority 2: boarding pod to disable enemy capital/cruiser
-            const enemy = this.ships.find(
-              (e) =>
-                e.faction !== s.faction &&
-                e.dyingTimer <= 0 &&
-                !UNITS[e.unitId].isStarfighter &&
-                UNITS[e.unitId].shipClass !== 'base' &&
-                Math.hypot(e.x - s.x, e.y - s.y) <= ab.range
-            );
-            if (enemy) {
-              this.supportCraft.push({
-                id: this.nextId++,
-                kind: 'boarding_pod',
-                faction: s.faction,
-                sourceId: s.id,
-                targetId: enemy.id,
-                x: s.x,
-                y: s.y,
-                angle: s.angle,
-                life: 7,
-                speed: 150,
-              });
-              s.abilityCooldowns[ab.id] = ab.cooldown;
-            } else {
-              s.abilityCooldowns[ab.id] = 1.2;
-            }
+            s.abilityCooldowns[ab.id] = 1.2;
           }
         }
       }
@@ -1892,25 +2133,40 @@ export class BattleSimulation {
   }
 
   private updateHangars(dt: number): void {
-    for (const s of this.ships) {
+    let dockedRemoved: Set<number> | null = null;
+    for (let si = 0; si < this.ships.length; si++) {
+      const s = this.ships[si];
       if (s.dyingTimer > 0 || s.hangars.length === 0) continue;
       const isRevered = s.unitId === 'revered';
+      const dockR = UNITS[s.unitId].radius + 24;
+      const dockRSq = dockR * dockR;
 
       for (const h of s.hangars) {
-        // Prune dead fighters from active list
-        h.activeIds = h.activeIds.filter((id) => {
-          const f = this.getShip(id);
-          return f && f.dyingTimer <= 0;
-        });
+        // Prune dead fighters from active list in-place
+        let write = 0;
+        for (let i = 0; i < h.activeIds.length; i++) {
+          const fid = h.activeIds[i];
+          const f = this.getShip(fid);
+          if (f && f.dyingTimer <= 0) {
+            h.activeIds[write++] = fid;
+          }
+        }
+        h.activeIds.length = write;
 
         // Re-dock returning fighters when recalled
         if (s.fightersRecalled) {
           for (let i = h.activeIds.length - 1; i >= 0; i--) {
             const f = this.getShip(h.activeIds[i]);
-            if (f && Math.hypot(f.x - s.x, f.y - s.y) <= (UNITS[s.unitId].radius + 24)) {
-              this.ships = this.ships.filter((x) => x.id !== f.id);
-              h.activeIds.splice(i, 1);
-              h.dockedCount = Math.min(h.maxCount, h.dockedCount + 1);
+            if (f) {
+              const dx = f.x - s.x;
+              const dy = f.y - s.y;
+              if (dx * dx + dy * dy <= dockRSq) {
+                if (!dockedRemoved) dockedRemoved = new Set();
+                dockedRemoved.add(f.id);
+                this.shipById.delete(f.id);
+                h.activeIds.splice(i, 1);
+                h.dockedCount = Math.min(h.maxCount, h.dockedCount + 1);
+              }
             }
           }
         }
@@ -1932,12 +2188,55 @@ export class BattleSimulation {
         }
       }
     }
+    if (dockedRemoved && dockedRemoved.size > 0) {
+      let write = 0;
+      for (let i = 0; i < this.ships.length; i++) {
+        if (!dockedRemoved.has(this.ships[i].id)) {
+          this.ships[write++] = this.ships[i];
+        }
+      }
+      this.ships.length = write;
+    }
   }
 
   private updateShips(dt: number): void {
     const toRemove = new Set<number>();
 
-    for (const s of this.ships) {
+    // Single-pass precomputation reused across all ship/turret updates this tick
+    const hasAliveCmdByFaction: Record<FactionId, boolean> = {
+      thanaric: false,
+      vanati: false,
+      xyntaria: false,
+    };
+    const supplyAnchors: ShipEntity[] = [];
+    const fightersTargetingCount = new Map<number, number>();
+    for (let i = 0; i < this.ships.length; i++) {
+      const sh = this.ships[i];
+      if (sh.dyingTimer > 0) continue;
+      if (sh.isCommandShip) hasAliveCmdByFaction[sh.faction] = true;
+      const d = UNITS[sh.unitId];
+      if (d) {
+        if (d.shipClass === 'base' || d.hangars.length > 0) {
+          supplyAnchors.push(sh);
+        }
+        if (d.isStarfighter && sh.targetId !== null) {
+          fightersTargetingCount.set(sh.targetId, (fightersTargetingCount.get(sh.targetId) ?? 0) + 1);
+        }
+      }
+    }
+
+    const interceptableProjectiles: Projectile[] = [];
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (p.interceptable && p.hp > 0) interceptableProjectiles.push(p);
+    }
+
+    const supplyRangeSq =
+      BATTLE_CONFIG.ammo.resupplyRangeFromCarrierOrBase *
+      BATTLE_CONFIG.ammo.resupplyRangeFromCarrierOrBase;
+
+    for (let si = 0; si < this.ships.length; si++) {
+      const s = this.ships[si];
       const def = UNITS[s.unitId];
 
       // Dead-in-space drift / spinning starfighter plunge before final detonation
@@ -1971,8 +2270,10 @@ export class BattleSimulation {
             s.nextSubExplosion = (isBig ? 0.14 : 0.22) + Math.random() * 0.22;
             const ox = (Math.random() - 0.5) * def.length * 0.78;
             const oy = (Math.random() - 0.5) * def.width * 0.78;
-            const rx = s.x + ox * Math.cos(s.angle) - oy * Math.sin(s.angle);
-            const ry = s.y + ox * Math.sin(s.angle) + oy * Math.cos(s.angle);
+            const cA = Math.cos(s.angle);
+            const sA = Math.sin(s.angle);
+            const rx = s.x + ox * cA - oy * sA;
+            const ry = s.y + ox * sA + oy * cA;
             this.spawnExplosion(rx, ry, isBig ? 'medium' : 'small', s.faction);
             for (let k = 0; k < (isBig ? 4 : 2); k++) {
               this.spawnParticle(
@@ -2020,13 +2321,31 @@ export class BattleSimulation {
         continue;
       }
 
-      // Shield regeneration: strictly requires 10s without combat hits (no immediate regen while retreating)
+      // Terrain presence update & environmental effects
+      const shipTerrain = this.getTerrainAt(s.x, s.y);
+      s.inNebula = shipTerrain.inNebula;
+      s.inAsteroidBelt = shipTerrain.inAsteroidBelt;
+      if (s.inNebula === 'ion_storm' && Math.random() < dt * 2.4) {
+        this.spawnParticle(
+          s.x + (Math.random() - 0.5) * def.radius * 1.4,
+          s.y + (Math.random() - 0.5) * def.radius * 1.4,
+          (Math.random() - 0.5) * 24,
+          (Math.random() - 0.5) * 24,
+          2.8,
+          '#c084fc',
+          0.35,
+          0.85
+        );
+      }
+
+      // Shield regeneration: strictly requires 10s without combat hits; Ion Storms halve recharge rate
       const outOfLine = s.timeSinceHit >= BATTLE_CONFIG.outOfLineShieldRegenDelay + 2.5;
-      const regenBonus = s.shieldProjectBonus + (outOfLine ? def.shieldRegenRate * (BATTLE_CONFIG.outOfLineShieldRegenMult - 1) : 0);
+      const ionStormMult = s.inNebula === 'ion_storm' ? 0.5 : 1.0;
+      const regenBonus = (s.shieldProjectBonus + (outOfLine ? def.shieldRegenRate * (BATTLE_CONFIG.outOfLineShieldRegenMult - 1) : 0)) * ionStormMult;
       s.shield = updateShieldRegen(
         s.shield,
         s.maxShield,
-        def.shieldRegenRate * (s.commandStatMult ?? 1),
+        def.shieldRegenRate * (s.commandStatMult ?? 1) * ionStormMult,
         s.timeSinceHit,
         dt,
         regenBonus
@@ -2050,13 +2369,17 @@ export class BattleSimulation {
 
       // Ammo resupply: rapid near friendly carriers/bases, slow synthesis out of fire
       if (!def.isStarfighter && s.ammo < s.maxAmmo) {
-        const nearSupply = this.ships.some(
-          (ally) =>
-            ally.faction === s.faction &&
-            ally.dyingTimer <= 0 &&
-            (UNITS[ally.unitId].shipClass === 'base' || UNITS[ally.unitId].hangars.length > 0) &&
-            Math.hypot(ally.x - s.x, ally.y - s.y) <= BATTLE_CONFIG.ammo.resupplyRangeFromCarrierOrBase
-        );
+        let nearSupply = false;
+        for (let ai = 0; ai < supplyAnchors.length; ai++) {
+          const ally = supplyAnchors[ai];
+          if (ally.faction !== s.faction) continue;
+          const dx = ally.x - s.x;
+          const dy = ally.y - s.y;
+          if (dx * dx + dy * dy <= supplyRangeSq) {
+            nearSupply = true;
+            break;
+          }
+        }
         const prevAmmo = Math.floor(s.ammo);
         const rate = nearSupply
           ? BATTLE_CONFIG.ammo.resupplyRatePerSec
@@ -2101,12 +2424,17 @@ export class BattleSimulation {
         const c = this.getShip(s.carrierId);
         if (!c || c.dyingTimer > 0) {
           s.rearming = false;
-        } else if (Math.hypot(c.x - s.x, c.y - s.y) <= UNITS[c.unitId].radius + 32) {
-          s.ordnance = s.maxOrdnance;
-          s.rearming = false;
-          s.order = 'escort';
-          s.orderTargetId = c.id;
-          audio.playFighterDock();
+        } else {
+          const r = UNITS[c.unitId].radius + 32;
+          const dx = c.x - s.x;
+          const dy = c.y - s.y;
+          if (dx * dx + dy * dy <= r * r) {
+            s.ordnance = s.maxOrdnance;
+            s.rearming = false;
+            s.order = 'escort';
+            s.orderTargetId = c.id;
+            audio.playFighterDock();
+          }
         }
       }
 
@@ -2116,14 +2444,13 @@ export class BattleSimulation {
       }
 
       // Fire turrets (with fire arcs & Crossing the T)
-      this.updateTurrets(s, def, dt);
+      this.updateTurrets(s, def, dt, hasAliveCmdByFaction[s.faction], fightersTargetingCount, interceptableProjectiles);
 
       // Update motion trail
       s.trailTick += dt;
       if (def.speed > 0 && s.trailTick >= (def.isStarfighter ? 0.045 : 0.09)) {
         s.trailTick = 0;
-        const speedMag = Math.hypot(s.vx, s.vy);
-        if (speedMag > 4) {
+        if (s.vx * s.vx + s.vy * s.vy > 16) {
           const tailX = s.x - Math.cos(s.angle) * (def.length * 0.46);
           const tailY = s.y - Math.sin(s.angle) * (def.length * 0.46);
           s.trail.push({ x: tailX, y: tailY });
@@ -2139,7 +2466,8 @@ export class BattleSimulation {
 
     // Evaluate Crossing-the-T status for HUD indicator
     let anyCrossing = false;
-    for (const s of this.ships) {
+    for (let i = 0; i < this.ships.length; i++) {
+      const s = this.ships[i];
       s.crossingTStatus = null;
       if (s.dyingTimer > 0 || UNITS[s.unitId].isStarfighter || UNITS[s.unitId].shipClass === 'base') continue;
       const t = this.getShip(s.targetId);
@@ -2155,38 +2483,147 @@ export class BattleSimulation {
     this.crossingTActive = anyCrossing;
 
     if (toRemove.size > 0) {
-      this.ships = this.ships.filter((s) => !toRemove.has(s.id));
+      let write = 0;
+      for (let i = 0; i < this.ships.length; i++) {
+        const s = this.ships[i];
+        if (toRemove.has(s.id)) {
+          this.shipById.delete(s.id);
+        } else {
+          this.ships[write++] = s;
+        }
+      }
+      this.ships.length = write;
     }
   }
 
   private updateFleetPhysics(dt: number): void {
-    const mobile = this.ships.filter((s) => s.dyingTimer <= 0 && UNITS[s.unitId].speed > 0);
+    const mobile: ShipEntity[] = [];
+    const staticObstacles: MovementBody[] = [];
+    const baseByFaction: Partial<Record<FactionId, ShipEntity>> = {};
+
+    let movingPlayerMinSpeed = Infinity;
+    let movingEnemyMinSpeed = Infinity;
+    let anyIdleCmd = false;
+    let anyReconFighter = false;
+
+    for (let i = 0; i < this.ships.length; i++) {
+      const s = this.ships[i];
+      if (s.dyingTimer > 0) continue;
+      const def = UNITS[s.unitId];
+      if (def.shipClass === 'base') baseByFaction[s.faction] = s;
+      if (def.speed > 0) {
+        mobile.push(s);
+        if (def.isCommandShip && s.order === 'idle') anyIdleCmd = true;
+        if (def.isStarfighter && s.reconMode && !s.rearming && s.order !== 'retreat') anyReconFighter = true;
+        if (!def.isStarfighter && s.order === 'move') {
+          const eff = getEffectiveSpeed(def.speed, s.subsystemEngine, s.slowTimer, s.boardedTimer);
+          if (s.faction === this.playerFaction) {
+            if (eff < movingPlayerMinSpeed) movingPlayerMinSpeed = eff;
+          } else if (s.faction === this.enemyFaction) {
+            if (eff < movingEnemyMinSpeed) movingEnemyMinSpeed = eff;
+          }
+        }
+      } else {
+        const dims = shipHullDimensions(def.radius, def.shipClass);
+        staticObstacles.push({
+          id: String(s.id),
+          faction: s.faction,
+          isFighter: false,
+          rank: 10,
+          x: s.x,
+          y: s.y,
+          heading: s.angle,
+          speed: 0,
+          vx: 0,
+          vy: 0,
+          halfLength: dims.halfLength,
+          halfWidth: dims.halfWidth,
+          safetyRadius: dims.safetyRadius * 1.15,
+          mass: 100000,
+          maxSpeed: 0,
+          acceleration: 0,
+          deceleration: 0,
+          turnRate: 0,
+          targetX: s.x,
+          targetY: s.y,
+        });
+      }
+    }
+
+    // Add large asteroid rocks from terrain belts as static navigation hazards for capital & cruiser hulls
+    for (let ti = 0; ti < this.terrain.length; ti++) {
+      const f = this.terrain[ti];
+      if (f.kind !== 'asteroid_belt' || !f.rocks) continue;
+      for (let ri = 0; ri < f.rocks.length; ri++) {
+        const rk = f.rocks[ri];
+        if (rk.radius < 28) continue;
+        staticObstacles.push({
+          id: `rock_${ti}_${ri}`,
+          faction: 'thanaric',
+          isFighter: false,
+          rank: 10,
+          x: rk.x,
+          y: rk.y,
+          heading: 0,
+          speed: 0,
+          vx: 0,
+          vy: 0,
+          halfLength: rk.radius * 0.92,
+          halfWidth: rk.radius * 0.92,
+          safetyRadius: rk.radius * 1.15,
+          mass: 120000,
+          maxSpeed: 0,
+          acceleration: 0,
+          deceleration: 0,
+          turnRate: 0,
+          targetX: rk.x,
+          targetY: rk.y,
+        });
+      }
+    }
+
     if (mobile.length === 0) return;
 
-    // Group speed limit: fleets move at their slowest warship's speed while moving in order
-    const movingPlayerCap = computeFleetSpeedCap(
-      mobile
-        .filter((s) => s.faction === this.playerFaction && s.order === 'move')
-        .map((s) => ({
-          maxSpeed: getEffectiveSpeed(UNITS[s.unitId].speed, s.subsystemEngine, s.slowTimer, s.boardedTimer),
-          isFighter: UNITS[s.unitId].isStarfighter,
-        }))
-    );
-    const movingEnemyCap = computeFleetSpeedCap(
-      mobile
-        .filter((s) => s.faction === this.enemyFaction && s.order === 'move')
-        .map((s) => ({
-          maxSpeed: getEffectiveSpeed(UNITS[s.unitId].speed, s.subsystemEngine, s.slowTimer, s.boardedTimer),
-          isFighter: UNITS[s.unitId].isStarfighter,
-        }))
-    );
+    const movingPlayerCap = movingPlayerMinSpeed;
+    const movingEnemyCap = movingEnemyMinSpeed;
 
-    const bodies: MovementBody[] = mobile.map((s) => {
+    // Lazy faction summaries only if needed by idle command ships or recon fighters
+    const nonFighterCombatByFaction: Record<FactionId, ShipEntity[]> = {
+      thanaric: [],
+      vanati: [],
+      xyntaria: [],
+    };
+    const allAliveByFaction: Record<FactionId, ShipEntity[]> = {
+      thanaric: [],
+      vanati: [],
+      xyntaria: [],
+    };
+    if (anyIdleCmd || anyReconFighter) {
+      for (let i = 0; i < this.ships.length; i++) {
+        const s = this.ships[i];
+        if (s.dyingTimer > 0) continue;
+        if (anyReconFighter) allAliveByFaction[s.faction].push(s);
+        if (anyIdleCmd && !UNITS[s.unitId].isStarfighter) {
+          nonFighterCombatByFaction[s.faction].push(s);
+        }
+      }
+    }
+
+    const bodies: MovementBody[] = new Array(mobile.length);
+    const warshipAndStaticBodies: MovementBody[] = [];
+    for (let i = 0; i < mobile.length; i++) {
+      const s = mobile[i];
       const def = UNITS[s.unitId];
       const dims = shipHullDimensions(def.radius, def.shipClass);
+      const asteroidDragMult =
+        s.inAsteroidBelt && !def.isStarfighter
+          ? def.shipClass === 'capital' || def.shipClass === 'cruiser'
+            ? 0.74
+            : 0.88
+          : 1.0;
       const fighterSpeedMult = def.isStarfighter
         ? 1 + this.research[s.faction].fighterSpeedBonus + (s.fighterBuffTimer > 0 ? 0.2 : 0)
-        : 1 + (this.research[s.faction].shipSpeedBonus ?? 0);
+        : (1 + (this.research[s.faction].shipSpeedBonus ?? 0)) * asteroidDragMult;
       const maxSpeed = getEffectiveSpeed(def.speed * fighterSpeedMult, s.subsystemEngine, s.slowTimer, s.boardedTimer);
 
       // Compute weapon standoff target so warships NEVER ram the target's center
@@ -2196,8 +2633,8 @@ export class BattleSimulation {
       const target = this.getShip(s.targetId);
 
       let maxRange = 0;
-      for (const hp of def.hardpoints) {
-        const w = WEAPONS[hp.weaponId];
+      for (let hi = 0; hi < def.hardpoints.length; hi++) {
+        const w = WEAPONS[def.hardpoints[hi].weaponId];
         if (!w) continue;
         if (w.kind !== 'pointDefense' && w.kind !== 'flak' && w.range > maxRange) {
           maxRange = w.range;
@@ -2217,19 +2654,25 @@ export class BattleSimulation {
 
       if (def.isStarfighter && s.reconMode && !s.rearming && s.order !== 'retreat') {
         // Recon doctrine: roam ahead/flanks to reveal fog of war while actively keeping safe standoff from enemies
-        const enemies = this.ships.filter((e) => e.faction !== s.faction && e.dyingTimer <= 0);
         const homeX = s.spawnX ?? this.worldW / 2;
         const safeKeepDist = 600;
         let nearest: ShipEntity | null = null;
-        let nearestDist = Infinity;
-        for (const e of enemies) {
-          const dd = Math.hypot(e.x - s.x, e.y - s.y);
-          if (dd < nearestDist) {
-            nearestDist = dd;
-            nearest = e;
+        let nearestDistSq = safeKeepDist * safeKeepDist;
+        for (const fac of FACTION_IDS) {
+          if (fac === s.faction) continue;
+          const facList = allAliveByFaction[fac];
+          for (let ei = 0; ei < facList.length; ei++) {
+            const e = facList[ei];
+            const dx = e.x - s.x;
+            const dy = e.y - s.y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq < nearestDistSq) {
+              nearestDistSq = dSq;
+              nearest = e;
+            }
           }
         }
-        if (nearest && nearestDist < safeKeepDist) {
+        if (nearest) {
           const awayA = Math.atan2(s.y - nearest.y, s.x - nearest.x);
           targetX = Math.max(180, Math.min(this.worldW - 180, s.x + Math.cos(awayA) * 420));
           targetY = Math.max(180, Math.min(this.worldH - 180, s.y + Math.sin(awayA) * 420));
@@ -2245,7 +2688,7 @@ export class BattleSimulation {
       } else if (s.order === 'escort' && s.orderTargetId !== null) {
         const vip = this.getShip(s.orderTargetId);
         if (vip && vip.dyingTimer <= 0) {
-          if (def.isStarfighter && !s.rearming && target && target.dyingTimer <= 0 && Math.hypot(target.x - vip.x, target.y - vip.y) < 1200) {
+          if (def.isStarfighter && !s.rearming && target && target.dyingTimer <= 0 && (target.x - vip.x) ** 2 + (target.y - vip.y) ** 2 < 1440000) {
             targetX = target.x;
             targetY = target.y;
           } else {
@@ -2265,11 +2708,11 @@ export class BattleSimulation {
             targetY = c.y;
           }
         } else {
-          const base = this.ships.find((b) => b.faction === s.faction && UNITS[b.unitId].shipClass === 'base' && b.dyingTimer <= 0);
+          const base = baseByFaction[s.faction];
           targetX = base ? base.x + (base.x < this.worldW / 2 ? 280 : -280) : (s.spawnX ?? s.orderX);
           targetY = base ? base.y : (s.spawnY ?? s.orderY);
           // Once the retreating warship reaches its spawn area, automatically rejoin the fight!
-          if (Math.hypot(s.x - targetX, s.y - targetY) <= 280) {
+          if ((s.x - targetX) ** 2 + (s.y - targetY) ** 2 <= 280 * 280) {
             s.order = 'attack';
             s.orderTargetId = null;
             s.retreatTimer = 0;
@@ -2277,32 +2720,56 @@ export class BattleSimulation {
         }
       } else if (def.isCommandShip && s.order === 'idle') {
         // Total War General default: hold backline behind allied combat ships away from nearest threat
-        const allies = this.ships.filter(
-          (a) => a.faction === s.faction && a.id !== s.id && a.dyingTimer <= 0 && !UNITS[a.unitId].isStarfighter && !UNITS[a.unitId].isCommandShip && UNITS[a.unitId].shipClass !== 'base' && UNITS[a.unitId].shipClass !== 'structure'
-        );
-        const enemies = this.ships.filter(
-          (e) => e.faction !== s.faction && e.dyingTimer <= 0 && !UNITS[e.unitId].isStarfighter
-        );
-        if (allies.length > 0 && enemies.length > 0) {
-          const ax = allies.reduce((acc, a) => acc + a.x, 0) / allies.length;
-          const ay = allies.reduce((acc, a) => acc + a.y, 0) / allies.length;
-          const ex = enemies.reduce((acc, e) => acc + e.x, 0) / enemies.length;
-          const ey = enemies.reduce((acc, e) => acc + e.y, 0) / enemies.length;
+        let allySumX = 0;
+        let allySumY = 0;
+        let allyCount = 0;
+        const ownList = nonFighterCombatByFaction[s.faction];
+        for (let ai = 0; ai < ownList.length; ai++) {
+          const a = ownList[ai];
+          if (a.id === s.id) continue;
+          const aDef = UNITS[a.unitId];
+          if (aDef.isCommandShip || aDef.shipClass === 'base' || aDef.shipClass === 'structure') continue;
+          allySumX += a.x;
+          allySumY += a.y;
+          allyCount++;
+        }
+        let enemySumX = 0;
+        let enemySumY = 0;
+        let enemyCount = 0;
+        let nearestEnemyDistSq = Infinity;
+        for (const fac of FACTION_IDS) {
+          if (fac === s.faction) continue;
+          const eList = nonFighterCombatByFaction[fac];
+          for (let ei = 0; ei < eList.length; ei++) {
+            const e = eList[ei];
+            enemySumX += e.x;
+            enemySumY += e.y;
+            enemyCount++;
+            const dx = e.x - s.x;
+            const dy = e.y - s.y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq < nearestEnemyDistSq) nearestEnemyDistSq = dSq;
+          }
+        }
+        if (allyCount > 0 && enemyCount > 0) {
+          const ax = allySumX / allyCount;
+          const ay = allySumY / allyCount;
+          const ex = enemySumX / enemyCount;
+          const ey = enemySumY / enemyCount;
           const awayAngle = Math.atan2(ay - ey, ax - ex);
           const holdDist = 520;
           targetX = Math.max(260, Math.min(WORLD_W - 260, ax + Math.cos(awayAngle) * holdDist));
           targetY = Math.max(260, Math.min(WORLD_H - 260, ay + Math.sin(awayAngle) * holdDist));
           desiredHeading = awayAngle + Math.PI;
           // Actively pull back if an enemy closes in too tightly
-          const nearestEnemyDist = Math.min(...enemies.map((e) => Math.hypot(e.x - s.x, e.y - s.y)));
-          if (nearestEnemyDist < 620) {
+          if (nearestEnemyDistSq < 620 * 620) {
             targetX = Math.max(240, Math.min(WORLD_W - 240, s.x + Math.cos(awayAngle) * 380));
             targetY = Math.max(240, Math.min(WORLD_H - 240, s.y + Math.sin(awayAngle) * 380));
           }
         }
       } else if ((s.order === 'attack' || s.order === 'idle' || s.order === 'defend') && target && target.dyingTimer <= 0) {
         const d = Math.hypot(target.x - s.x, target.y - s.y);
-        if (s.order === 'defend' && Math.hypot(target.x - s.orderX, target.y - s.orderY) > 960) {
+        if (s.order === 'defend' && (target.x - s.orderX) ** 2 + (target.y - s.orderY) ** 2 > 960 * 960) {
           targetX = s.orderX;
           targetY = s.orderY;
         } else if (def.isStarfighter) {
@@ -2345,7 +2812,7 @@ export class BattleSimulation {
             : movingEnemyCap
           : maxSpeed;
 
-      return {
+      const body: MovementBody = {
         id: String(s.id),
         faction: s.faction,
         isFighter: def.isStarfighter,
@@ -2370,43 +2837,19 @@ export class BattleSimulation {
         alt: s.alt,
         speedCap,
       };
-    });
-
-    // Also include static structures/bases as immovable high-mass obstacles so ships steer around them
-    const staticObstacles: MovementBody[] = this.ships
-      .filter((s) => s.dyingTimer <= 0 && UNITS[s.unitId].speed === 0)
-      .map((s) => {
-        const def = UNITS[s.unitId];
-        const dims = shipHullDimensions(def.radius, def.shipClass);
-        return {
-          id: String(s.id),
-          faction: s.faction,
-          isFighter: false,
-          rank: 10,
-          x: s.x,
-          y: s.y,
-          heading: s.angle,
-          speed: 0,
-          vx: 0,
-          vy: 0,
-          halfLength: dims.halfLength,
-          halfWidth: dims.halfWidth,
-          safetyRadius: dims.safetyRadius * 1.15,
-          mass: 100000,
-          maxSpeed: 0,
-          acceleration: 0,
-          deceleration: 0,
-          turnRate: 0,
-          targetX: s.x,
-          targetY: s.y,
-        };
-      });
-
-    const allBodies = [...bodies, ...staticObstacles];
-    for (const b of bodies) {
-      stepMovementBody(b, allBodies, dt, this.worldW, this.worldH);
+      bodies[i] = body;
+      if (!body.isFighter) warshipAndStaticBodies.push(body);
     }
-    resolveHullSeparations(allBodies, 10);
+
+    for (let i = 0; i < staticObstacles.length; i++) {
+      warshipAndStaticBodies.push(staticObstacles[i]);
+    }
+    const allBodies = bodies.concat(staticObstacles);
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      stepMovementBody(b, b.isFighter ? allBodies : warshipAndStaticBodies, dt, this.worldW, this.worldH);
+    }
+    resolveHullSeparations(warshipAndStaticBodies, 10);
 
     // Sync physics back onto ShipEntity instances
     for (let i = 0; i < mobile.length; i++) {
@@ -2425,12 +2868,13 @@ export class BattleSimulation {
   private updateTargeting(s: ShipEntity, def: UnitDef): void {
     const primaryWeapon = WEAPONS[def.hardpoints[0].weaponId];
     const current = this.getShip(s.targetId);
+    const keepRange = Math.max(primaryWeapon.range * 1.4, def.sensorRange * 1.1);
     const keepCurrent =
       current &&
       current.dyingTimer <= 0 &&
       current.faction !== s.faction &&
       (current.detected || this.revealAll) &&
-      Math.hypot(current.x - s.x, current.y - s.y) <= Math.max(primaryWeapon.range * 1.4, def.sensorRange * 1.1);
+      (current.x - s.x) ** 2 + (current.y - s.y) ** 2 <= keepRange * keepRange;
 
     if (s.order === 'attack' && s.orderTargetId !== null) {
       const ordTarget = this.getShip(s.orderTargetId);
@@ -2445,12 +2889,17 @@ export class BattleSimulation {
     let bestId: number | null = null;
     let bestScore = -9999;
     const scanRange = Math.max(def.sensorRange * 1.35, primaryWeapon.range * 1.35, 1300);
+    const scanRangeSq = scanRange * scanRange;
 
-    for (const e of this.ships) {
+    for (let i = 0; i < this.ships.length; i++) {
+      const e = this.ships[i];
       if (e.faction === s.faction || e.dyingTimer > 0) continue;
       if (e.faction !== this.playerFaction && !e.detected && !this.revealAll) continue;
-      const d = Math.hypot(e.x - s.x, e.y - s.y);
-      if (d > scanRange && !def.isStarfighter) continue;
+      const dx = e.x - s.x;
+      const dy = e.y - s.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq > scanRangeSq && !def.isStarfighter) continue;
+      const d = Math.sqrt(dSq);
       const eDef = UNITS[e.unitId];
       let sc = scoreTargetPreference(def, primaryWeapon, eDef, d, e.markedTimer > 0);
       if (s.targetPriority === 'shields' && e.shield > 20) sc += 15;
@@ -2464,11 +2913,15 @@ export class BattleSimulation {
     s.targetId = bestId;
   }
 
-  private updateTurrets(s: ShipEntity, def: UnitDef, dt: number): void {
+  private updateTurrets(
+    s: ShipEntity,
+    def: UnitDef,
+    dt: number,
+    hasAliveCmd: boolean,
+    fightersTargetingCount: Map<number, number>,
+    interceptableProjectiles: Projectile[],
+  ): void {
     const moraleVal = this.morale[s.faction] ?? 100;
-    const hasAliveCmd = this.ships.some(
-      (a) => a.faction === s.faction && a.isCommandShip && a.dyingTimer <= 0
-    );
     const moraleDmgMult =
       moraleVal >= 90 && hasAliveCmd ? 1.08 : moraleVal >= 75 ? 1.0 : moraleVal >= 45 ? 0.9 : 0.8;
     const moraleFireMult =
@@ -2485,7 +2938,8 @@ export class BattleSimulation {
     const cosA = Math.cos(s.angle);
     const sinA = Math.sin(s.angle);
 
-    for (const t of s.turrets) {
+    for (let ti = 0; ti < s.turrets.length; ti++) {
+      const t = s.turrets[ti];
       const weapon = WEAPONS[t.weaponId];
       if (!weapon) continue;
 
@@ -2529,9 +2983,18 @@ export class BattleSimulation {
 
       // Layered Defense Priority 1/2: Point Defense & Flak intercept incoming enemy missiles/torpedoes
       if (weapon.kind === 'pointDefense' || weapon.kind === 'flak') {
-        const missile = this.projectiles.find(
-          (p) => p.interceptable && p.faction !== s.faction && Math.hypot(p.x - wx, p.y - wy) <= weapon.range
-        );
+        const rangeSq = weapon.range * weapon.range;
+        let missile: Projectile | undefined;
+        for (let pi = 0; pi < interceptableProjectiles.length; pi++) {
+          const p = interceptableProjectiles[pi];
+          if (p.hp <= 0 || p.faction === s.faction) continue;
+          const dx = p.x - wx;
+          const dy = p.y - wy;
+          if (dx * dx + dy * dy <= rangeSq) {
+            missile = p;
+            break;
+          }
+        }
         if (missile) {
           t.angle = Math.atan2(missile.y - wy, missile.x - wx);
           t.cooldown = weapon.cooldown;
@@ -2558,22 +3021,26 @@ export class BattleSimulation {
       if (def.isStarfighter && s.rearming) continue;
 
       // Acquire best target within turret range (allowing spotter-assisted fire beyond own sight!)
+      const weaponRangeSq = weapon.range * weapon.range;
       let target = this.getShip(s.targetId);
       if (
         !target ||
         target.dyingTimer > 0 ||
         target.faction === s.faction ||
         (!target.identified && !this.revealAll && target.faction !== this.playerFaction) ||
-        Math.hypot(target.x - wx, target.y - wy) > weapon.range
+        (target.x - wx) ** 2 + (target.y - wy) ** 2 > weaponRangeSq
       ) {
-        let bestD = weapon.range;
+        let bestDSq = weaponRangeSq;
         target = undefined;
-        for (const e of this.ships) {
+        for (let ei = 0; ei < this.ships.length; ei++) {
+          const e = this.ships[ei];
           if (e.faction === s.faction || e.dyingTimer > 0) continue;
           if (e.faction !== this.playerFaction && !e.identified && !this.revealAll) continue;
-          const d = Math.hypot(e.x - wx, e.y - wy);
-          if (d <= bestD) {
-            bestD = d;
+          const dx = e.x - wx;
+          const dy = e.y - wy;
+          const dSq = dx * dx + dy * dy;
+          if (dSq <= bestDSq) {
+            bestDSq = dSq;
             target = e;
           }
         }
@@ -2613,9 +3080,8 @@ export class BattleSimulation {
       if (def.isStarfighter) {
         const tDef = UNITS[target.unitId];
         const maxSwarm = BATTLE_CONFIG.maxFightersAttackingPerShip[tDef.shipClass] ?? 6;
-        const alreadyAttacking = this.ships.filter(
-          (f) => f.id !== s.id && f.faction === s.faction && UNITS[f.unitId].isStarfighter && f.targetId === target.id
-        ).length;
+        const totalOnTarget = fightersTargetingCount.get(target.id) ?? 0;
+        const alreadyAttacking = s.targetId === target.id ? Math.max(0, totalOnTarget - 1) : totalOnTarget;
         if (alreadyAttacking >= maxSwarm) continue;
       }
 
@@ -2827,9 +3293,10 @@ export class BattleSimulation {
   }
 
   private updateProjectiles(dt: number): void {
-    const alive: Projectile[] = [];
+    let write = 0;
 
-    for (const p of this.projectiles) {
+    for (let pi = 0; pi < this.projectiles.length; pi++) {
+      const p = this.projectiles[pi];
       p.life -= dt;
       if (p.life <= 0 || p.hp <= 0) continue;
 
@@ -2856,46 +3323,78 @@ export class BattleSimulation {
       if (p.trail.length > (p.interceptable ? 10 : 4)) p.trail.shift();
 
       let hit = false;
-      for (const s of this.ships) {
-        if (s.faction === p.faction || s.dyingTimer > 0) continue;
-        const r = UNITS[s.unitId].radius;
-        if ((s.x - p.x) ** 2 + (s.y - p.y) ** 2 <= (r + 5) ** 2) {
-          const hitAngle = Math.atan2(p.y - s.y, p.x - s.x);
-          if (weapon.splashRadius > 0) {
-            this.applySplashDamage(p.x, p.y, p.faction, weapon, p.damage, 1, p.sourceId, p.targetPriority);
-            this.rings.push({
-              x: p.x,
-              y: p.y,
-              radius: 4,
-              maxRadius: weapon.splashRadius,
-              color: p.color,
-              life: 0.25,
-              maxLife: 0.25,
-              width: 2,
-            });
-          } else {
-            this.damageShip(s, weapon, p.damage, hitAngle, p.color, p.sourceId, p.targetPriority);
-            if (weapon.kind === 'emp') {
+      // Asteroid Belt rock cover: solid boulders can block incoming ballistic/plasma/missile shots
+      for (let ti = 0; ti < this.terrain.length; ti++) {
+        const tf = this.terrain[ti];
+        if (tf.kind !== 'asteroid_belt' || !tf.rocks) continue;
+        const bdx = p.x - tf.x;
+        const bdy = p.y - tf.y;
+        const bound = tf.halfLength + 60;
+        if (bdx * bdx + bdy * bdy > bound * bound) continue;
+        for (let ri = 0; ri < tf.rocks.length; ri++) {
+          const rk = tf.rocks[ri];
+          const rdx = p.x - rk.x;
+          const rdy = p.y - rk.y;
+          const rr = rk.radius * 0.88;
+          if (rdx * rdx + rdy * rdy <= rr * rr) {
+            // Guided missiles weave around boulders half the time; unguided fire impacts rock
+            if (p.interceptable && ((p.id + ri) % 2 === 0)) continue;
+            this.spawnParticle(p.x, p.y, (Math.random() - 0.5) * 75, (Math.random() - 0.5) * 75, 4.5, '#cbd5e1', 0.3, 0.9);
+            this.spawnParticle(p.x, p.y, -p.vx * 0.08, -p.vy * 0.08, 3.5, '#f97316', 0.24, 0.95);
+            hit = true;
+            break;
+          }
+        }
+        if (hit) break;
+      }
+
+      if (!hit) {
+        for (let si = 0; si < this.ships.length; si++) {
+          const s = this.ships[si];
+          if (s.faction === p.faction || s.dyingTimer > 0) continue;
+          const r = UNITS[s.unitId].radius + 5;
+          const dx = s.x - p.x;
+          const dy = s.y - p.y;
+          if (dx * dx + dy * dy <= r * r) {
+            const hitAngle = Math.atan2(p.y - s.y, p.x - s.x);
+            if (weapon.splashRadius > 0) {
+              this.applySplashDamage(p.x, p.y, p.faction, weapon, p.damage, 1, p.sourceId, p.targetPriority);
               this.rings.push({
                 x: p.x,
                 y: p.y,
-                radius: 3,
-                maxRadius: 24,
-                color: p.color || '#a855f7',
-                life: 0.26,
-                maxLife: 0.26,
-                width: 2.2,
+                radius: 4,
+                maxRadius: weapon.splashRadius,
+                color: p.color,
+                life: 0.25,
+                maxLife: 0.25,
+                width: 2,
               });
+            } else {
+              this.damageShip(s, weapon, p.damage, hitAngle, p.color, p.sourceId, p.targetPriority);
+              if (weapon.kind === 'emp') {
+                this.rings.push({
+                  x: p.x,
+                  y: p.y,
+                  radius: 3,
+                  maxRadius: 24,
+                  color: p.color || '#a855f7',
+                  life: 0.26,
+                  maxLife: 0.26,
+                  width: 2.2,
+                });
+              }
             }
+            hit = true;
+            break;
           }
-          hit = true;
-          break;
         }
       }
-      if (!hit) alive.push(p);
+      if (!hit) {
+        this.projectiles[write++] = p;
+      }
     }
 
-    this.projectiles = alive;
+    this.projectiles.length = write;
   }
 
   private applySplashDamage(
@@ -2909,11 +3408,16 @@ export class BattleSimulation {
     targetPriority?: SubsystemTargetPriority
   ): void {
     const r = weapon.splashRadius;
-    for (const s of this.ships) {
+    for (let i = 0; i < this.ships.length; i++) {
+      const s = this.ships[i];
       if (s.faction === sourceFaction || s.dyingTimer > 0) continue;
-      const d = Math.hypot(s.x - x, s.y - y);
-      if (d <= r + UNITS[s.unitId].radius) {
-        const falloff = Math.max(0.35, 1 - d / (r + UNITS[s.unitId].radius + 10));
+      const maxD = r + UNITS[s.unitId].radius;
+      const dx = s.x - x;
+      const dy = s.y - y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= maxD * maxD) {
+        const d = Math.sqrt(dSq);
+        const falloff = Math.max(0.35, 1 - d / (maxD + 10));
         this.damageShip(
           s,
           weapon,
@@ -2950,7 +3454,8 @@ export class BattleSimulation {
 
     // 2. Nearby friendly ship protected behind a Providence forward shield wall
     if (!protector) {
-      for (const s of this.ships) {
+      for (let i = 0; i < this.ships.length; i++) {
+        const s = this.ships[i];
         if (
           s.faction !== target.faction ||
           s.id === target.id ||
@@ -2963,8 +3468,7 @@ export class BattleSimulation {
         }
         const dx = target.x - s.x;
         const dy = target.y - s.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > 275) continue;
+        if (dx * dx + dy * dy > 275 * 275) continue;
 
         const atkFromProv = Math.atan2(attackerY - s.y, attackerX - s.x);
         const atkInFront = Math.abs(normalizeAngle(atkFromProv - s.angle)) <= 1.42;
@@ -3395,7 +3899,8 @@ export class BattleSimulation {
   }
 
   private updateVisualFX(dt: number): void {
-    for (const p of this.particles) {
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
       if (!p.active) continue;
       p.life -= dt;
       if (p.life <= 0) {
@@ -3408,37 +3913,56 @@ export class BattleSimulation {
       p.vy *= 0.96;
     }
 
-    this.beams = this.beams.filter((b) => {
+    let w = 0;
+    for (let i = 0; i < this.beams.length; i++) {
+      const b = this.beams[i];
       b.life -= dt;
-      return b.life > 0;
-    });
+      if (b.life > 0) this.beams[w++] = b;
+    }
+    this.beams.length = w;
 
-    this.rings = this.rings.filter((r) => {
+    w = 0;
+    for (let i = 0; i < this.rings.length; i++) {
+      const r = this.rings[i];
       r.life -= dt;
-      const t = 1 - r.life / r.maxLife;
-      r.radius = r.maxRadius * (1 - (1 - t) * (1 - t));
-      return r.life > 0;
-    });
+      if (r.life > 0) {
+        const t = 1 - r.life / r.maxLife;
+        r.radius = r.maxRadius * (1 - (1 - t) * (1 - t));
+        this.rings[w++] = r;
+      }
+    }
+    this.rings.length = w;
 
-    this.ripples = this.ripples.filter((rp) => {
+    w = 0;
+    for (let i = 0; i < this.ripples.length; i++) {
+      const rp = this.ripples[i];
       rp.life -= dt;
-      return rp.life > 0;
-    });
+      if (rp.life > 0) this.ripples[w++] = rp;
+    }
+    this.ripples.length = w;
 
-    this.orderPings = this.orderPings.filter((o) => {
+    w = 0;
+    for (let i = 0; i < this.orderPings.length; i++) {
+      const o = this.orderPings[i];
       o.life -= dt;
-      return o.life > 0;
-    });
+      if (o.life > 0) this.orderPings[w++] = o;
+    }
+    this.orderPings.length = w;
 
-    this.debris = this.debris.filter((d) => {
+    w = 0;
+    for (let i = 0; i < this.debris.length; i++) {
+      const d = this.debris[i];
       d.life -= dt;
-      d.x += d.vx * dt;
-      d.y += d.vy * dt;
-      d.vx *= 0.985;
-      d.vy *= 0.985;
-      d.angle += d.spin * dt;
-      return d.life > 0;
-    });
+      if (d.life > 0) {
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.vx *= 0.985;
+        d.vy *= 0.985;
+        d.angle += d.spin * dt;
+        this.debris[w++] = d;
+      }
+    }
+    this.debris.length = w;
   }
 
   private checkWinCondition(realDt: number): void {
@@ -3631,6 +4155,7 @@ export class BattleSimulation {
       });
     }
     this.ships = kept;
+    this.rebuildShipIndex();
     this.winner = winFaction;
     this.recordBattleLog(true);
     if (winFaction === this.playerFaction) audio.playVictory();

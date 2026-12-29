@@ -523,7 +523,16 @@ export class StrategicAI {
         : 5;
 
       if (fleet.ships.length < minAttackShips) {
-        summary = `Massing fleet (${fleet.ships.length}/${minAttackShips})`;
+        const hasHostileNeighbor = secDef.neighbors.some((nb) => {
+          const own = state.sectors[nb]?.owner;
+          return own !== null && own !== aiFaction;
+        });
+        if (hasHostileNeighbor) {
+          fleet.blockading = true;
+          summary = `Blockading lanes from ${secDef.name}`;
+        } else {
+          summary = `Massing fleet (${fleet.ships.length}/${minAttackShips})`;
+        }
         continue;
       }
 

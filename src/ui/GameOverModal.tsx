@@ -56,8 +56,8 @@ export function GameOverModal({
   const hostileCasualties = summary?.casualties.filter((c) => c.faction !== playerFaction) ?? [];
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
-      <div className="hud-panel-strong max-w-xl w-full p-6 text-center max-h-[92vh] overflow-y-auto hud-scroll">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-2.5 sm:p-4">
+      <div className="hud-panel-strong max-w-xl w-full p-4 sm:p-6 text-center max-h-[92dvh] overflow-y-auto hud-scroll">
         <div
           className={`text-xs uppercase tracking-[0.26em] mb-1 ${
             victory ? 'text-emerald-300' : 'text-red-400'
@@ -65,11 +65,11 @@ export function GameOverModal({
         >
           {isCampaignEnd ? 'Galactic War Concluded' : isCampaignBattle ? 'Sector Engagement Complete' : 'Skirmish Complete'}
         </div>
-        <h2 className="text-3xl font-bold uppercase tracking-wider text-slate-50">
+        <h2 className="text-2xl sm:text-3xl font-bold uppercase tracking-wider text-slate-50">
           {victory ? 'Victory' : 'Defeat'}
         </h2>
 
-        <div className={`grid ${summary ? 'grid-cols-4' : 'grid-cols-3'} gap-3 my-5 py-3.5 border-y border-slate-800 font-mono-hud`}>
+        <div className={`grid ${summary ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-3 my-4 sm:my-5 py-3.5 border-y border-slate-800 font-mono-hud`}>
           <div>
             <div className="text-[10px] uppercase text-slate-400">Duration</div>
             <div className="text-lg font-semibold text-slate-100">{mins}:{secs}</div>
@@ -108,7 +108,7 @@ export function GameOverModal({
                     return (
                       <div
                         key={`${m.shipId}_${idx}`}
-                        className="flex items-center justify-between gap-3 px-2.5 py-1.5 border border-slate-800 bg-slate-900/65 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-2.5 py-1.5 border border-slate-800 bg-slate-900/65 text-xs"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="font-mono-hud text-[10px] text-slate-500 w-4">#{idx + 1}</span>
@@ -136,7 +136,7 @@ export function GameOverModal({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="border border-slate-800 bg-slate-900/50 p-2.5">
                 <div className="text-[10px] font-mono-hud uppercase tracking-wider text-red-300/90 mb-1.5">
                   Allied Losses
@@ -176,7 +176,7 @@ export function GameOverModal({
           </div>
         )}
 
-        <div className="flex items-center justify-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
           <button
             type="button"
             data-start="true"

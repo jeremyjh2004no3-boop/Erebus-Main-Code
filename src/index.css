@@ -25,10 +25,14 @@
   body,
   #root {
     width: 100%;
+    height: 100dvh;
     height: 100%;
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
     background-color: var(--bg-void);
     font-family: var(--font-display);
   }
@@ -169,6 +173,20 @@
   background: #38bdf8;
   border: 2px solid #0b101b;
   box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+
+@media (pointer: coarse) {
+  .aaa-slider {
+    height: 10px;
+  }
+  .aaa-slider::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+  .aaa-slider::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
 }
 
 /* ============================================================================
@@ -365,6 +383,13 @@
 
 .poster-divider-glow {
   animation: poster-drift 4.8s ease-in-out infinite;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .hud-scan-panel::after {
+    animation: none !important;
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

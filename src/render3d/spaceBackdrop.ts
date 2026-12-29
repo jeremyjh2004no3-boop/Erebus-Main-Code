@@ -37,8 +37,8 @@ function hashString(s: string): number {
 }
 
 /**
- * Generates a distinct, harmonious, readability-safe deep-space palette for every sector.
- * All emission levels stay below UnrealBloom's threshold so ships, tracers, and HUD pop clearly.
+ * Deep-space sector palette tuned for high contrast so white star dots and ships
+ * read sharply against a dark, atmospheric 3D cosmos.
  */
 export function getSpacePaletteForSector(
   sectorId: string | null | undefined,
@@ -49,12 +49,10 @@ export function getSpacePaletteForSector(
   const seed = (isDeepSpace ? 9127 : hashString(sid)) ^ (Math.round(planetHue) * 131);
   const rand = mulberry32(seed);
 
-  // Tilt the Milky Way galactic band uniquely per sector
   const tiltX = (rand() - 0.5) * 0.95 + 0.34;
   const tiltZ = (rand() - 0.5) * 0.85 - 0.18;
   const bandNormal = new THREE.Vector3(tiltX, 1.0, tiltZ).normalize();
 
-  // Pick a core direction lying roughly along the tilted galactic plane
   const coreAngle = rand() * Math.PI * 2;
   const ref = new THREE.Vector3(Math.cos(coreAngle), 0, Math.sin(coreAngle));
   const coreDir = ref
@@ -64,18 +62,18 @@ export function getSpacePaletteForSector(
 
   if (isDeepSpace) {
     return {
-      voidTop: new THREE.Color(0x02040a),
-      voidBottom: new THREE.Color(0x040710),
-      nebulaPrimary: new THREE.Color().setHSL(222 / 360, 0.52, 0.24),
-      nebulaSecondary: new THREE.Color().setHSL(258 / 360, 0.42, 0.18),
-      coreColor: new THREE.Color(0x88b4e8),
+      voidTop: new THREE.Color(0x010308),
+      voidBottom: new THREE.Color(0x03060d),
+      nebulaPrimary: new THREE.Color().setHSL(222 / 360, 0.5, 0.16),
+      nebulaSecondary: new THREE.Color().setHSL(258 / 360, 0.4, 0.12),
+      coreColor: new THREE.Color(0x6e9ed8),
       bandNormal,
       coreDir,
-      bandIntensity: 0.58,
-      nebulaIntensity: 0.45,
-      dustLaneStrength: 0.72,
-      sunColor: 0xfff4e0,
-      sunGlowColor: 0x99ccff,
+      bandIntensity: 0.42,
+      nebulaIntensity: 0.32,
+      dustLaneStrength: 0.78,
+      sunColor: 0xfff6e5,
+      sunGlowColor: 0x8bc2ff,
       showDistantSun: true,
       seed,
     };
@@ -83,16 +81,16 @@ export function getSpacePaletteForSector(
 
   if (sid === 'erebus_core') {
     return {
-      voidTop: new THREE.Color(0x030208),
-      voidBottom: new THREE.Color(0x07030b),
-      nebulaPrimary: new THREE.Color(0x52205e),
-      nebulaSecondary: new THREE.Color(0x8c3a22),
-      coreColor: new THREE.Color(0xd97d42),
+      voidTop: new THREE.Color(0x020106),
+      voidBottom: new THREE.Color(0x050209),
+      nebulaPrimary: new THREE.Color(0x3f174a),
+      nebulaSecondary: new THREE.Color(0x6c2b18),
+      coreColor: new THREE.Color(0xc46b38),
       bandNormal,
       coreDir,
-      bandIntensity: 0.72,
-      nebulaIntensity: 0.78,
-      dustLaneStrength: 0.86,
+      bandIntensity: 0.54,
+      nebulaIntensity: 0.52,
+      dustLaneStrength: 0.88,
       sunColor: 0xffd2a0,
       sunGlowColor: 0xff6b2b,
       showDistantSun: false,
@@ -102,16 +100,16 @@ export function getSpacePaletteForSector(
 
   if (sid === 'helios_drift') {
     return {
-      voidTop: new THREE.Color(0x050408),
-      voidBottom: new THREE.Color(0x0c0705),
-      nebulaPrimary: new THREE.Color(0x6e3a18),
-      nebulaSecondary: new THREE.Color(0x28385c),
-      coreColor: new THREE.Color(0xffbd6b),
+      voidTop: new THREE.Color(0x030206),
+      voidBottom: new THREE.Color(0x080403),
+      nebulaPrimary: new THREE.Color(0x562b12),
+      nebulaSecondary: new THREE.Color(0x1c2b48),
+      coreColor: new THREE.Color(0xeeaa5c),
       bandNormal,
       coreDir,
-      bandIntensity: 0.68,
-      nebulaIntensity: 0.72,
-      dustLaneStrength: 0.68,
+      bandIntensity: 0.5,
+      nebulaIntensity: 0.48,
+      dustLaneStrength: 0.72,
       sunColor: 0xfff1c4,
       sunGlowColor: 0xff9a3c,
       showDistantSun: false,
@@ -119,24 +117,23 @@ export function getSpacePaletteForSector(
     };
   }
 
-  // Standard orbital sector: harmonize sector hue with an analog/complementary gas accent
   const h1 = ((planetHue % 360) + 360) % 360;
   const h2 = (h1 + 52 + Math.round(rand() * 34)) % 360;
   const hCore = (h1 > 160 && h1 < 280 ? 32 : 210) + (rand() - 0.5) * 18;
   const isWarm = h1 < 65 || h1 > 300;
 
   return {
-    voidTop: new THREE.Color().setHSL(h1 / 360, 0.35, 0.018),
-    voidBottom: new THREE.Color().setHSL(h2 / 360, 0.32, 0.032),
-    nebulaPrimary: new THREE.Color().setHSL(h1 / 360, 0.56, 0.25),
-    nebulaSecondary: new THREE.Color().setHSL(h2 / 360, 0.48, 0.22),
-    coreColor: new THREE.Color().setHSL(((hCore % 360) + 360) % 360 / 360, 0.55, 0.56),
+    voidTop: new THREE.Color().setHSL(h1 / 360, 0.34, 0.012),
+    voidBottom: new THREE.Color().setHSL(h2 / 360, 0.32, 0.022),
+    nebulaPrimary: new THREE.Color().setHSL(h1 / 360, 0.52, 0.16),
+    nebulaSecondary: new THREE.Color().setHSL(h2 / 360, 0.46, 0.14),
+    coreColor: new THREE.Color().setHSL(((hCore % 360) + 360) % 360 / 360, 0.5, 0.44),
     bandNormal,
     coreDir,
-    bandIntensity: 0.68,
-    nebulaIntensity: 0.68,
-    dustLaneStrength: 0.76,
-    sunColor: isWarm ? 0xfff0d4 : 0xf4f8ff,
+    bandIntensity: 0.48,
+    nebulaIntensity: 0.46,
+    dustLaneStrength: 0.78,
+    sunColor: isWarm ? 0xfff2da : 0xf6faff,
     sunGlowColor: isWarm ? 0xffb86c : 0x8fd0ff,
     showDistantSun: true,
     seed,
@@ -144,11 +141,10 @@ export function getSpacePaletteForSector(
 }
 
 /**
- * Procedural deep-space sky dome with tilted Milky Way band, domain-warped FBM emission
- * nebulae, warm galactic core bulge, dark absorption dust lanes, and anti-banding dither.
+ * Procedural deep-space sky dome kept dark and crisp so 3D stars and distant worlds pop with strong depth.
  */
 export function createSpaceSkyDome(palette: SpaceBackdropPalette): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(28000, 48, 32);
+  const geo = new THREE.SphereGeometry(29000, 48, 32);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uVoidTop: { value: palette.voidTop.clone() },
@@ -161,7 +157,13 @@ export function createSpaceSkyDome(palette: SpaceBackdropPalette): THREE.Mesh {
       uBandIntensity: { value: palette.bandIntensity },
       uNebulaIntensity: { value: palette.nebulaIntensity },
       uDustStrength: { value: palette.dustLaneStrength },
-      uSeedOffset: { value: new THREE.Vector3((palette.seed % 97) * 0.73, ((palette.seed >> 4) % 89) * 0.61, ((palette.seed >> 8) % 83) * 0.59) },
+      uSeedOffset: {
+        value: new THREE.Vector3(
+          (palette.seed % 97) * 0.73,
+          ((palette.seed >> 4) % 89) * 0.61,
+          ((palette.seed >> 8) % 83) * 0.59
+        ),
+      },
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -186,7 +188,6 @@ export function createSpaceSkyDome(palette: SpaceBackdropPalette): THREE.Mesh {
       uniform float uTime;
       varying vec3 vDir;
 
-      // Fast NaN-safe 3D value noise & FBM
       float hash31(vec3 p) {
         p = fract(p * 0.1031);
         p += dot(p, p.yzx + 33.33);
@@ -230,12 +231,10 @@ export function createSpaceSkyDome(palette: SpaceBackdropPalette): THREE.Mesh {
         vec3 nBand = normalize(uBandNormal + vec3(0.0001));
         vec3 nCore = normalize(uCoreDir + vec3(0.0001));
 
-        // Rich void vertical gradient
         float upMix = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
         vec3 col = mix(uVoidBottom, uVoidTop, smoothstep(0.08, 0.92, upMix));
 
-        // Slow subtle warp coordinates for organic filament depth
-        vec3 sampleP = d * 2.6 + uSeedOffset;
+        vec3 sampleP = d * 2.7 + uSeedOffset;
         vec3 warp = vec3(
           fbm4(sampleP + vec3(0.0, 3.1, 1.7)),
           fbm4(sampleP + vec3(5.2, 1.3, 8.3)),
@@ -245,44 +244,38 @@ export function createSpaceSkyDome(palette: SpaceBackdropPalette): THREE.Mesh {
         float nB = fbm4(sampleP * 1.85 - warp * 1.2 + vec3(4.1, 2.3, 6.2));
         float fine = noise3(d * 18.0 + uSeedOffset + warp * 2.0);
 
-        // Tilted Milky Way / galactic plane mask
         float planeDist = abs(dot(d, nBand) + (warp.x - 0.5) * 0.14);
-        float bandWide = exp(-pow(planeDist * 3.1, 2.0));
-        float bandCore = exp(-pow(planeDist * 8.2, 2.0));
-        float coreAlign = pow(max(0.0, dot(d, nCore)), 3.2);
+        float bandWide = exp(-pow(planeDist * 3.3, 2.0));
+        float bandCore = exp(-pow(planeDist * 8.6, 2.0));
+        float coreAlign = pow(max(0.0, dot(d, nCore)), 3.4);
 
-        // Faint wide cosmic gas veil across the entire celestial sphere
-        float globalWisps = smoothstep(0.34, 0.86, nA) * 0.42 + smoothstep(0.46, 0.92, nB) * 0.28;
+        // Subtle localized gas wisps (kept dark so stars & 3D depth stand out)
+        float globalWisps = smoothstep(0.42, 0.88, nA) * 0.34 + smoothstep(0.50, 0.94, nB) * 0.22;
         vec3 gasColor = mix(uNebulaA, uNebulaB, smoothstep(0.3, 0.72, nB));
-        col += gasColor * globalWisps * uNebulaIntensity * 0.34;
+        col += gasColor * globalWisps * uNebulaIntensity * 0.26;
 
-        // Luminous Milky Way dust ribbon with warm core bulge
-        float shimmer = 0.96 + 0.04 * sin(uTime * 0.08 + nA * 6.0);
-        float bandGlow = bandWide * (0.35 + 0.85 * smoothstep(0.26, 0.82, nA));
-        col += mix(uNebulaA * 0.85, uCoreColor * 0.62, bandCore * 0.68) * bandGlow * uBandIntensity * 0.52 * shimmer;
-        col += uCoreColor * (bandCore * coreAlign * 0.48 + bandWide * coreAlign * 0.22) * uBandIntensity;
+        // Milky Way galactic ribbon & core glow
+        float shimmer = 0.97 + 0.03 * sin(uTime * 0.08 + nA * 6.0);
+        float bandGlow = bandWide * (0.3 + 0.85 * smoothstep(0.28, 0.84, nA));
+        col += mix(uNebulaA * 0.8, uCoreColor * 0.58, bandCore * 0.65) * bandGlow * uBandIntensity * 0.45 * shimmer;
+        col += uCoreColor * (bandCore * coreAlign * 0.42 + bandWide * coreAlign * 0.18) * uBandIntensity;
 
-        // Secondary ionized filament highlights (hydrogen / oxygen wisps)
-        float filA = smoothstep(0.48, 0.88, nA * 0.75 + fine * 0.25);
-        float filB = smoothstep(0.52, 0.92, nB * 0.8 + fine * 0.2);
-        col += uNebulaA * filA * bandWide * uNebulaIntensity * 0.42;
-        col += uNebulaB * filB * (0.28 + bandWide * 0.72) * uNebulaIntensity * 0.36;
+        float filA = smoothstep(0.50, 0.90, nA * 0.75 + fine * 0.25);
+        float filB = smoothstep(0.54, 0.92, nB * 0.8 + fine * 0.2);
+        col += uNebulaA * filA * bandWide * uNebulaIntensity * 0.32;
+        col += uNebulaB * filB * (0.2 + bandWide * 0.8) * uNebulaIntensity * 0.28;
 
-        // Dark cosmic absorption dust lanes carving dramatic rifts across the bright band
-        float dustNoise = fbm4(sampleP * 2.55 + warp * 1.9 + vec3(9.4, 1.8, 3.7));
-        float dustRift = smoothstep(0.42, 0.74, dustNoise) * exp(-pow((planeDist - 0.02 * (warp.y - 0.5)) * 10.5, 2.0));
-        col *= 1.0 - dustRift * uDustStrength * 0.68;
+        // Dark dust rifts
+        float dustNoise = fbm4(sampleP * 2.6 + warp * 1.9 + vec3(9.4, 1.8, 3.7));
+        float dustRift = smoothstep(0.40, 0.72, dustNoise) * exp(-pow((planeDist - 0.02 * (warp.y - 0.5)) * 10.5, 2.0));
+        col *= 1.0 - dustRift * uDustStrength * 0.74;
 
-        // Subtle unresolved micro-star dust speckle inside the galactic plane
-        float micro = pow(max(0.0, noise3(d * 95.0 + uSeedOffset)), 16.0);
-        col += mix(vec3(0.75, 0.84, 1.0), uCoreColor, 0.4) * micro * (bandWide * 0.65 + 0.08) * 0.55;
+        // Tiny resolved white starlight specks embedded in the far sky
+        float pinpoint = smoothstep(0.86, 0.96, noise3(d * 210.0 + uSeedOffset));
+        col += vec3(0.88, 0.93, 1.0) * pinpoint * (0.18 + bandWide * 0.38);
 
-        // Anti-banding triangular-ish hash dither
-        float dith = (hash31(d * 1024.0) - 0.5) * 0.004;
-        col = max(vec3(0.0), col + dith);
-
-        // Clamp strictly below UnrealBloom threshold so the skybox never blooms into fog
-        col = min(col, vec3(0.68));
+        float dith = (hash31(d * 1024.0) - 0.5) * 0.003;
+        col = min(max(vec3(0.0), col + dith), vec3(0.48));
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -298,15 +291,15 @@ export function createSpaceSkyDome(palette: SpaceBackdropPalette): THREE.Mesh {
 }
 
 /**
- * Multi-layered realistic starfield rendered with custom circular soft-halo shader sprites,
- * spectral O/B/A/F/G/K/M color temperatures, rare 4-point hero diffraction spikes,
- * gentle twinkling, and natural clustering along the tilted galactic plane.
+ * Multi-depth 3D parallax starfield anchored in world space (NOT glued to the camera) so panning,
+ * zooming, and orbiting creates unmistakable 3D depth separation between close, mid, and far stars.
+ * Renders crisp bright white dots with spectral blue/gold tints and subtle twinkling.
  */
 export function createLayeredStarfield(
   count: number,
   palette: SpaceBackdropPalette,
-  innerRadius = 7000,
-  outerRadius = 23500
+  innerRadius = 3800,
+  outerRadius = 21000
 ): THREE.Points {
   const rand = mulberry32(palette.seed ^ 0x5f3759df);
   const positions = new Float32Array(count * 3);
@@ -315,30 +308,28 @@ export function createLayeredStarfield(
   const phases = new Float32Array(count);
   const spikes = new Float32Array(count);
 
-  // Build orthonormal basis for the tilted galactic plane so dense stars align with the Milky Way band
   const n = palette.bandNormal.clone().normalize();
   const helper = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
   const u = new THREE.Vector3().crossVectors(helper, n).normalize();
   const v = new THREE.Vector3().crossVectors(n, u).normalize();
 
-  // Realistic stellar temperature palette
+  // Weighted heavily toward pure bright white dots with subtle realistic warm/cool star tints
   const paletteCols = [
-    new THREE.Color(0x9bc4ff), // O/B blue giant
-    new THREE.Color(0xcde2ff), // A blue-white
-    new THREE.Color(0xf6f8ff), // F pure white
-    new THREE.Color(0xfff4d6), // G yellow-white
-    new THREE.Color(0xffd7a3), // K warm gold
-    new THREE.Color(0xffb482), // M soft orange-red
+    new THREE.Color(0xffffff), // pure white (majority)
+    new THREE.Color(0xf4f8ff), // crisp white-blue
+    new THREE.Color(0xdbeaff), // cool blue-white
+    new THREE.Color(0xfff8ea), // warm white
+    new THREE.Color(0xffe4b8), // gold accent
+    new THREE.Color(0xb8d6ff), // O/B blue accent
   ];
   const tmp = new THREE.Color();
   const dir = new THREE.Vector3();
 
   for (let i = 0; i < count; i++) {
-    const inBand = rand() < 0.44;
+    const inBand = rand() < 0.36;
     if (inBand) {
-      // Gaussian-like spread around the tilted galactic plane
       const lon = rand() * Math.PI * 2;
-      const lat = (rand() + rand() + rand() - 1.5) * 0.24;
+      const lat = (rand() + rand() + rand() - 1.5) * 0.25;
       const cLat = Math.cos(lat);
       dir
         .copy(u)
@@ -356,40 +347,43 @@ export function createLayeredStarfield(
       );
     }
 
-    const r = innerRadius + rand() * (outerRadius - innerRadius);
+    // Spread across multiple 3D radial shells (close, mid, deep) for strong 3D parallax
+    const depthRoll = rand();
+    const tR = depthRoll < 0.22 ? rand() * 0.28 : depthRoll < 0.62 ? 0.28 + rand() * 0.38 : 0.66 + rand() * 0.34;
+    const r = innerRadius + tR * (outerRadius - innerRadius);
     positions[i * 3] = dir.x * r;
     positions[i * 3 + 1] = dir.y * r;
     positions[i * 3 + 2] = dir.z * r;
 
-    // Spectral pick weighted toward crisp white/blue-white with warm accents
+    // 72% crisp white / white-blue dots, 28% subtle spectral warm/cool stars
     const pRoll = rand();
-    const cIdx = pRoll < 0.14 ? 0 : pRoll < 0.34 ? 1 : pRoll < 0.62 ? 2 : pRoll < 0.80 ? 3 : pRoll < 0.93 ? 4 : 5;
+    const cIdx = pRoll < 0.48 ? 0 : pRoll < 0.72 ? 1 : pRoll < 0.82 ? 2 : pRoll < 0.90 ? 3 : pRoll < 0.96 ? 4 : 5;
     tmp.copy(paletteCols[cIdx]);
 
     const tier = rand();
     let bright: number;
-    let sz: number;
+    let worldSize: number;
     let spike = 0;
 
-    if (tier > 0.986) {
-      // Rare bright hero beacon stars with crisp subtle diffraction spikes
-      bright = 0.95 + rand() * 0.2;
-      sz = 18 + rand() * 14;
+    if (tier > 0.985) {
+      // Hero bright stars with clean 4-point sparkle
+      bright = 1.0;
+      worldSize = 68 + rand() * 44;
       spike = 1.0;
-    } else if (tier > 0.88) {
-      // Mid-bright landmark stars
-      bright = 0.72 + rand() * 0.28;
-      sz = 6.5 + rand() * 5.0;
+    } else if (tier > 0.82) {
+      // Medium crisp white stars
+      bright = 0.88 + rand() * 0.14;
+      worldSize = 30 + rand() * 20;
     } else {
-      // Dense crisp background dust stars
-      bright = 0.28 + rand() * 0.44;
-      sz = 1.6 + rand() * 3.0;
+      // Crisp white background pinpoint dots
+      bright = 0.65 + rand() * 0.35;
+      worldSize = 15 + rand() * 14;
     }
 
     colors[i * 3] = tmp.r * bright;
     colors[i * 3 + 1] = tmp.g * bright;
     colors[i * 3 + 2] = tmp.b * bright;
-    sizes[i] = sz;
+    sizes[i] = worldSize;
     phases[i] = rand() * Math.PI * 2;
     spikes[i] = spike;
   }
@@ -418,12 +412,14 @@ export function createLayeredStarfield(
       varying float vTwinkle;
       void main() {
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        float tw = 0.86 + 0.14 * sin(uTime * (0.9 + fract(aPhase) * 1.4) + aPhase * 6.2831);
+        float tw = 0.88 + 0.12 * sin(uTime * (1.1 + fract(aPhase) * 1.5) + aPhase * 6.2831);
         vColor = aColor;
         vSpike = aSpike;
         vTwinkle = tw;
-        float ptSize = aSize * uPixelRatio * (0.92 + 0.08 * tw);
-        gl_PointSize = clamp(ptSize, 1.2, 42.0);
+        // True 3D perspective size attenuation so closer stars read larger and shift faster!
+        float viewDist = max(250.0, -mvPosition.z);
+        float atten = aSize * (2200.0 / viewDist) * uPixelRatio;
+        gl_PointSize = clamp(atten * (0.94 + 0.06 * tw), 1.8, 30.0);
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -436,24 +432,22 @@ export function createLayeredStarfield(
         float d = length(p) * 2.0;
         if (d > 1.0) discard;
 
-        // Sharp pinhole core + smooth airy scattering halo
-        float core = exp(-d * d * 16.0);
-        float halo = pow(max(0.0, 1.0 - d), 2.8) * 0.42;
-        float alpha = core + halo;
+        // Crisp solid white circular star dot with soft anti-aliased edge
+        float dotCore = smoothstep(0.95, 0.25, d);
+        float halo = pow(max(0.0, 1.0 - d), 2.4) * 0.35;
+        float alpha = clamp(dotCore + halo, 0.0, 1.0);
 
-        // Rare subtle 4-point diffraction spike on hero beacon stars
         if (vSpike > 0.5) {
           float ax = abs(p.x);
           float ay = abs(p.y);
-          float sx = exp(-ay * 52.0) * pow(max(0.0, 1.0 - ax * 2.05), 1.6);
-          float sy = exp(-ax * 52.0) * pow(max(0.0, 1.0 - ay * 2.05), 1.6);
-          alpha += (sx + sy) * 0.58;
+          float sx = exp(-ay * 44.0) * pow(max(0.0, 1.0 - ax * 2.05), 1.5);
+          float sy = exp(-ax * 44.0) * pow(max(0.0, 1.0 - ay * 2.05), 1.5);
+          alpha = clamp(alpha + (sx + sy) * 0.65, 0.0, 1.0);
         }
 
-        vec3 col = mix(vColor, vec3(1.0), core * 0.45) * vTwinkle;
-        // Clamp below bloom runaway while keeping bright hero stars sparkling
-        col = min(col, vec3(1.15));
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+        vec3 col = mix(vColor, vec3(1.0), dotCore * 0.65) * vTwinkle;
+        col = min(col, vec3(1.22));
+        gl_FragColor = vec4(col, alpha);
       }
     `,
     transparent: true,
@@ -468,11 +462,56 @@ export function createLayeredStarfield(
   return points;
 }
 
+/**
+ * Generates crisp pure-white 3D pinpoint star dots distributed across a huge 3D volume around
+ * and beneath the battlefield using Three.js native PointsMaterial for crisp anti-aliased dots
+ * and unmistakable 3D parallax during camera pans and orbits.
+ */
+export function createCrispWhiteStarDots(
+  count: number,
+  seed = 7071,
+  innerRadius = 2800,
+  outerRadius = 15500
+): THREE.Points {
+  const rand = mulberry32(seed);
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+
+  for (let i = 0; i < count; i++) {
+    const r = innerRadius + Math.pow(rand(), 0.72) * (outerRadius - innerRadius);
+    const theta = rand() * Math.PI * 2;
+    const phi = Math.acos(2 * rand() - 1);
+    positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = r * Math.cos(phi);
+    positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+
+    const b = 0.76 + rand() * 0.24;
+    colors[i * 3] = b;
+    colors[i * 3 + 1] = b;
+    colors[i * 3 + 2] = Math.min(1, b * 1.03);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.PointsMaterial({
+    size: 20,
+    sizeAttenuation: true,
+    vertexColors: true,
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.94,
+    depthWrite: false,
+    fog: false,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.renderOrder = -93;
+  pts.frustumCulled = false;
+  return pts;
+}
+
 const nebulaRibbonCache = new Map<number, THREE.CanvasTexture>();
 
-/**
- * Generates a soft wispy multi-octave nebula cloud sprite texture (cached) to replace flat circles.
- */
 export function getNebulaRibbonTexture(variant = 0): THREE.CanvasTexture {
   const key = variant % 3;
   const existing = nebulaRibbonCache.get(key);
@@ -486,7 +525,6 @@ export function getNebulaRibbonTexture(variant = 0): THREE.CanvasTexture {
   const img = ctx.createImageData(size, size);
   const rand = mulberry32(8801 + key * 317);
 
-  // Small precomputed lattice for smooth fast 2D noise
   const gridN = 16;
   const grid = new Float32Array(gridN * gridN);
   for (let i = 0; i < grid.length; i++) grid[i] = rand();
@@ -526,7 +564,7 @@ export function getNebulaRibbonTexture(variant = 0): THREE.CanvasTexture {
       const n2 = sample(u * 2.1 + 3.7, v * 2.1 + 1.9);
       const n3 = sample(u * 4.3 + n1 * 1.8, v * 4.3 + n2 * 1.8);
       const wisp = Math.max(0, Math.min(1, n1 * 0.5 + n2 * 0.32 + n3 * 0.18));
-      const alpha = Math.pow(wisp, 1.35) * radial;
+      const alpha = Math.pow(wisp, 1.45) * radial;
 
       const idx = (y * size + x) * 4;
       img.data[idx] = 255;
@@ -543,6 +581,46 @@ export function getNebulaRibbonTexture(variant = 0): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * True 3D tilted translucent nebula planes placed at varied depths beneath the tactical plane
+ * (DoubleSide world-space 3D geometry instead of flat camera-facing sprites, so orbiting and
+ * tilting produces real 3D perspective foreshortening).
+ */
+export function createDeepNebulaDepthPlanes(
+  palette: SpaceBackdropPalette,
+  arenaW: number,
+  arenaH: number
+): THREE.Group {
+  const g = new THREE.Group();
+  const rand = mulberry32(palette.seed ^ 0x41c6);
+  const specs = [
+    { x: arenaW * 0.25, y: -1850, z: arenaH * 0.22, w: 6800, h: 4200, rx: -Math.PI * 0.42, ry: 0.24, rz: 0.35, op: 0.065 },
+    { x: arenaW * 0.78, y: -2350, z: arenaH * 0.68, w: 7600, h: 4800, rx: -Math.PI * 0.36, ry: -0.28, rz: -0.45, op: 0.055 },
+    { x: arenaW * 0.48, y: -3100, z: arenaH * 0.45, w: 9200, h: 5600, rx: -Math.PI * 0.48, ry: 0.14, rz: 0.9, op: 0.048 },
+  ];
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    const geo = new THREE.PlaneGeometry(s.w, s.h);
+    const col = i === 0 ? palette.nebulaPrimary : i === 1 ? palette.nebulaSecondary : palette.coreColor;
+    const mat = new THREE.MeshBasicMaterial({
+      map: getNebulaRibbonTexture(i),
+      color: col,
+      transparent: true,
+      opacity: s.op + rand() * 0.015,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(s.x, s.y, s.z);
+    m.rotation.set(s.rx, s.ry, s.rz);
+    m.renderOrder = -80;
+    g.add(m);
+  }
+  return g;
+}
+
 let cachedFlareTex: THREE.CanvasTexture | null = null;
 function getStarFlareTexture(): THREE.CanvasTexture {
   if (cachedFlareTex) return cachedFlareTex;
@@ -555,27 +633,12 @@ function getStarFlareTexture(): THREE.CanvasTexture {
 
   const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
   grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
-  grad.addColorStop(0.08, 'rgba(255, 248, 232, 0.92)');
-  grad.addColorStop(0.24, 'rgba(210, 230, 255, 0.36)');
-  grad.addColorStop(0.55, 'rgba(130, 180, 255, 0.1)');
+  grad.addColorStop(0.1, 'rgba(255, 248, 232, 0.9)');
+  grad.addColorStop(0.32, 'rgba(210, 230, 255, 0.3)');
+  grad.addColorStop(0.68, 'rgba(130, 180, 255, 0.06)');
   grad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
-
-  // Subtle horizontal anamorphic streak
-  const streak = ctx.createLinearGradient(0, half, size, half);
-  streak.addColorStop(0.0, 'rgba(160, 210, 255, 0)');
-  streak.addColorStop(0.32, 'rgba(190, 225, 255, 0.14)');
-  streak.addColorStop(0.5, 'rgba(255, 255, 255, 0.55)');
-  streak.addColorStop(0.68, 'rgba(190, 225, 255, 0.14)');
-  streak.addColorStop(1.0, 'rgba(160, 210, 255, 0)');
-  ctx.save();
-  ctx.translate(half, half);
-  ctx.scale(1, 0.045);
-  ctx.translate(-half, -half);
-  ctx.fillStyle = streak;
-  ctx.fillRect(0, 0, size, size);
-  ctx.restore();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -585,23 +648,29 @@ function getStarFlareTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Distant system star aligned with the scene key light so ships and planet terminators
- * share a believable light source in the sky.
+ * Compact physical 3D distant system star + tight atmospheric corona along the scene key light.
  */
 export function createDistantSystemStar(
   lightDir: THREE.Vector3,
   coreColorHex: number,
   glowColorHex: number,
-  distance = 24500
+  distance = 22500
 ): THREE.Group {
   const g = new THREE.Group();
   const dir = lightDir.clone().normalize();
-  const tex = getStarFlareTexture();
+  const starPos = dir.clone().multiplyScalar(distance);
 
-  // Wide atmospheric scattering halo
-  const halo = new THREE.Sprite(
+  const starMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(240, 20, 14),
+    new THREE.MeshBasicMaterial({ color: coreColorHex, fog: false })
+  );
+  starMesh.position.copy(starPos);
+  starMesh.renderOrder = -90;
+  g.add(starMesh);
+
+  const corona = new THREE.Sprite(
     new THREE.SpriteMaterial({
-      map: tex,
+      map: getStarFlareTexture(),
       color: new THREE.Color(glowColorHex),
       transparent: true,
       opacity: 0.42,
@@ -610,34 +679,17 @@ export function createDistantSystemStar(
       fog: false,
     })
   );
-  halo.position.copy(dir).multiplyScalar(distance);
-  halo.scale.set(9200, 6200, 1);
-  halo.renderOrder = -92;
-  g.add(halo);
-
-  // Crisp bright core + horizontal anamorphic streak
-  const core = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: tex,
-      color: new THREE.Color(coreColorHex),
-      transparent: true,
-      opacity: 0.88,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false,
-    })
-  );
-  core.position.copy(dir).multiplyScalar(distance - 200);
-  core.scale.set(3600, 2100, 1);
-  core.renderOrder = -91;
-  g.add(core);
+  corona.position.copy(starPos);
+  corona.scale.set(2200, 2200, 1);
+  corona.renderOrder = -91;
+  g.add(corona);
 
   return g;
 }
 
 /**
- * Faint slow-drifting ambient micro-dust particles around the tactical battle plane so
- * panning and zooming feels genuinely three-dimensional (like Homeworld / Starsector).
+ * Midground 3D crisp white/blue floating space dust motes spread across X/Y/Z around the
+ * battlefield so camera movement immediately communicates 3D volume.
  */
 export function createAmbientSpaceDust(
   count: number,
@@ -649,13 +701,13 @@ export function createAmbientSpaceDust(
   const rand = mulberry32(seed);
   const positions = new Float32Array(count * 3);
   const alphas = new Float32Array(count);
-  const pad = 900;
+  const pad = 1200;
 
   for (let i = 0; i < count; i++) {
     positions[i * 3] = -pad + rand() * (arenaW + pad * 2);
-    positions[i * 3 + 1] = -520 + rand() * 920;
+    positions[i * 3 + 1] = -850 + rand() * 1450;
     positions[i * 3 + 2] = -pad + rand() * (arenaH + pad * 2);
-    alphas[i] = 0.25 + rand() * 0.55;
+    alphas[i] = 0.45 + rand() * 0.55;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -664,7 +716,7 @@ export function createAmbientSpaceDust(
 
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      uColor: { value: new THREE.Color(tintHex) },
+      uColor: { value: new THREE.Color(tintHex).lerp(new THREE.Color(0xffffff), 0.72) },
       uTime: { value: 0 },
       uPixelRatio: { value: 1 },
     },
@@ -675,13 +727,12 @@ export function createAmbientSpaceDust(
       varying float vAlpha;
       void main() {
         vec3 p = position;
-        p.x += sin(uTime * 0.14 + position.z * 0.0012) * 18.0;
-        p.y += cos(uTime * 0.11 + position.x * 0.0011) * 10.0;
+        p.x += sin(uTime * 0.14 + position.z * 0.0012) * 14.0;
+        p.y += cos(uTime * 0.11 + position.x * 0.0011) * 9.0;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         float dist = max(120.0, -mv.z);
-        gl_PointSize = clamp((1350.0 / dist) * uPixelRatio, 1.0, 4.2);
-        // Fade gently if too close or very far
-        vAlpha = aAlpha * smoothstep(90.0, 320.0, dist) * (1.0 - smoothstep(4200.0, 7200.0, dist));
+        gl_PointSize = clamp((2400.0 / dist) * uPixelRatio, 1.5, 4.6);
+        vAlpha = aAlpha * smoothstep(80.0, 260.0, dist) * (1.0 - smoothstep(4600.0, 8200.0, dist));
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -692,8 +743,8 @@ export function createAmbientSpaceDust(
         vec2 p = gl_PointCoord - vec2(0.5);
         float d = length(p) * 2.0;
         if (d > 1.0) discard;
-        float glow = pow(max(0.0, 1.0 - d), 2.2);
-        gl_FragColor = vec4(uColor, glow * vAlpha * 0.38);
+        float dotShape = smoothstep(0.95, 0.25, d);
+        gl_FragColor = vec4(uColor, dotShape * vAlpha * 0.62);
       }
     `,
     transparent: true,

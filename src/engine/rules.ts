@@ -61,6 +61,53 @@ export interface FactionIncomeBreakdown {
   repairBonus: number;
   prodSpeedBonus: number;
   sensorBonus: number;
+  blockadedSectors?: number;
+}
+
+export function canonicalLaneKey(a: string, b: string): string {
+  return a <= b ? `${a}--${b}` : `${b}--${a}`;
+}
+
+/**
+ * Computes all hyperlanes currently blockaded by stationary warships.
+ * A fleet in blockade stance (or besieging a world) blockades every connected lane
+ * bordering rival/neutral space.
+ */
+export function getBlockadedLanes(campaign: CampaignState): Map<string, FactionId> {
+  const out = new Map<string, FactionId>();
+  for (const fleet of campaign.fleets) {
+    if (fleet.movingToSectorId || fleet.ships.length === 0) continue;
+    const sec = campaign.sectors[fleet.sectorId];
+    const secDef = SECTOR_BY_ID[fleet.sectorId];
+    if (!sec || !secDef) continue;
+    const isAutoSiegeBlockade = sec.owner !== null && sec.owner !== fleet.faction;
+    if (!fleet.blockading && !isAutoSiegeBlockade) continue;
+    for (const nbId of secDef.neighbors) {
+      const nbSec = campaign.sectors[nbId];
+      if (!nbSec) continue;
+      if (nbSec.owner !== fleet.faction || sec.owner !== fleet.faction) {
+        const key = canonicalLaneKey(fleet.sectorId, nbId);
+        if (!out.has(key)) out.set(key, fleet.faction);
+      }
+    }
+  }
+  return out;
+}
+
+export function isSectorBlockaded(
+  campaign: CampaignState,
+  sectorId: string,
+  owner: FactionId,
+  blockadedLanes?: Map<string, FactionId>
+): boolean {
+  const secDef = SECTOR_BY_ID[sectorId];
+  if (!secDef) return false;
+  const map = blockadedLanes ?? getBlockadedLanes(campaign);
+  for (const nbId of secDef.neighbors) {
+    const blk = map.get(canonicalLaneKey(sectorId, nbId));
+    if (blk && blk !== owner) return true;
+  }
+  return false;
 }
 
 /**
@@ -295,18 +342,24 @@ export function calculateFactionIncomeBreakdown(
   let prodSpeedBonus = 0;
   let sensorBonus = 0;
 
+  let blockadedSectors = 0;
+  const blockadedLanes = getBlockadedLanes(campaign);
+
   for (const sector of GALAXY_SECTORS) {
     const state = campaign.sectors[sector.id];
     if (!state || state.owner !== faction) continue;
     // Besieged planets lose income and structure bonuses
     if (state.isBesieged) continue;
-    grossCredits += halveCredits(sector.income);
-    alloys += ECONOMY_CONFIG.sectorAlloyIncome[sector.richness] ?? 1.4;
+    const blockaded = isSectorBlockaded(campaign, sector.id, faction, blockadedLanes);
+    if (blockaded) blockadedSectors++;
+    const tradeMult = blockaded ? 1 - ECONOMY_CONFIG.trade.blockadeTradePenalty : 1;
+    grossCredits += halveCredits(sector.income) * tradeMult;
+    alloys += (ECONOMY_CONFIG.sectorAlloyIncome[sector.richness] ?? 1.4) * tradeMult;
     for (const stId of state.structures) {
       const st = STRUCTURES[stId];
       if (!st) continue;
-      grossCredits += st.incomeBonus;
-      alloys += st.alloyBonus;
+      grossCredits += st.incomeBonus * tradeMult;
+      alloys += st.alloyBonus * tradeMult;
       prodSpeedBonus += st.productionSpeedBonus;
       sensorBonus += st.sensorBonus;
     }
@@ -370,6 +423,7 @@ export function calculateFactionIncomeBreakdown(
     repairBonus: Number(repairBonus.toFixed(2)),
     prodSpeedBonus: Number(prodSpeedBonus.toFixed(2)),
     sensorBonus: Math.round(sensorBonus),
+    blockadedSectors,
   };
 }
 

@@ -23,6 +23,7 @@ import { SECTOR_BY_ID } from './data/galaxy';
 import { MOON_BY_ID } from './data/moons';
 import { STRUCTURES } from './data/structures';
 import { getTechNodeById } from './data/techTree';
+import { BATTLE_CONFIG } from './data/battleConfig';
 import { audio } from './engine/audio';
 import {
   loadGameSettings,
@@ -61,14 +62,13 @@ import {
 import {
   DEFAULT_SCROLL_SENSITIVITY,
   GRAPHICS_PRESETS,
+  isMobileDevice,
   loadGraphicsSettings,
   saveGraphicsSettings,
   type GraphicsPresetId,
 } from './render3d/graphicsSettings';
 import { TitleScreen } from './ui/TitleScreen';
-import { ShipGallery } from './ui/ShipGallery';
-import { CodexScreen } from './ui/CodexScreen';
-import type { CodexTabId } from './data/codex';
+import { CodexScreen, type CodexViewTab } from './ui/CodexScreen';
 import { GalaxyView } from './ui/GalaxyView';
 import { BattleHUD, type BattleHUDSnapshot } from './ui/BattleHUD';
 import { BattlePrepModal } from './ui/BattlePrepModal';
@@ -113,11 +113,10 @@ const EMPTY_HUD: BattleHUDSnapshot = {
 
 export default function App() {
   const [screen, setScreen] = useState<GameScreen>('title');
-  const [prevScreenBeforeGallery, setPrevScreenBeforeGallery] = useState<GameScreen>('title');
   const [galleryInitialFilter, setGalleryInitialFilter] = useState<'all' | FactionId>('all');
   const [galleryInitialUnitId, setGalleryInitialUnitId] = useState<string | undefined>(undefined);
   const [prevScreenBeforeCodex, setPrevScreenBeforeCodex] = useState<GameScreen>('title');
-  const [codexInitialTab, setCodexInitialTab] = useState<CodexTabId>('overview');
+  const [codexInitialTab, setCodexInitialTab] = useState<CodexViewTab>('overview');
   const [faction, setFaction] = useState<FactionId>('thanaric');
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [hasSave, setHasSave] = useState<boolean>(() => Boolean(loadCampaignFromStorage()));
@@ -128,6 +127,7 @@ export default function App() {
   const formationMenuOpenRef = useRef<boolean>(false);
   formationMenuOpenRef.current = formationMenuOpen;
   const [activeOrderMode, setActiveOrderMode] = useState<OrderType | null>(null);
+  const [battleTouchMode, setBattleTouchMode] = useState<'pan' | 'select'>('pan');
   const [campaignPaused, setCampaignPaused] = useState<boolean>(false);
   const [, setCampaignTick] = useState<number>(0);
   const [hudSnap, setHudSnap] = useState<BattleHUDSnapshot>(EMPTY_HUD);
@@ -206,6 +206,29 @@ export default function App() {
     lastY: number;
     moved: boolean;
   } | null>(null);
+  const touchGestureRef = useRef<{
+    mode: 'none' | 'single' | 'pinch';
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+    prevDist: number;
+    prevMidX: number;
+    prevMidY: number;
+  }>({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    moved: false,
+    prevDist: 0,
+    prevMidX: 0,
+    prevMidY: 0,
+  });
+  const battleTouchModeRef = useRef<'pan' | 'select'>('pan');
+  battleTouchModeRef.current = battleTouchMode;
   const activeOrderModeRef = useRef<OrderType | null>(null);
   const campaignPausedRef = useRef<boolean>(false);
   const battlePrepSectorIdRef = useRef<string | null>(null);
@@ -431,22 +454,70 @@ export default function App() {
   }, []);
 
   const pushHudSnapshot = useCallback((sim: BattleSimulation) => {
-    const selected = sim.getSelectedShips();
-    const p = selected[0] ?? null;
-    const pShips = sim.ships.filter((s) => s.faction === sim.playerFaction && s.dyingTimer <= 0);
-    const eShips = sim.ships.filter((s) => s.faction !== sim.playerFaction && s.dyingTimer <= 0);
-    const activeF = p ? p.hangars.reduce((a, h) => a + h.activeIds.length, 0) : 0;
-    const dockedF = p ? p.hangars.reduce((a, h) => a + h.dockedCount, 0) : 0;
-    const maxF = p ? p.hangars.reduce((a, h) => a + h.maxCount, 0) : 0;
+    let pPrimary: (typeof sim.ships)[number] | null = null;
+    let selectedCount = 0;
+    let selectedDelegatedCount = 0;
+    let playerShipCount = 0;
+    let enemyShipCount = 0;
+    let playerFighterCount = 0;
+    let enemyFighterCount = 0;
+    let playerAdmiralAlive = false;
+    let pPower = 0;
+    let ePower = 0;
+
+    for (let i = 0; i < sim.ships.length; i++) {
+      const s = sim.ships[i];
+      if (s.dyingTimer > 0) continue;
+      const def = UNITS[s.unitId];
+      if (!def) continue;
+      const isPlayer = s.faction === sim.playerFaction;
+      const hpWeight = 0.5 + 0.5 * (s.hull / Math.max(1, s.maxHull));
+      const shipPow = def.threatRating * hpWeight;
+
+      if (isPlayer) {
+        pPower += shipPow;
+        if (s.isCommandShip) playerAdmiralAlive = true;
+        if (def.isStarfighter) playerFighterCount++;
+        else playerShipCount++;
+        if (s.selected && !s.isAlliedAi) {
+          if (!pPrimary) pPrimary = s;
+          selectedCount++;
+          if (s.delegatedAdmiralId) selectedDelegatedCount++;
+        }
+      } else {
+        if (s.faction === sim.enemyFaction) ePower += shipPow;
+        if (def.isStarfighter) enemyFighterCount++;
+        else enemyShipCount++;
+      }
+    }
+
+    const p = pPrimary;
+    let activeF = 0;
+    let dockedF = 0;
+    let maxF = 0;
+    if (p) {
+      for (let i = 0; i < p.hangars.length; i++) {
+        const h = p.hangars[i];
+        activeF += h.activeIds.length;
+        dockedF += h.dockedCount;
+        maxF += h.maxCount;
+      }
+    }
+
+    const cooldownRemaining = Math.max(0, Math.ceil(BATTLE_CONFIG.autoResolveMinElapsedSec - sim.elapsed));
+    const canEvalAr = !sim.winner && !sim.isDemo && pPower > 0 && ePower > 0;
+    const arRatio = canEvalAr ? (pPower >= ePower ? pPower / ePower : ePower / pPower) : 1;
+    const arFavored = canEvalAr ? (pPower >= ePower ? sim.playerFaction : sim.enemyFaction) : null;
+    const canAutoResolve = Boolean(canEvalAr && cooldownRemaining <= 0 && arRatio >= BATTLE_CONFIG.autoResolveRatio);
 
     setHudSnap({
       sectorName: sim.sectorName,
       credits: sim.credits[sim.playerFaction],
-      playerShipCount: pShips.filter((s) => !UNITS[s.unitId].isStarfighter).length,
-      enemyShipCount: eShips.filter((s) => !UNITS[s.unitId].isStarfighter).length,
-      playerFighterCount: pShips.filter((s) => UNITS[s.unitId].isStarfighter).length,
-      enemyFighterCount: eShips.filter((s) => UNITS[s.unitId].isStarfighter).length,
-      selectedCount: selected.length,
+      playerShipCount,
+      enemyShipCount,
+      playerFighterCount,
+      enemyFighterCount,
+      selectedCount,
       primarySelected: p
         ? {
             id: p.id,
@@ -477,6 +548,8 @@ export default function App() {
             forwardBarrierHp: p.forwardBarrierHp,
             maxForwardBarrierHp: p.maxForwardBarrierHp,
             forwardBarrierCooldown: p.forwardBarrierCooldown,
+            inNebula: p.inNebula ?? null,
+            inAsteroidBelt: Boolean(p.inAsteroidBelt),
           }
         : null,
       paused: sim.paused,
@@ -488,35 +561,28 @@ export default function App() {
       activeFormation: sim.activeFormation,
       activeFormationParams: { ...sim.activeFormationParams },
       crossingTActive: sim.crossingTActive,
-      targetPriority: sim.getActiveTargetPriority(),
+      targetPriority: p ? p.targetPriority : sim.activeTargetPriority,
       killFeed: sim.killFeed.slice(0, 6),
       damageDealtByFaction: { ...sim.damageDealtByFaction },
       enemyFaction: sim.enemyFaction,
       playerAdmiralId: sim.playerAdmiralId,
       playerAdmiralIds: sim.playerAdmiralIds,
       playerMorale: Math.round(sim.morale[sim.playerFaction] ?? 100),
-      playerAdmiralAlive: sim.ships.some(
-        (s) => s.faction === sim.playerFaction && s.isCommandShip && s.dyingTimer <= 0
-      ),
+      playerAdmiralAlive,
       killCam: renderer3dRef.current?.getKillCamHudState() ?? null,
       isSkirmishLoadoutBattle: sim.isSkirmishLoadoutBattle,
       skirmishLoadout: sim.skirmishLoadouts[sim.playerFaction] ?? [],
       captureZones: sim.captureZones.map((z) => ({ ...z })),
       battleAdmirals: sim.getBattleAdmirals(sim.playerFaction),
-      selectedDelegatedCount: selected.filter((s) => Boolean(s.delegatedAdmiralId)).length,
+      selectedDelegatedCount,
       playerReserveCount: sim.reinforcementReserves[sim.playerFaction]?.length ?? 0,
       enemyReserveCount: sim.reinforcementReserves[sim.enemyFaction]?.length ?? 0,
       rearWaveTimer: Math.max(0, Math.ceil(sim.rearWaveTimer ?? 0)),
       maxActiveWarships: MAX_ACTIVE_WARSHIPS_PER_SIDE,
-      ...(() => {
-        const ar = sim.canAutoResolve();
-        return {
-          canAutoResolve: ar.available && !sim.winner,
-          autoResolveFavored: ar.favored,
-          autoResolveRatio: ar.ratio,
-          autoResolveCooldownRemaining: ar.cooldownRemaining,
-        };
-      })(),
+      canAutoResolve,
+      autoResolveFavored: arFavored,
+      autoResolveRatio: arRatio,
+      autoResolveCooldownRemaining: !canEvalAr ? BATTLE_CONFIG.autoResolveMinElapsedSec : cooldownRemaining,
     });
   }, []);
 
@@ -784,15 +850,10 @@ export default function App() {
       audio.setMusicMode('galaxy');
     } else if (screen === 'battle') {
       audio.setMusicMode('battle');
-    } else if (screen === 'codex') {
+    } else if (screen === 'codex' || screen === 'gallery') {
       audio.setMusicMode(prevScreenBeforeCodex === 'galaxy' ? 'galaxy' : 'menu');
-    } else if (screen === 'gallery') {
-      const fromGalaxy =
-        prevScreenBeforeGallery === 'galaxy' ||
-        (prevScreenBeforeGallery === 'codex' && prevScreenBeforeCodex === 'galaxy');
-      audio.setMusicMode(fromGalaxy ? 'galaxy' : 'menu');
     }
-  }, [screen, prevScreenBeforeCodex, prevScreenBeforeGallery]);
+  }, [screen, prevScreenBeforeCodex]);
 
   // Subscribe to unified PC Game Settings (audio channels, accessibility classes, comms duration)
   useEffect(() => {
@@ -861,6 +922,7 @@ export default function App() {
     let disposed = false;
     let lastTime = performance.now();
     let hudTimer = 0;
+    let minimapTimer = 0.1;
     let campaignUiTimer = 0;
     const timers: number[] = [];
 
@@ -1107,29 +1169,36 @@ export default function App() {
           r3d.render(sim, rawDt, drag);
           drew3d = true;
 
-          // Minimap render in battle
+          // Minimap render in battle (~15 Hz desktop, ~8 Hz mobile; immediate on camera move)
+          const mobileDevice = isMobileDevice();
           if (curScreen === 'battle' && minimapRef.current && minimapRendererRef.current) {
-            const mctx = minimapRef.current.getContext('2d');
-            if (mctx) {
-              const vp = r3d.getMinimapViewport();
-              const approxZoom = (minimapRef.current.width > 0 ? window.innerWidth / Math.max(1, vp.vw) : 0.72);
-              minimapRendererRef.current.renderMinimap(
-                mctx,
-                minimapRef.current.width,
-                minimapRef.current.height,
-                sim,
-                { x: vp.cx, y: vp.cy, zoom: approxZoom },
-                window.innerWidth,
-                window.innerHeight
-              );
+            minimapTimer += rawDt;
+            const minimapInterval = mobileDevice ? 0.12 : 0.065;
+            if (cameraMoved || minimapTimer >= minimapInterval) {
+              minimapTimer = 0;
+              const mctx = minimapRef.current.getContext('2d');
+              if (mctx) {
+                const vp = r3d.getMinimapViewport();
+                const approxZoom = (minimapRef.current.width > 0 ? window.innerWidth / Math.max(1, vp.vw) : 0.72);
+                minimapRendererRef.current.renderMinimap(
+                  mctx,
+                  minimapRef.current.width,
+                  minimapRef.current.height,
+                  sim,
+                  { x: vp.cx, y: vp.cy, zoom: approxZoom },
+                  window.innerWidth,
+                  window.innerHeight
+                );
+              }
             }
           }
         }
 
-        // Throttled HUD snapshot push (~7 Hz)
+        // Throttled HUD snapshot push (~7 Hz desktop, ~4.5 Hz mobile)
         if (curScreen === 'battle') {
           hudTimer += rawDt;
-          if (hudTimer >= 0.14) {
+          const hudInterval = isMobileDevice() ? 0.22 : 0.14;
+          if (hudTimer >= hudInterval) {
             hudTimer = 0;
             pushHudSnapshot(sim);
 
@@ -1541,6 +1610,162 @@ export default function App() {
     dirtyRef.current = true;
   };
 
+  // Multi-touch viewport controls: 1-finger tap selects or confirms order; 1-finger drag pans or marquee-selects; 2-finger pinch zooms & orbits.
+  const handleViewportTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (screen !== 'battle') return;
+    audio.unlock();
+    const tg = touchGestureRef.current;
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      tg.mode = 'single';
+      tg.startX = t.clientX;
+      tg.startY = t.clientY;
+      tg.lastX = t.clientX;
+      tg.lastY = t.clientY;
+      tg.moved = false;
+      if (!activeOrderModeRef.current && battleTouchModeRef.current === 'select') {
+        dragRef.current = {
+          active: true,
+          x1: t.clientX,
+          y1: t.clientY,
+          x2: t.clientX,
+          y2: t.clientY,
+        };
+      }
+    } else if (e.touches.length >= 2) {
+      dragRef.current = null;
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      tg.mode = 'pinch';
+      tg.moved = true;
+      tg.prevDist = Math.max(12, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+      tg.prevMidX = (t0.clientX + t1.clientX) * 0.5;
+      tg.prevMidY = (t0.clientY + t1.clientY) * 0.5;
+    }
+  };
+
+  const handleViewportTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (screen !== 'battle') return;
+    const tg = touchGestureRef.current;
+    const r3d = renderer3dRef.current;
+    if (!r3d) return;
+
+    if (e.touches.length === 1 && tg.mode === 'single') {
+      const t = e.touches[0];
+      const dx = t.clientX - tg.lastX;
+      const dy = t.clientY - tg.lastY;
+      tg.lastX = t.clientX;
+      tg.lastY = t.clientY;
+      if (Math.hypot(t.clientX - tg.startX, t.clientY - tg.startY) > 10) {
+        tg.moved = true;
+      }
+      if (dragRef.current?.active && battleTouchModeRef.current === 'select' && !activeOrderModeRef.current) {
+        dragRef.current.x2 = t.clientX;
+        dragRef.current.y2 = t.clientY;
+        dirtyRef.current = true;
+      } else if (tg.moved) {
+        r3d.cancelKillCam();
+        const panScale = Math.max(0.7, r3d.distance / Math.max(420, window.innerHeight)) * gameSettingsRef.current.cameraPanSpeed;
+        r3d.panByScreenAxes(-dx * panScale, dy * panScale);
+        dirtyRef.current = true;
+      }
+    } else if (e.touches.length >= 2) {
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dist = Math.max(12, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+      const midX = (t0.clientX + t1.clientX) * 0.5;
+      const midY = (t0.clientY + t1.clientY) * 0.5;
+
+      if (tg.mode !== 'pinch') {
+        tg.mode = 'pinch';
+        tg.prevDist = dist;
+        tg.prevMidX = midX;
+        tg.prevMidY = midY;
+        dragRef.current = null;
+        return;
+      }
+
+      r3d.cancelKillCam();
+      const zoomRatio = tg.prevDist / dist;
+      if (Number.isFinite(zoomRatio) && Math.abs(zoomRatio - 1) > 0.002) {
+        r3d.zoomBy(Math.max(0.82, Math.min(1.22, zoomRatio)));
+      }
+      const mdx = midX - tg.prevMidX;
+      const mdy = midY - tg.prevMidY;
+      if (Math.hypot(mdx, mdy) > 1.2) {
+        const gs = gameSettingsRef.current;
+        const ox = gs.invertOrbitX ? -1 : 1;
+        const oy = gs.invertOrbitY ? -1 : 1;
+        const sens = gs.cameraOrbitSensitivity;
+        r3d.rotateBy(mdx * 0.0055 * sens * ox, mdy * 0.0045 * sens * oy);
+        setIsTopDown(false);
+      }
+      tg.prevDist = dist;
+      tg.prevMidX = midX;
+      tg.prevMidY = midY;
+      tg.moved = true;
+      dirtyRef.current = true;
+    }
+  };
+
+  const handleViewportTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (screen !== 'battle') return;
+    const sim = simRef.current;
+    const tg = touchGestureRef.current;
+
+    if (e.touches.length > 0) {
+      if (e.touches.length === 1 && tg.mode === 'pinch') {
+        // Released one finger after pinch — keep mode 'none' until final lift so we don't fire an accidental tap/pan jump
+        tg.mode = 'none';
+      }
+      return;
+    }
+
+    const d = dragRef.current;
+    dragRef.current = null;
+
+    if (tg.mode === 'single' && sim) {
+      if (d?.active && battleTouchModeRef.current === 'select' && tg.moved && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) >= 14) {
+        const p1 = screenToWorld(d.x1, d.y1);
+        const p2 = screenToWorld(d.x2, d.y2);
+        sim.selectInRect(p1.x, p1.y, p2.x, p2.y, false);
+        dirtyRef.current = true;
+        pushHudSnapshot(sim);
+      } else if (!tg.moved) {
+        const world = screenToWorld(tg.startX, tg.startY);
+        const curOrder = activeOrderModeRef.current;
+        if (curOrder === 'attack' || curOrder === 'escort' || curOrder === 'move') {
+          const target = sim.ships.find(
+            (s) => s.dyingTimer <= 0 && Math.hypot(s.x - world.x, s.y - world.y) <= UNITS[s.unitId].radius + 26
+          );
+          if (curOrder === 'attack' && target && target.faction !== sim.playerFaction) {
+            sim.issueOrder('attack', target.x, target.y, target.id);
+          } else if (curOrder === 'escort' && target && target.faction === sim.playerFaction) {
+            sim.issueOrder('escort', target.x, target.y, target.id);
+          } else {
+            sim.issueOrder(curOrder === 'attack' ? 'attack' : 'move', world.x, world.y);
+          }
+          setActiveOrderMode(null);
+          dirtyRef.current = true;
+          pushHudSnapshot(sim);
+        } else {
+          sim.selectAtPoint(world.x, world.y, false);
+          dirtyRef.current = true;
+          pushHudSnapshot(sim);
+        }
+      }
+    }
+
+    tg.mode = 'none';
+    tg.moved = false;
+  };
+
+  const handleViewportTouchCancel = () => {
+    dragRef.current = null;
+    touchGestureRef.current.mode = 'none';
+    touchGestureRef.current.moved = false;
+  };
+
   const handleMinimapInteract = (nx: number, ny: number, isRightClick: boolean) => {
     const wx = nx * WORLD_W;
     const wy = ny * WORLD_H;
@@ -1621,13 +1846,17 @@ export default function App() {
       {/* Isolated 3D Battlefield Viewport */}
       <div
         ref={battleMountRef}
-        className="fixed inset-0 w-full h-full block"
+        className="fixed inset-0 w-full h-full block touch-none"
         onMouseDown={handleViewportMouseDown}
         onMouseMove={handleViewportMouseMove}
         onMouseUp={handleViewportMouseUp}
         onMouseLeave={() => {
           mousePosRef.current.inside = false;
         }}
+        onTouchStart={handleViewportTouchStart}
+        onTouchMove={handleViewportTouchMove}
+        onTouchEnd={handleViewportTouchEnd}
+        onTouchCancel={handleViewportTouchCancel}
         onWheel={handleViewportWheel}
         onContextMenu={(e) => e.preventDefault()}
       />
@@ -1650,15 +1879,18 @@ export default function App() {
             if (loaded) startCampaign(loaded);
           }}
           onOpenGallery={() => {
-            setPrevScreenBeforeGallery('title');
+            setPrevScreenBeforeCodex('title');
             setGalleryInitialFilter('all');
             setGalleryInitialUnitId(undefined);
-            runSceneTransition('Fleet Archive', 'gallery', () => {});
+            setCodexInitialTab('ships');
+            runSceneTransition('Codex & Ship Gallery', 'codex', () => {});
           }}
           onOpenCodex={() => {
             setPrevScreenBeforeCodex('title');
+            setGalleryInitialFilter('all');
+            setGalleryInitialUnitId(undefined);
             setCodexInitialTab('overview');
-            runSceneTransition('Galactic Codex', 'codex', () => {});
+            runSceneTransition('Codex & Ship Gallery', 'codex', () => {});
           }}
           onOpenSettings={() => {
             setPauseMenuTab('settings');
@@ -1700,8 +1932,10 @@ export default function App() {
           }}
           onOpenCodex={() => {
             setPrevScreenBeforeCodex('galaxy');
+            setGalleryInitialFilter('all');
+            setGalleryInitialUnitId(undefined);
             setCodexInitialTab(campaignRef.current?.playerFaction ?? 'overview');
-            runSceneTransition('Galactic Codex', 'codex', () => {});
+            runSceneTransition('Codex & Ship Gallery', 'codex', () => {});
           }}
           onLaunchBattle={launchCampaignBattle}
           onCampaignChange={() => setCampaignTick((t) => t + 1)}
@@ -1895,6 +2129,24 @@ export default function App() {
             dirtyRef.current = true;
             pushHudSnapshot(sim);
           }}
+          touchDragMode={battleTouchMode}
+          onToggleTouchDragMode={() => setBattleTouchMode((m) => (m === 'pan' ? 'select' : 'pan'))}
+          onSelectAllUnits={() => {
+            const sim = simRef.current;
+            if (!sim) return;
+            sim.selectAllPlayerUnits();
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          onSelectOnScreen={() => {
+            const sim = simRef.current;
+            const r3d = renderer3dRef.current;
+            if (!sim || !r3d) return;
+            const ids = r3d.getOnScreenShipIds(sim.ships, sim.playerFaction);
+            sim.selectUnitsByIds(new Set(ids));
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
           onOpenPauseMenu={() => {
             setPauseMenuTab('menu');
             setPauseMenuOpen(true);
@@ -1903,29 +2155,12 @@ export default function App() {
         </div>
       )}
 
-      {/* Ship Gallery */}
-      {screen === 'gallery' && (
-        <ShipGallery
-          initialFilter={galleryInitialFilter}
-          initialUnitId={galleryInitialUnitId}
-          onBack={() =>
-            runSceneTransition(
-              prevScreenBeforeGallery === 'codex'
-                ? 'Galactic Codex'
-                : prevScreenBeforeGallery === 'galaxy'
-                  ? 'Erebus Star System'
-                  : 'Main Menu',
-              prevScreenBeforeGallery,
-              () => {}
-            )
-          }
-        />
-      )}
-
-      {/* Interactive Galactic Codex */}
-      {screen === 'codex' && (
+      {/* Unified Galactic Codex & Ship Gallery */}
+      {(screen === 'codex' || screen === 'gallery') && (
         <CodexScreen
-          initialTab={codexInitialTab}
+          initialTab={screen === 'gallery' ? 'ships' : codexInitialTab}
+          initialGalleryFilter={galleryInitialFilter}
+          initialGalleryUnitId={galleryInitialUnitId}
           onBack={() =>
             runSceneTransition(
               prevScreenBeforeCodex === 'galaxy' ? 'Erebus Star System' : 'Main Menu',
@@ -1933,12 +2168,6 @@ export default function App() {
               () => {}
             )
           }
-          onOpenGallery={(fac, unitId) => {
-            setPrevScreenBeforeGallery('codex');
-            setGalleryInitialFilter(fac ?? 'all');
-            setGalleryInitialUnitId(unitId);
-            runSceneTransition('Fleet Archive', 'gallery', () => {});
-          }}
         />
       )}
 

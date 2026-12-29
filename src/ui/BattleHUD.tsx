@@ -5,7 +5,10 @@ import {
   Crosshair,
   Flame,
   Gauge,
+  Hand,
+  Map as MapIcon,
   Menu,
+  Navigation,
   Pause,
   Play,
   RotateCcw,
@@ -13,6 +16,8 @@ import {
   ShieldAlert,
   ShieldOff,
   SlidersHorizontal,
+  Users,
+  X,
   Zap,
 } from 'lucide-react';
 import type {
@@ -65,6 +70,8 @@ export interface SelectedUnitSnapshot {
   maxForwardBarrierHp?: number;
   forwardBarrierCooldown?: number;
   reconMode?: boolean;
+  inNebula?: 'sensor_cloud' | 'ion_storm' | null;
+  inAsteroidBelt?: boolean;
 }
 
 export interface BattleHUDSnapshot {
@@ -136,6 +143,10 @@ interface BattleHUDProps {
   onDelegateSelected?: (admiralId: string) => void;
   onReclaimSelected?: () => void;
   onToggleFighterRecon?: () => void;
+  touchDragMode?: 'pan' | 'select';
+  onToggleTouchDragMode?: () => void;
+  onSelectAllUnits?: () => void;
+  onSelectOnScreen?: () => void;
 }
 
 function UnitInfoPortrait({ unitId }: { unitId: string }) {
@@ -193,9 +204,16 @@ export function BattleHUD({
   onDelegateSelected,
   onReclaimSelected,
   onToggleFighterRecon,
+  touchDragMode = 'pan',
+  onToggleTouchDragMode,
+  onSelectAllUnits,
+  onSelectOnScreen,
 }: BattleHUDProps) {
-  const [feedExpanded, setFeedExpanded] = useState(true);
+  const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+  const [feedExpanded, setFeedExpanded] = useState(!isCompactViewport);
   const [reinforceExpanded, setReinforceExpanded] = useState(false);
+  const [mobileMinimapOpen, setMobileMinimapOpen] = useState(false);
+  const [mobileUnitPanelOpen, setMobileUnitPanelOpen] = useState(false);
   const primary = snap.primarySelected;
   const primaryDef = primary ? UNITS[primary.unitId] : null;
   const mins = Math.floor(snap.elapsed / 60);
@@ -206,6 +224,16 @@ export function BattleHUD({
     const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
     onMinimapInteract(nx, ny, e.button === 2);
+  };
+
+  const handleMinimapTouch = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = Math.max(0, Math.min(1, (touch.clientX - rect.left) / Math.max(1, rect.width)));
+    const ny = Math.max(0, Math.min(1, (touch.clientY - rect.top) / Math.max(1, rect.height)));
+    onMinimapInteract(nx, ny, false);
   };
 
   const killCamActive = Boolean(snap.killCam?.active);
@@ -228,11 +256,11 @@ export function BattleHUD({
   const alliedSharePct = alliedDmg + hostileDmg > 0 ? Math.round((alliedDmg / totalDmg) * 100) : 50;
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3">
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2 sm:p-3">
       {/* Contextual Portrait Comms Transmission */}
       {commsAnim.rendered && (
         <div
-          className={`fixed top-[72px] left-3 z-30 pointer-events-none ${
+          className={`fixed top-[116px] md:top-[72px] left-2 sm:left-3 max-w-[calc(100vw-16px)] z-30 pointer-events-none ${
             commsAnim.exiting ? 'anim-exit-left' : ''
           }`}
         >
@@ -255,7 +283,7 @@ export function BattleHUD({
           />
           <div
             data-testid="kill-cam-banner"
-            className={`fixed bottom-7 left-1/2 -translate-x-1/2 z-40 pointer-events-auto flex items-center gap-4 border border-slate-600/80 bg-[#050911]/92 px-5 py-2.5 shadow-2xl hud-scan-panel ${
+            className={`fixed bottom-4 md:bottom-7 left-1/2 -translate-x-1/2 max-w-[calc(100vw-24px)] z-40 pointer-events-auto flex items-center gap-2.5 sm:gap-4 border border-slate-600/80 bg-[#050911]/92 px-3 sm:px-5 py-2 sm:py-2.5 shadow-2xl hud-scan-panel ${
               killCamAnim.rendered.faction === 'thanaric'
                 ? 'hud-scan-thanaric'
                 : killCamAnim.rendered.faction === 'xyntaria'
@@ -315,9 +343,9 @@ export function BattleHUD({
       )}
 
       {/* TOP BAR */}
-      <div className={`flex items-start justify-between gap-3 transition-opacity duration-300 ${killCamActive ? 'opacity-25' : 'opacity-100'}`}>
+      <div className={`flex flex-col md:flex-row items-stretch md:items-start justify-between gap-2 md:gap-3 transition-opacity duration-300 ${killCamActive ? 'opacity-25' : 'opacity-100'}`}>
         {/* Top-left fleet & resource readout */}
-        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-4 py-2 flex items-center gap-5 pointer-events-auto`}>
+        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-2.5 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-5 pointer-events-auto`}>
           <div>
             <div className="text-[10px] uppercase tracking-[0.18em] text-slate-400">
               {snap.sectorName}
@@ -326,15 +354,15 @@ export function BattleHUD({
               {mins}:{secs}
             </div>
           </div>
-          <div className="h-6 w-px bg-slate-700/70" />
+          <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
           <div>
             <div className="text-[10px] uppercase tracking-[0.16em] text-slate-400">Credits</div>
             <div className="text-sm font-semibold text-amber-300 font-mono-hud">
               {Math.floor(snap.credits)}
             </div>
           </div>
-          <div className="h-6 w-px bg-slate-700/70" />
-          <div className="flex items-center gap-4 text-xs font-mono-hud">
+          <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
+          <div className="flex items-center gap-3 sm:gap-4 text-xs font-mono-hud flex-wrap">
             <div>
               <span className="text-slate-400 mr-1.5">Allied</span>
               <span
@@ -381,14 +409,14 @@ export function BattleHUD({
           </div>
           {snap.crossingTActive && (
             <>
-              <div className="h-6 w-px bg-slate-700/70" />
+              <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
               <div className="text-[11px] font-mono-hud uppercase tracking-wider text-amber-300 font-bold">
                 Crossing the T
               </div>
             </>
           )}
           <>
-            <div className="h-6 w-px bg-slate-700/70" />
+            <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
             <div className="flex flex-col gap-0.5 min-w-[68px]" title={`Fleet Morale: ${moraleVal}% (${moraleText})`}>
               <div className="flex items-center justify-between gap-2 text-[9px] font-mono-hud uppercase tracking-wider">
                 <span className="text-slate-400">Morale</span>
@@ -403,9 +431,9 @@ export function BattleHUD({
           </>
           {admiral && (
             <>
-              <div className="h-6 w-px bg-slate-700/70" />
+              <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
               <div
-                className={`flex items-center gap-2 ${snap.playerAdmiralAlive === false ? 'opacity-50 grayscale' : ''}`}
+                className={`hidden sm:flex items-center gap-2 ${snap.playerAdmiralAlive === false ? 'opacity-50 grayscale' : ''}`}
                 title={`${admiral.name} (${admiral.rankLabel}): ${admiral.perkLabels.join(', ')}${snap.playerAdmiralAlive === false ? ' — Command Ship Lost' : ''}`}
               >
                 <div className="relative shrink-0">
@@ -465,8 +493,8 @@ export function BattleHUD({
         )}
 
         {/* Top-right utility, speed controls, & Live Combat Feed */}
-        <div className="flex flex-col items-end gap-2">
-          <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-1.5 py-1 flex items-center gap-1 pointer-events-auto`} style={{ animationDelay: '70ms' }}>
+        <div className="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-end justify-between gap-1.5 md:gap-2">
+          <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-1.5 py-1 flex flex-wrap items-center justify-end gap-1 pointer-events-auto`} style={{ animationDelay: '70ms' }}>
             <button
               type="button"
               tabIndex={-1}
@@ -556,7 +584,7 @@ export function BattleHUD({
           {/* Live Fleet Damage & Combat Kill Feed */}
           <div
             data-testid="combat-telemetry-panel"
-            className={`hud-panel hud-scan-panel ${scanClass} w-[264px] px-2.5 py-2 pointer-events-auto`}
+            className={`hud-panel hud-scan-panel ${scanClass} w-full sm:w-[238px] md:w-[264px] px-2.5 py-1.5 md:py-2 pointer-events-auto`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0 font-mono-hud text-[10px]">
@@ -626,16 +654,174 @@ export function BattleHUD({
       </div>
 
       {/* BOTTOM DOCK */}
-      <div className={`flex items-end justify-between gap-2.5 transition-opacity duration-300 ${killCamActive ? 'opacity-15 pointer-events-none' : 'opacity-100'}`}>
+      <div className={`flex flex-col-reverse md:flex-row items-stretch md:items-end justify-between gap-2 md:gap-2.5 transition-opacity duration-300 ${killCamActive ? 'opacity-15 pointer-events-none' : 'opacity-100'}`}>
+        {/* Mobile Quick Touch Tactical Bar (hidden on md+ desktop) */}
+        <div
+          data-testid="mobile-battle-touch-bar"
+          className="md:hidden flex flex-col gap-1.5 pointer-events-auto w-full"
+        >
+          {snap.activeOrderMode && (
+            <div className="hud-panel px-2.5 py-1.5 flex items-center justify-between gap-2 border border-sky-400/70 bg-sky-950/80 text-[11px] font-mono-hud text-sky-100">
+              <span>Tap space or enemy to {snap.activeOrderMode.toUpperCase()}</span>
+              <button
+                type="button"
+                onClick={() => onSetOrderMode(snap.activeOrderMode!)}
+                className="px-2 py-0.5 border border-sky-300/60 bg-slate-900/80 text-[10px] uppercase cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+          <div className={`hud-panel hud-scan-panel ${scanClass} p-1.5 flex items-center gap-1.5 overflow-x-auto hud-scroll`}>
+            {onToggleTouchDragMode && (
+              <button
+                type="button"
+                data-testid="mobile-touch-mode-btn"
+                onClick={() => {
+                  audio.playUiClick();
+                  onToggleTouchDragMode();
+                }}
+                className={`min-h-[38px] px-2.5 py-1.5 text-[10px] font-mono-hud uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ${
+                  touchDragMode === 'select'
+                    ? 'bg-sky-600/35 border-sky-400 text-sky-100 font-bold'
+                    : 'bg-slate-900/80 border-slate-700 text-slate-200'
+                }`}
+              >
+                <Hand className="w-3.5 h-3.5" />
+                {touchDragMode === 'select' ? 'Box Sel' : 'Pan Map'}
+              </button>
+            )}
+            {onSelectOnScreen && (
+              <button
+                type="button"
+                onClick={() => {
+                  audio.playUiClick();
+                  onSelectOnScreen();
+                }}
+                className="hud-btn min-h-[38px] px-2.5 py-1.5 text-[10px] font-mono-hud uppercase tracking-wider shrink-0 cursor-pointer"
+              >
+                Screen
+              </button>
+            )}
+            {onSelectAllUnits && (
+              <button
+                type="button"
+                onClick={() => {
+                  audio.playUiClick();
+                  onSelectAllUnits();
+                }}
+                className="hud-btn min-h-[38px] px-2.5 py-1.5 text-[10px] font-mono-hud uppercase tracking-wider shrink-0 cursor-pointer"
+              >
+                All
+              </button>
+            )}
+            {snap.selectedCount > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.playUiClick();
+                    onSetOrderMode('move');
+                  }}
+                  className={`min-h-[38px] px-2.5 py-1.5 text-[10px] uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ${
+                    snap.activeOrderMode === 'move' ? 'bg-sky-700/70 border-sky-300 text-white font-bold' : 'hud-btn'
+                  }`}
+                >
+                  <Navigation className="w-3 h-3" />
+                  Move
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.playUiClick();
+                    onSetOrderMode('attack');
+                  }}
+                  className={`min-h-[38px] px-2.5 py-1.5 text-[10px] uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ${
+                    snap.activeOrderMode === 'attack' ? 'bg-red-800/70 border-red-400 text-white font-bold' : 'hud-btn'
+                  }`}
+                >
+                  <Crosshair className="w-3 h-3" />
+                  Attack
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.playUiClick();
+                    onQuickOrder('defend');
+                  }}
+                  className="hud-btn min-h-[38px] px-2.5 py-1.5 text-[10px] uppercase tracking-wider flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Shield className="w-3 h-3" />
+                  Defend
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.playUiClick();
+                    onQuickOrder('retreat');
+                  }}
+                  className="hud-btn min-h-[38px] px-2.5 py-1.5 text-[10px] uppercase tracking-wider flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Retreat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.playUiClick();
+                    onToggleFormationMenu();
+                  }}
+                  className={`min-h-[38px] px-2.5 py-1.5 text-[10px] uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ${
+                    formationMenuOpen ? 'bg-amber-600/35 border-amber-400 text-amber-100' : 'hud-btn'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  Form
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                audio.playUiClick();
+                setMobileMinimapOpen((v) => !v);
+              }}
+              className={`min-h-[38px] px-2.5 py-1.5 text-[10px] font-mono-hud uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ml-auto ${
+                mobileMinimapOpen ? 'bg-sky-700/50 border-sky-400 text-white' : 'hud-btn'
+              }`}
+            >
+              <MapIcon className="w-3 h-3" />
+              Map
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                audio.playUiClick();
+                setMobileUnitPanelOpen((v) => !v);
+              }}
+              className={`min-h-[38px] px-2.5 py-1.5 text-[10px] font-mono-hud uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ${
+                mobileUnitPanelOpen ? 'bg-amber-700/50 border-amber-400 text-white' : 'hud-btn'
+              }`}
+            >
+              <Users className="w-3 h-3" />
+              {snap.selectedCount > 0 ? `Unit (${snap.selectedCount})` : 'Unit/AI'}
+            </button>
+          </div>
+        </div>
+
         {/* Bottom-left Minimap */}
-        <div className={`hud-panel hud-scan-panel hud-scan-vertical ${scanClass} anim-enter-left p-1.5 pointer-events-auto shrink-0`} style={{ animationDelay: '110ms' }}>
+        <div
+          className={`${mobileMinimapOpen ? 'block' : 'hidden'} md:block hud-panel hud-scan-panel hud-scan-vertical ${scanClass} anim-enter-left p-1.5 pointer-events-auto shrink-0 self-start md:self-auto`}
+          style={{ animationDelay: '110ms' }}
+        >
           <canvas
             ref={minimapRef}
             width={176}
             height={112}
             onMouseDown={handleMinimapMouse}
+            onTouchStart={handleMinimapTouch}
             onContextMenu={(e) => e.preventDefault()}
-            className="block cursor-crosshair border border-slate-800"
+            className="block cursor-crosshair border border-slate-800 touch-none"
             aria-label="Tactical minimap"
           />
           <div className="flex items-center justify-between mt-1 px-0.5 text-[10px] text-slate-400">
@@ -739,7 +925,18 @@ export function BattleHUD({
         </div>
 
         {/* Bottom-right Unit Info & Delegation Panel (expanded for easier Admiral delegation) */}
-        <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-right w-[332px] p-3 pointer-events-auto shrink-0`} style={{ animationDelay: '120ms' }}>
+        <div
+          className={`${mobileUnitPanelOpen ? 'block' : 'hidden'} md:block hud-panel hud-scan-panel ${scanClass} anim-enter-right w-full md:w-[332px] max-h-[42dvh] md:max-h-none overflow-y-auto md:overflow-visible hud-scroll p-2.5 md:p-3 pointer-events-auto shrink-0 relative`}
+          style={{ animationDelay: '120ms' }}
+        >
+          <button
+            type="button"
+            aria-label="Close unit telemetry panel"
+            onClick={() => setMobileUnitPanelOpen(false)}
+            className="md:hidden absolute top-2 right-2 p-1 text-slate-400 hover:text-white bg-slate-900/90 border border-slate-700 cursor-pointer z-10"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
           {primary && primaryDef ? (
             <div className="space-y-2.5">
               <div className="flex gap-2.5 items-center">
@@ -880,10 +1077,13 @@ export function BattleHUD({
               )}
 
               {/* Active Statuses */}
-              {(primary.cloaked || primary.marked || primary.slowed || primary.boarded || primary.commandBuffed) && (
+              {(primary.cloaked || primary.marked || primary.slowed || primary.boarded || primary.commandBuffed || primary.inNebula || primary.inAsteroidBelt) && (
                 <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] uppercase tracking-wider border-t border-slate-800/80 pt-1.5">
                   {primary.cloaked && <span className="text-indigo-300">Cloaked</span>}
                   {primary.commandBuffed && <span className="text-amber-300">Command Buff</span>}
+                  {primary.inNebula === 'sensor_cloud' && <span className="text-sky-300">Nebula Conceal</span>}
+                  {primary.inNebula === 'ion_storm' && <span className="text-purple-300">Ion Storm (-50% Shd)</span>}
+                  {primary.inAsteroidBelt && <span className="text-slate-300">Asteroid Cover</span>}
                   {primary.marked && <span className="text-red-400">Marked +25%</span>}
                   {primary.slowed && <span className="text-orange-300">Slowed</span>}
                   {primary.boarded && (

@@ -206,6 +206,18 @@ export const ECONOMY_CONFIG = {
   travelSecondsPerWorldUnit: 0.085,
   travelMinSeconds: 4.5,
   travelMaxSeconds: 22.0,
+
+  /** Sector Trade Convoys & Hyperlane Blockades. */
+  trade: {
+    convoyDispatchIntervalSec: 9.5,
+    maxActiveConvoysPerFaction: 4,
+    baseCreditValue: 28,
+    baseAlloyValue: 5,
+    richnessBonus: { low: 1.0, medium: 1.3, high: 1.7 } as Record<'low' | 'medium' | 'high', number>,
+    plunderShare: 0.75,
+    blockadeTradePenalty: 0.35,
+    blockadeTransitSlowMult: 1.65,
+  },
 } as const;
 
 export function isCapitalShip(unit: UnitDef): boolean {

@@ -46,6 +46,7 @@ export function ShipModelViewer({ unitId, zoomFactor = 1, className = '' }: Ship
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
+    renderer.domElement.style.touchAction = 'none';
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -68,6 +69,10 @@ export function ShipModelViewer({ unitId, zoomFactor = 1, className = '' }: Ship
     controls.maxPolarAngle = Math.PI * 0.88;
     controls.autoRotate = !isSoftwareGl;
     controls.autoRotateSpeed = 0.9;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_ROTATE,
+    };
 
     // Key + Hemisphere + Rim lighting for crisp matte-metallic armor readability
     const hemi = new THREE.HemisphereLight(0x9bc4f2, 0x1a1512, 0.85);

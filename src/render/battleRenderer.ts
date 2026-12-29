@@ -687,6 +687,39 @@ export class BattleRenderer {
     const sx = w / WORLD_W;
     const sy = h / WORLD_H;
 
+    // Tactical terrain (nebulae & asteroid belts)
+    for (const tf of sim.terrain) {
+      ctx.save();
+      ctx.translate(tf.x * sx, tf.y * sy);
+      ctx.rotate(tf.angle);
+      if (tf.kind === 'nebula') {
+        const isIon = tf.nebulaKind === 'ion_storm';
+        ctx.fillStyle = isIon ? 'rgba(168, 85, 247, 0.22)' : 'rgba(56, 189, 248, 0.20)';
+        ctx.strokeStyle = isIon ? 'rgba(192, 132, 252, 0.45)' : 'rgba(125, 211, 252, 0.42)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, tf.halfLength * sx, tf.halfWidth * sy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (tf.kind === 'asteroid_belt') {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, tf.halfLength * sx, tf.halfWidth * sy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+      if (tf.kind === 'asteroid_belt' && tf.rocks) {
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.65)';
+        for (const rk of tf.rocks) {
+          const rr = Math.max(1.2, rk.radius * sx * 1.4);
+          ctx.fillRect(rk.x * sx - rr * 0.5, rk.y * sy - rr * 0.5, rr, rr);
+        }
+      }
+    }
+
     for (const s of sim.ships) {
       if (s.dyingTimer > 0) continue;
       if (s.faction === sim.enemyFaction && !s.detected && !sim.revealAll) continue;

@@ -139,19 +139,22 @@ export class TacticalAI {
     sim.enemyFormation = formation;
 
     // Sensible target focus: wounded capital/cruiser > threatening carrier/siege > closest
-    const focusTarget = [...visiblePlayerShips].sort((a, b) => {
-      const score = (s: typeof a) => {
-        const d = UNITS[s.unitId];
-        const hpFrac = s.hull / Math.max(1, s.maxHull);
-        let v = d.threatRating * 1.4;
-        if (d.shipClass === 'capital') v += 30;
-        if (d.shipClass === 'cruiser') v += 16;
-        if (d.hangars.length > 0) v += 18;
-        if (hpFrac < 0.45) v += 28; // finish wounded ships
-        return v;
-      };
-      return score(b) - score(a);
-    })[0];
+    let focusTarget = visiblePlayerShips[0];
+    let bestFocusScore = -Infinity;
+    for (let i = 0; i < visiblePlayerShips.length; i++) {
+      const cand = visiblePlayerShips[i];
+      const d = UNITS[cand.unitId];
+      const hpFrac = cand.hull / Math.max(1, cand.maxHull);
+      let v = d.threatRating * 1.4;
+      if (d.shipClass === 'capital') v += 30;
+      else if (d.shipClass === 'cruiser') v += 16;
+      if (d.hangars.length > 0) v += 18;
+      if (hpFrac < 0.45) v += 28; // finish wounded ships
+      if (v > bestFocusScore) {
+        bestFocusScore = v;
+        focusTarget = cand;
+      }
+    }
 
     const enemyCentroidX =
       enemyShips.reduce((acc, s) => acc + s.x, 0) / Math.max(1, enemyShips.length);

@@ -30,6 +30,7 @@ import {
 import {
   DEFAULT_SCROLL_SENSITIVITY,
   GRAPHICS_PRESETS,
+  getDefaultGraphicsPresetId,
   loadGraphicsSettings,
   saveGraphicsSettings,
   type GraphicsPresetId,
@@ -267,7 +268,15 @@ function SegmentedCard<T extends string | number>({
         <div className="text-[11px] font-bold uppercase tracking-wider text-slate-100">{label}</div>
         {description && <div className="text-[10px] text-slate-400">{description}</div>}
       </div>
-      <div className={`grid gap-1.5`} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      <div
+        className={`grid gap-1.5 ${
+          options.length <= 2
+            ? 'grid-cols-2'
+            : options.length === 3
+              ? 'grid-cols-3'
+              : 'grid-cols-2 sm:grid-cols-4'
+        }`}
+      >
         {options.map((opt) => (
           <button
             key={String(opt.value)}
@@ -400,9 +409,10 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       uiVolume: nextGs.uiVolume,
       spatialAudio: nextGs.spatialAudio,
     });
-    const nextGfx = saveGraphicsSettings({ ...GRAPHICS_PRESETS.high });
+    const defaultPreset = getDefaultGraphicsPresetId();
+    const nextGfx = saveGraphicsSettings({ ...GRAPHICS_PRESETS[defaultPreset] });
     setGfx(nextGfx);
-    settings.onChangeGraphicsPreset('high');
+    settings.onChangeGraphicsPreset(defaultPreset);
     settings.onChangeScrollSensitivity(DEFAULT_SCROLL_SENSITIVITY);
     if (settings.muted) settings.onToggleMute();
     if (!settings.commsEnabled) settings.onToggleComms();
@@ -414,15 +424,15 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5"
       style={{ backgroundColor: 'rgba(4, 7, 14, 0.84)' }}
       role="dialog"
       aria-modal="true"
       aria-label={isTitle ? 'Settings' : 'Pause Menu'}
     >
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl border border-slate-700/80 bg-[#0b101b] text-slate-100 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-xl border border-slate-700/80 bg-[#0b101b] text-slate-100 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-[#0f1625]">
+        <div className="flex items-center justify-between px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-800 bg-[#0f1625]">
           <div className="flex items-center gap-2.5">
             {isTitle ? (
               <Settings className="w-4 h-4 text-sky-400" />
@@ -526,7 +536,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
         )}
 
         {/* Scrollable Body with Custom Dark Scrollbar */}
-        <div className="hud-scroll flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="hud-scroll flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4">
           {/* PAUSE MENU */}
           {tab === 'menu' && !isTitle && (
             <div className="max-w-sm mx-auto py-4 flex flex-col gap-3">
@@ -973,8 +983,9 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    const defaultPreset = getDefaultGraphicsPresetId();
                     updateGs({ ...EXTRA_GRAPHICS_DEFAULTS });
-                    settings.onChangeGraphicsPreset('high');
+                    settings.onChangeGraphicsPreset(defaultPreset);
                     setGfx(loadGraphicsSettings());
                     flashReset('Graphics defaults restored.');
                   }}

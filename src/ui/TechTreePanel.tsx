@@ -79,10 +79,10 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
   const totalDone = allNodes.filter((n) => completed.includes(n.id)).length;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3" role="dialog" aria-modal="true" aria-label="Tech Tree">
-      <div className="w-full max-w-[1180px] max-h-[92vh] flex flex-col border border-slate-700 bg-[#090f19] text-slate-100 shadow-2xl rounded-lg overflow-hidden">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2 sm:p-3" role="dialog" aria-modal="true" aria-label="Tech Tree">
+      <div className="w-full max-w-[1180px] max-h-[92dvh] flex flex-col border border-slate-700 bg-[#090f19] text-slate-100 shadow-2xl rounded-lg overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-slate-800 shrink-0 bg-[#0c1422]">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 border-b border-slate-800 shrink-0 bg-[#0c1422]">
           <div>
             <h2
               className={`text-sm font-bold uppercase tracking-[0.16em] ${
@@ -99,15 +99,15 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
               {totalDone}/{allNodes.length} researched across 5 branches — unlock capital ships, Admiral ranks (Pilots → Councils), caps, and bonuses.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search tech or ship..."
-              className="px-2.5 py-1 text-xs rounded border border-slate-700 bg-[#060b14] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400 w-44"
+              className="px-2.5 py-1.5 sm:py-1 text-xs rounded border border-slate-700 bg-[#060b14] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400 flex-1 sm:flex-initial sm:w-44"
             />
-            <div className="text-xs font-mono-hud flex items-center gap-3 border-l border-slate-800 pl-3">
+            <div className="text-xs font-mono-hud flex items-center gap-2.5 sm:gap-3 sm:border-l border-slate-800 sm:pl-3">
               <span className="text-amber-300">{Math.floor(campaign.credits[pf])} cr</span>
               <span className="text-cyan-300">{Math.floor(campaign.alloys?.[pf] ?? 0)} al</span>
             </div>
@@ -115,7 +115,7 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
               type="button"
               onClick={onClose}
               aria-label="Close tech tree"
-              className="hud-btn p-1.5 cursor-pointer"
+              className="hud-btn p-1.5 cursor-pointer ml-auto"
             >
               <X className="w-4 h-4" />
             </button>

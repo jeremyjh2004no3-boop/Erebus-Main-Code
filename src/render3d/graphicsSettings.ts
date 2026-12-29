@@ -112,17 +112,33 @@ const STORAGE_KEY = 'erebus_gfx_settings_v2';
 type Listener = (settings: GraphicsSettings) => void;
 const listeners = new Set<Listener>();
 
+/**
+ * SSR/Node-safe check for mobile, phone/tablet, or coarse-pointer touch devices.
+ */
+export function isMobileDevice(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const narrow = typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth <= 900;
+  const uaMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent || '');
+  return coarse || uaMobile || (narrow && ('ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0));
+}
+
+export function getDefaultGraphicsPresetId(): GraphicsPresetId {
+  return isMobileDevice() ? 'low' : 'high';
+}
+
 function clamp(v: number, min: number, max: number, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
 }
 
 export function sanitizeGraphicsSettings(raw: Partial<GraphicsSettings> | null | undefined): GraphicsSettings {
-  const base = GRAPHICS_PRESETS.high;
+  const defaultPreset = getDefaultGraphicsPresetId();
+  const base = GRAPHICS_PRESETS[defaultPreset];
   if (!raw || typeof raw !== 'object') return { ...base };
   const preset: GraphicsPresetId =
     raw.preset === 'low' || raw.preset === 'medium' || raw.preset === 'high' || raw.preset === 'cinematic'
       ? raw.preset
-      : 'high';
+      : defaultPreset;
   return {
     preset,
     bloomEnabled: typeof raw.bloomEnabled === 'boolean' ? raw.bloomEnabled : base.bloomEnabled,
@@ -161,7 +177,7 @@ export function loadGraphicsSettings(): GraphicsSettings {
   } catch {
     // ignore storage errors
   }
-  currentSettings = { ...GRAPHICS_PRESETS.high };
+  currentSettings = { ...GRAPHICS_PRESETS[getDefaultGraphicsPresetId()] };
   return { ...currentSettings };
 }
 

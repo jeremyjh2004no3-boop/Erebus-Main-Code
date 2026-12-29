@@ -21,12 +21,15 @@ import {
   type CodexTimelineEvent,
 } from '../data/codex';
 import { getCachedShipThumbnail, subscribeShipThumbnail } from '../render3d/shipThumbnailCache';
+import { ShipGalleryContent } from './ShipGallery';
 import { audio } from '../engine/audio';
 
 import erebusHeroImg from '../assets/images/codex_erebus_core_1798482214388.jpg';
 import thanaricHeroImg from '../assets/images/codex_thanaric_citadel_1798482213641.jpg';
 import xyntariaHeroImg from '../assets/images/codex_xyntaria_bastion_1798482212270.jpg';
 import vanatiHeroImg from '../assets/images/codex_vanati_shipyard_1798482212816.jpg';
+
+export type CodexViewTab = CodexTabId | 'ships';
 
 const HERO_IMAGES: Record<CodexTabId, string> = {
   overview: erebusHeroImg,
@@ -36,9 +39,10 @@ const HERO_IMAGES: Record<CodexTabId, string> = {
 };
 
 interface CodexScreenProps {
-  initialTab?: CodexTabId;
+  initialTab?: CodexViewTab;
+  initialGalleryFilter?: 'all' | FactionId;
+  initialGalleryUnitId?: string;
   onBack: () => void;
-  onOpenGallery: (faction?: FactionId, unitId?: string) => void;
 }
 
 const ACCENT_STYLES: Record<
@@ -797,9 +801,18 @@ function OverviewArchiveView({
   );
 }
 
-export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: CodexScreenProps) {
-  const [activeTab, setActiveTab] = useState<CodexTabId>(initialTab);
+export function CodexScreen({
+  initialTab = 'overview',
+  initialGalleryFilter = 'all',
+  initialGalleryUnitId,
+  onBack,
+}: CodexScreenProps) {
+  const [activeTab, setActiveTab] = useState<CodexViewTab>(initialTab);
   const [activeChapter, setActiveChapter] = useState<CodexChapterId>('overview');
+  const [galleryFilter, setGalleryFilter] = useState<'all' | FactionId>(initialGalleryFilter);
+  const [selectedShipId, setSelectedShipId] = useState<string>(
+    initialGalleryUnitId && UNITS[initialGalleryUnitId] ? initialGalleryUnitId : 'mars',
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [readProgress, setReadProgress] = useState(0);
   const [selectedDoctrineByFaction, setSelectedDoctrineByFaction] = useState<Record<FactionId, string>>({
@@ -839,9 +852,13 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
     }
   };
 
-  const switchTab = (next: CodexTabId, chapter: CodexChapterId = 'overview') => {
+  const switchTab = (next: CodexViewTab, chapter: CodexChapterId = 'overview') => {
     setActiveTab(next);
     setActiveChapter(chapter);
+    if (next === 'ships') {
+      setReadProgress(0);
+      return;
+    }
     requestAnimationFrame(() => {
       if (chapter === 'overview') {
         scrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
@@ -849,6 +866,22 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
         jumpToChapter(chapter);
       }
     });
+  };
+
+  const openShipsInGallery = (fac?: FactionId, unitId?: string) => {
+    const nextFilter: 'all' | FactionId = fac ?? 'all';
+    setGalleryFilter(nextFilter);
+    if (unitId && UNITS[unitId]) {
+      setSelectedShipId(unitId);
+    } else if (fac && UNITS[selectedShipId]?.faction !== fac) {
+      const defaultByFaction: Record<FactionId, string> = {
+        thanaric: 'mars',
+        xyntaria: 'resolute',
+        vanati: 'sovereign',
+      };
+      setSelectedShipId(defaultByFaction[fac]);
+    }
+    switchTab('ships');
   };
 
   useEffect(() => {
@@ -868,14 +901,15 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
       if (e.key === '2') switchTab('thanaric');
       if (e.key === '3') switchTab('xyntaria');
       if (e.key === '4') switchTab('vanati');
-      if (e.key === '/') {
+      if (e.key === '5') switchTab('ships');
+      if (e.key === '/' && activeTab !== 'ships') {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onBack, searchQuery]);
+  }, [onBack, searchQuery, activeTab]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -895,7 +929,8 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
     setActiveChapter(current);
   };
 
-  const activeStyle = ACCENT_STYLES[activeTab];
+  const activeStyle =
+    activeTab === 'ships' ? ACCENT_STYLES.overview : ACCENT_STYLES[activeTab];
 
   return (
     <div
@@ -903,9 +938,9 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
       data-testid="codex-screen"
     >
       {/* Clean 3-zone top bar */}
-      <header className="relative flex items-center justify-between gap-8 px-6 py-4 border-b border-slate-800/90 bg-[#090e17] shrink-0">
+      <header className="relative flex items-center justify-between gap-3 sm:gap-6 px-3 sm:px-6 py-3 sm:py-3.5 border-b border-slate-800/90 bg-[#090e17] shrink-0">
         {/* Zone 1: Back + Wordmark */}
-        <div className="flex items-center gap-4 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
           <button
             type="button"
             data-testid="codex-back-btn"
@@ -913,20 +948,21 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
               audio.playUiClick();
               onBack();
             }}
-            className="hud-btn px-3.5 py-2 text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            className="hud-btn px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back
           </button>
-          <h1 className="text-lg font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0">
-            Galactic Codex
+          <h1 className="text-base sm:text-lg font-bold tracking-wide text-slate-50 whitespace-nowrap shrink-0">
+            <span className="sm:hidden">Codex &amp; Ships</span>
+            <span className="hidden sm:inline">Codex &amp; Ship Gallery</span>
           </h1>
         </div>
 
-        {/* Zone 2: 4 clean single-line navigation tabs */}
+        {/* Zone 2: Clean single-line navigation tabs */}
         <nav
-          aria-label="Codex archives"
-          className="hidden md:flex items-center gap-6 shrink-0"
+          aria-label="Codex and ship registry sections"
+          className="hidden md:flex items-center gap-5 lg:gap-6 overflow-x-auto hud-scroll"
         >
           {(
             [
@@ -934,10 +970,14 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
               { id: 'thanaric', label: 'Thanaric Navy' },
               { id: 'xyntaria', label: 'Xyntaria Federation' },
               { id: 'vanati', label: 'Vanati Republic' },
-            ] as { id: CodexTabId; label: string }[]
+              { id: 'ships', label: 'Ship Gallery' },
+            ] as { id: CodexViewTab; label: string }[]
           ).map((item) => {
             const isActive = activeTab === item.id;
-            const tabStyle = ACCENT_STYLES[item.id];
+            const tabStyle =
+              item.id === 'ships'
+                ? { text: 'text-sky-300', border: 'border-sky-400' }
+                : ACCENT_STYLES[item.id];
             return (
               <button
                 key={item.id}
@@ -945,7 +985,13 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
                 data-testid={`codex-tab-${item.id}`}
                 onClick={() => {
                   audio.playUiClick();
-                  switchTab(item.id);
+                  if (item.id === 'ships') {
+                    openShipsInGallery(
+                      activeTab !== 'overview' && activeTab !== 'ships' ? activeTab : galleryFilter === 'all' ? undefined : galleryFilter,
+                    );
+                  } else {
+                    switchTab(item.id);
+                  }
                 }}
                 className={`py-1.5 text-sm font-medium border-b-2 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300 ${
                   isActive
@@ -959,47 +1005,71 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
           })}
         </nav>
 
-        {/* Zone 3: Single primary action */}
+        {/* Zone 3: Single contextual quick action */}
         <div className="flex items-center shrink-0">
-          <button
-            type="button"
-            data-testid="codex-open-gallery-btn"
-            onClick={() => {
-              audio.playUiClick();
-              onOpenGallery(activeTab === 'overview' ? undefined : activeTab);
-            }}
-            className="hud-btn px-4 py-2 text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            Ship Gallery
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+          {activeTab === 'ships' ? (
+            <button
+              type="button"
+              data-testid="codex-open-archive-btn"
+              onClick={() => {
+                audio.playUiClick();
+                switchTab(galleryFilter === 'all' ? 'overview' : galleryFilter);
+              }}
+              className="hud-btn px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium flex items-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {galleryFilter === 'all' ? 'Erebus Archive' : 'Faction Dossier'}
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="codex-open-gallery-btn"
+              onClick={() => {
+                audio.playUiClick();
+                openShipsInGallery(activeTab === 'overview' ? undefined : activeTab);
+              }}
+              className="hud-btn px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-medium flex items-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Ship Gallery
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Reading progress hairline */}
-        <div className="absolute bottom-0 inset-x-0 h-[2px] bg-transparent pointer-events-none">
-          <div
-            className={`h-full transition-all duration-100 ${activeStyle.bar}`}
-            style={{ width: `${readProgress}%` }}
-          />
-        </div>
+        {activeTab !== 'ships' && (
+          <div className="absolute bottom-0 inset-x-0 h-[2px] bg-transparent pointer-events-none">
+            <div
+              className={`h-full transition-all duration-100 ${activeStyle.bar}`}
+              style={{ width: `${readProgress}%` }}
+            />
+          </div>
+        )}
       </header>
 
       {/* Mobile tab strip */}
-      <div className="flex md:hidden items-center gap-2 px-4 py-2 border-b border-slate-800/80 bg-[#080d16] overflow-x-auto shrink-0">
+      <div className="flex md:hidden items-center gap-2 px-3 py-2 border-b border-slate-800/80 bg-[#080d16] overflow-x-auto hud-scroll shrink-0">
         {(
           [
             { id: 'overview', label: 'Archive' },
             { id: 'thanaric', label: 'Thanaric' },
             { id: 'xyntaria', label: 'Xyntaria' },
             { id: 'vanati', label: 'Vanati' },
-          ] as { id: CodexTabId; label: string }[]
+            { id: 'ships', label: 'Ship Gallery' },
+          ] as { id: CodexViewTab; label: string }[]
         ).map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => {
               audio.playUiClick();
-              switchTab(item.id);
+              if (item.id === 'ships') {
+                openShipsInGallery(
+                  activeTab !== 'overview' && activeTab !== 'ships' ? activeTab : galleryFilter === 'all' ? undefined : galleryFilter,
+                );
+              } else {
+                switchTab(item.id);
+              }
             }}
             className={`px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 border cursor-pointer ${
               activeTab === item.id
@@ -1012,7 +1082,16 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
         ))}
       </div>
 
-      {/* Main asymmetric two-column archive workspace */}
+      {/* Main Content */}
+      {activeTab === 'ships' ? (
+        <ShipGalleryContent
+          filter={galleryFilter}
+          onFilterChange={setGalleryFilter}
+          selectedId={selectedShipId}
+          onSelectUnit={setSelectedShipId}
+          onOpenFactionDossier={(fac) => switchTab(fac, 'overview')}
+        />
+      ) : (
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left Rail: Search + Chapter Index */}
         <aside className="hidden lg:flex flex-col w-72 shrink-0 border-r border-slate-800/90 bg-[#080c14] p-5 gap-6 overflow-y-auto hud-scroll">
@@ -1116,7 +1195,7 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
           )}
 
           <div className="mt-auto pt-4 border-t border-slate-800/80 text-[11px] text-slate-500 leading-relaxed">
-            Shortcuts: Keys 1–4 switch dossiers · Press / to search · Esc returns.
+            Shortcuts: Keys 1–5 switch archives &amp; Ship Gallery · Press / to search · Esc returns.
           </div>
         </aside>
 
@@ -1124,7 +1203,7 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
         <main
           ref={scrollRef}
           onScroll={handleScroll}
-          className="flex-1 overflow-y-auto hud-scroll px-6 py-8 md:px-10 lg:px-14"
+          className="flex-1 overflow-y-auto hud-scroll px-4 py-5 sm:px-6 sm:py-8 md:px-10 lg:px-14"
         >
           <div className="max-w-[1100px] mx-auto">
             {activeTab === 'overview' ? (
@@ -1141,12 +1220,13 @@ export function CodexScreen({ initialTab = 'overview', onBack, onOpenGallery }: 
                     [activeTab]: id,
                   }))
                 }
-                onOpenGallery={onOpenGallery}
+                onOpenGallery={openShipsInGallery}
               />
             )}
           </div>
         </main>
       </div>
+      )}
     </div>
   );
 }

@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { CampaignState, FactionId, SectorDef } from '../data/types';
-import { computeTravelDurationFromDistance } from '../data/economyConfig';
+import { computeTravelDurationFromDistance, ECONOMY_CONFIG } from '../data/economyConfig';
 import { GALAXY_SECTORS, getSectorDistance, getSectorSystemPos, getSunSafeLanePoints, SECTOR_BY_ID } from '../data/galaxy';
 import { getMoonsForSector, MOON_TYPE_META } from '../data/moons';
 import {
   canMoveFleetAlongLane,
+  canonicalLaneKey,
   computeFleetSiegeSpeedMult,
   computeSectorVisibility,
+  getBlockadedLanes,
   isEnemyFleetVisible,
   type SectorIntelSnapshot,
   type SectorVisibilityState,
@@ -15,7 +17,7 @@ import {
 import { generateMoonTextureSet, generatePlanetTextureSet, type PlanetArchetype } from './proceduralTextures';
 import { buildGalaxyFleetCluster } from './shipModels';
 import { getFleetCompositionKey } from './galaxyFleetFormation';
-import { loadGraphicsSettings, subscribeGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
+import { isMobileDevice, loadGraphicsSettings, subscribeGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
 import { loadGameSettings, subscribeGameSettings, type GameSettings } from '../engine/gameSettings';
 import {
   afterDraw,
@@ -218,9 +220,12 @@ interface SectorNodeRig {
 interface LaneRig {
   a: string;
   b: string;
+  laneKey: string;
   curve: THREE.CatmullRomCurve3;
   tubeMat: THREE.MeshBasicMaterial;
   pulses: THREE.Mesh[];
+  blockadeRing: THREE.Mesh;
+  blockadeRingMat: THREE.MeshBasicMaterial;
   phaseOffset: number;
 }
 
@@ -234,6 +239,15 @@ interface FleetMarkerRig {
   compositionKey: string;
   formationRadius: number;
   shipCount: number;
+}
+
+interface FleetTrajectoryRig {
+  routeKey: string;
+  group: THREE.Group;
+  tubeMat: THREE.ShaderMaterial;
+  destRing: THREE.Mesh;
+  destRingMat: THREE.MeshBasicMaterial;
+  phaseOffset: number;
 }
 
 interface ArrivalShockwave {
@@ -308,6 +322,62 @@ function createNebulaCloudTexture(
   return tex;
 }
 
+function createWarpTrajectoryMaterial(colorHex: number, direction: 1 | -1): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uDirection: { value: direction },
+      uColor: { value: new THREE.Color(colorHex) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uProgress;
+      uniform float uDirection;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+
+      void main() {
+        float p = uDirection > 0.0 ? vUv.x : (1.0 - vUv.x);
+        float radial = 0.74 + 0.26 * sin(vUv.y * 6.2831853);
+
+        // Luminous slipstream wake already traversed behind the fleet
+        float behindMask = 1.0 - smoothstep(uProgress - 0.015, uProgress + 0.02, p);
+        float wakeFalloff = smoothstep(max(0.0, uProgress - 0.45), uProgress + 0.001, p);
+        float wakeGlow = behindMask * (0.20 + 0.80 * wakeFalloff);
+
+        // Streaming directional warp pulses traveling forward toward the destination sector
+        float aheadMask = smoothstep(uProgress - 0.015, uProgress + 0.02, p);
+        float flowPhase = fract(p * 12.0 - uTime * 2.15);
+        float pulse = smoothstep(0.08, 0.34, flowPhase) * (1.0 - smoothstep(0.46, 0.88, flowPhase));
+        float aheadGlow = aheadMask * (0.26 + 0.74 * pulse);
+
+        // Hot focal point at the fleet's current warp head + terminal beacon near arrival
+        float headDist = abs(p - uProgress);
+        float headHotspot = exp(-headDist * 38.0) * 1.15;
+        float destBeacon = smoothstep(0.91, 1.0, p) * (0.45 + 0.35 * sin(uTime * 3.8));
+
+        float alpha = clamp((wakeGlow * 0.78 + aheadGlow * 0.90 + headHotspot + destBeacon) * radial, 0.0, 0.96);
+        vec3 col = mix(uColor, vec3(1.0), clamp(headHotspot * 0.65 + pulse * aheadMask * 0.32, 0.0, 0.85));
+
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+}
+
 const MAX_WARP_PARTICLES = 420;
 const DEFAULT_CAM_POS = new THREE.Vector3(0, 690, 1080);
 
@@ -359,8 +429,12 @@ export class GalaxyMap3D {
   private lanes: LaneRig[] = [];
   private laneCurveMap = new Map<string, THREE.CatmullRomCurve3>();
   private fleetMarkers = new Map<string, FleetMarkerRig>();
+  private fleetTrajectories = new Map<string, FleetTrajectoryRig>();
   private fleetPrevDest = new Map<string, string | null>();
   private fleetGroup = new THREE.Group();
+  private trajectoryGroup = new THREE.Group();
+  private convoyMarkers = new Map<string, { group: THREE.Group; faction: FactionId }>();
+  private convoyGroup = new THREE.Group();
   private previewRouteMesh: THREE.Mesh | null = null;
 
   // Warp trail particle ring buffer
@@ -447,10 +521,12 @@ export class GalaxyMap3D {
     const rect = container.getBoundingClientRect();
     const width = Math.max(1, Math.floor(rect.width || container.clientWidth || window.innerWidth - 340));
     const height = Math.max(1, Math.floor(rect.height || container.clientHeight || window.innerHeight - 52));
+    const mobile = isMobileDevice();
     this.renderer.setSize(width, height, false);
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.touchAction = 'none';
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
 
@@ -470,11 +546,15 @@ export class GalaxyMap3D {
     this.controls.maxPolarAngle = 1.38;
     this.controls.minDistance = 12;
     this.controls.maxDistance = 2400;
+    this.controls.touches = {
+      ONE: THREE.TOUCH.PAN,
+      TWO: THREE.TOUCH.DOLLY_ROTATE,
+    };
     this.gameSettings = loadGameSettings();
     const zoomDir = this.gameSettings.invertZoom ? -1 : 1;
     this.controls.zoomSpeed = 1.9 * this.gfxSettings.scrollSensitivity * zoomDir;
     this.controls.rotateSpeed = 1.0 * this.gameSettings.cameraOrbitSensitivity;
-    this.controls.panSpeed = 1.0 * this.gameSettings.cameraPanSpeed;
+    this.controls.panSpeed = (mobile ? 1.15 : 1.0) * this.gameSettings.cameraPanSpeed;
     this.controls.target.copy(DEFAULT_TARGET);
     this.controls.addEventListener('start', () => {
       this.flyTargetPos = null;
@@ -498,8 +578,10 @@ export class GalaxyMap3D {
     this.scene.add(rim);
 
     // Vast deep-space starfield & galactic system dust plane enclosing all 46 worlds
-    this.scene.add(createStarfield(quality === 'low' ? 1100 : 2100, 1180, 2950, 3.8, 2025, 0xd8e6ff));
-    this.scene.add(createStarfield(640, 1320, 3150, 4.9, 8191, 0xffd7a8));
+    const starA = mobile ? 750 : quality === 'low' ? 1100 : 2100;
+    const starB = mobile ? 340 : 640;
+    this.scene.add(createStarfield(starA, 1180, 2950, 3.8, 2025, 0xd8e6ff));
+    this.scene.add(createStarfield(starB, 1320, 3150, 4.9, 8191, 0xffd7a8));
     this.buildCentralStarAndDust();
 
     this.buildSectors();
@@ -507,7 +589,9 @@ export class GalaxyMap3D {
     this.buildAmbientTraffic();
     this.buildAmbientComets();
     this.initWarpParticles();
+    this.scene.add(this.trajectoryGroup);
     this.scene.add(this.fleetGroup);
+    this.scene.add(this.convoyGroup);
 
     if (!this.isSoftwareGl && quality !== 'low') {
       try {
@@ -541,13 +625,14 @@ export class GalaxyMap3D {
       const zoomDir = next.invertZoom ? -1 : 1;
       this.controls.zoomSpeed = 1.9 * this.gfxSettings.scrollSensitivity * zoomDir;
       this.controls.rotateSpeed = 1.0 * next.cameraOrbitSensitivity;
-      this.controls.panSpeed = 1.0 * next.cameraPanSpeed;
+      this.controls.panSpeed = (isMobileDevice() ? 1.15 : 1.0) * next.cameraPanSpeed;
       if (prev.shadowsEnabled !== next.shadowsEnabled) {
-        this.renderer.shadowMap.enabled = !this.isSoftwareGl && next.shadowsEnabled;
+        this.renderer.shadowMap.enabled = !this.isSoftwareGl && !isMobileDevice() && next.shadowsEnabled;
       }
       if (prev.resolutionScale !== next.resolutionScale && !this.isSoftwareGl) {
-        const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
-        this.renderer.setPixelRatio(Math.max(0.5, Math.min(2, baseDpr * next.resolutionScale)));
+        const dprCap = isMobileDevice() ? 1.25 : 2;
+        const baseDpr = Math.min(window.devicePixelRatio || 1, dprCap);
+        this.renderer.setPixelRatio(Math.max(0.5, Math.min(dprCap, baseDpr * next.resolutionScale)));
         const rect = this.container.getBoundingClientRect();
         this.renderer.setSize(Math.max(1, Math.floor(rect.width)), Math.max(1, Math.floor(rect.height)), false);
       }
@@ -684,7 +769,7 @@ export class GalaxyMap3D {
     this.scene.add(nebGroup);
 
     // Twinkling multi-color hero starfield driven by shader uTime
-    const starCount = 720;
+    const starCount = isMobileDevice() ? 360 : 720;
     const starPos = new Float32Array(starCount * 3);
     const starCol = new Float32Array(starCount * 3);
     const starPhase = new Float32Array(starCount);
@@ -755,7 +840,7 @@ export class GalaxyMap3D {
     this.scene.add(new THREE.Points(twinkleGeo, this.twinklingStarsMat));
 
     // Drifting ambient mid-plane dust motes for living depth parallax
-    const moteCount = 320;
+    const moteCount = isMobileDevice() ? 160 : 320;
     const motePos = new Float32Array(moteCount * 3);
     const moteCol = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
@@ -807,11 +892,12 @@ export class GalaxyMap3D {
     }
 
     // Wide outer asteroid & ice-debris belts framing the vast system
-    const innerDust = createInstancedAsteroidBelt(145, 210, 18, 6.5, 0x6b778a, 0.45, 1.35, 5150);
+    const mobileBelts = isMobileDevice();
+    const innerDust = createInstancedAsteroidBelt(mobileBelts ? 75 : 145, 210, 18, 6.5, 0x6b778a, 0.45, 1.35, 5150);
     innerDust.position.y = -18;
     this.innerDustBelt = innerDust;
     this.scene.add(innerDust);
-    const outerIceBelt = createInstancedAsteroidBelt(175, 338, 22, 9.0, 0x6b8aa6, 0.55, 1.65, 9021);
+    const outerIceBelt = createInstancedAsteroidBelt(mobileBelts ? 90 : 175, 338, 22, 9.0, 0x6b8aa6, 0.55, 1.65, 9021);
     outerIceBelt.position.y = -24;
     this.outerIceBeltMesh = outerIceBelt;
     this.scene.add(outerIceBelt);
@@ -912,7 +998,7 @@ export class GalaxyMap3D {
   private buildSectors(): void {
     const fogTex = getSoftCircleTexture();
     const glowTex = getRadialGlowTexture();
-    const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const anisotropy = isMobileDevice() ? 1 : this.renderer.capabilities.getMaxAnisotropy();
 
     GALAXY_SECTORS.forEach((s, idx) => {
       const pos = sectorToWorld(s);
@@ -1619,7 +1705,35 @@ export class GalaxyMap3D {
           pulses.push(orb);
         }
 
-        this.lanes.push({ a: s.id, b: nb, curve, tubeMat, pulses, phaseOffset: laneIdx * 0.17 });
+        const blockadeRingMat = new THREE.MeshBasicMaterial({
+          color: 0xef4444,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const blockadeRing = new THREE.Mesh(
+          new THREE.TorusGeometry(2.6, 0.24, 8, 28),
+          blockadeRingMat
+        );
+        const midPt = curve.getPoint(0.5);
+        const midTan = curve.getTangent(0.5).normalize();
+        blockadeRing.position.copy(midPt);
+        blockadeRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), midTan);
+        blockadeRing.visible = false;
+        this.scene.add(blockadeRing);
+
+        this.lanes.push({
+          a: s.id,
+          b: nb,
+          laneKey: key,
+          curve,
+          tubeMat,
+          pulses,
+          blockadeRing,
+          blockadeRingMat,
+          phaseOffset: laneIdx * 0.17,
+        });
         laneIdx++;
       }
     }
@@ -1831,6 +1945,7 @@ export class GalaxyMap3D {
       }
     }
 
+    const blockadedLanes = getBlockadedLanes(campaign);
     for (const lane of this.lanes) {
       const reachable = Boolean(
         targetingFleet &&
@@ -1844,9 +1959,17 @@ export class GalaxyMap3D {
       }
       const visA = intel.visibility[lane.a] === 'visible';
       const visB = intel.visibility[lane.b] === 'visible';
+      const expA = intel.visibility[lane.a] !== 'unexplored';
+      const expB = intel.visibility[lane.b] !== 'unexplored';
+      const blockadingFaction = blockadedLanes.get(lane.laneKey) ?? null;
+      const showBlockade = Boolean(blockadingFaction && (visA || visB || expA || expB || blockadingFaction === pf));
+
       if (reachable) {
         lane.tubeMat.color.setHex(laneAllowed ? 0x4ade80 : 0xef4444);
         lane.tubeMat.opacity = 0.82;
+      } else if (showBlockade && blockadingFaction) {
+        lane.tubeMat.color.setHex(blockadingFaction === pf ? 0xf59e0b : 0xef4444);
+        lane.tubeMat.opacity = visA || visB ? 0.64 : 0.38;
       } else if (visA && visB) {
         lane.tubeMat.color.setHex(pf === 'thanaric' ? 0x9aaec9 : pf === 'xyntaria' ? 0x4eab82 : 0x6ea8dc);
         lane.tubeMat.opacity = 0.36;
@@ -1857,7 +1980,62 @@ export class GalaxyMap3D {
         lane.tubeMat.color.setHex(0x2d4059);
         lane.tubeMat.opacity = 0.085;
       }
+      lane.blockadeRing.visible = showBlockade;
+      if (showBlockade && blockadingFaction) {
+        lane.blockadeRingMat.color.setHex(blockadingFaction === pf ? 0xfbbf24 : 0xf87171);
+      }
       for (const orb of lane.pulses) orb.visible = reachable && laneAllowed;
+    }
+
+    // Sync live Sector Trade Convoys (visible to player if owned or either endpoint is spotted)
+    const activeConvoyIds = new Set<string>();
+    for (const c of campaign.tradeConvoys ?? []) {
+      const visA = intel.visibility[c.fromSectorId] === 'visible';
+      const visB = intel.visibility[c.toSectorId] === 'visible';
+      if (c.faction !== pf && !visA && !visB) continue;
+      activeConvoyIds.add(c.id);
+      let marker = this.convoyMarkers.get(c.id);
+      if (!marker || marker.faction !== c.faction) {
+        if (marker) {
+          this.convoyGroup.remove(marker.group);
+          disposeObject3D(marker.group);
+        }
+        const g = new THREE.Group();
+        const hullHex = c.faction === 'thanaric' ? 0xfbbf24 : c.faction === 'xyntaria' ? 0x34d399 : 0x38bdf8;
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(0.95, 0.48, 1.85),
+          new THREE.MeshBasicMaterial({ color: hullHex })
+        );
+        const nose = new THREE.Mesh(
+          new THREE.ConeGeometry(0.45, 0.72, 6),
+          new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+        );
+        nose.rotation.x = Math.PI / 2;
+        nose.position.z = 1.2;
+        const glow = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: getRadialGlowTexture(),
+            color: hullHex,
+            transparent: true,
+            opacity: 0.65,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        glow.scale.setScalar(3.6);
+        glow.position.z = -1.0;
+        g.add(body, nose, glow);
+        this.convoyGroup.add(g);
+        marker = { group: g, faction: c.faction };
+        this.convoyMarkers.set(c.id, marker);
+      }
+    }
+    for (const [cid, m] of this.convoyMarkers.entries()) {
+      if (!activeConvoyIds.has(cid)) {
+        this.convoyGroup.remove(m.group);
+        disposeObject3D(m.group);
+        this.convoyMarkers.delete(cid);
+      }
     }
 
     // Sync clickable 3D fleet clusters — STRICT dynamic fog-of-war conceals unspotted enemy fleets & movements!
@@ -1970,6 +2148,83 @@ export class GalaxyMap3D {
       }
       rig.warpGlow.visible = Boolean(f.movingToSectorId);
       this.fleetPickables.push(rig.hitMesh);
+
+      // Sync animated warp transit trajectory line for visible moving fleets
+      if (f.movingToSectorId && SECTOR_BY_ID[f.sectorId] && SECTOR_BY_ID[f.movingToSectorId]) {
+        const fleetAccentHex = isDelegated
+          ? f.faction === 'thanaric'
+            ? 0xe87948
+            : f.faction === 'xyntaria'
+              ? 0xa3e635
+              : 0x2dd4bf
+          : f.faction === 'thanaric'
+            ? 0xfbbf24
+            : f.faction === 'xyntaria'
+              ? 0x34d399
+              : 0x38bdf8;
+        const routeKey = `${f.sectorId}->${f.movingToSectorId}|${fleetAccentHex}`;
+        const existingTraj = this.fleetTrajectories.get(f.id);
+        if (!existingTraj || existingTraj.routeKey !== routeKey) {
+          if (existingTraj) {
+            this.trajectoryGroup.remove(existingTraj.group);
+            disposeObject3D(existingTraj.group);
+          }
+          const trajGroup = new THREE.Group();
+          trajGroup.position.y = 0.25;
+          const curve = this.getLaneCurve(f.sectorId, f.movingToSectorId);
+          const dir: 1 | -1 = f.sectorId <= f.movingToSectorId ? 1 : -1;
+          const tubeGeo = new THREE.TubeGeometry(curve, 36, 0.56, 6, false);
+          const tubeMat = createWarpTrajectoryMaterial(fleetAccentHex, dir);
+          tubeMat.uniforms.uProgress.value = Math.max(
+            0,
+            Math.min(1, Number.isFinite(f.travelProgress) ? f.travelProgress : 0)
+          );
+          const tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
+          tubeMesh.renderOrder = 2;
+          trajGroup.add(tubeMesh);
+
+          const destNode = this.nodes.get(f.movingToSectorId);
+          const destRadius = destNode ? Math.max(4.6, destNode.radius * 1.9) : 5.2;
+          const destRingMat = new THREE.MeshBasicMaterial({
+            color: fleetAccentHex,
+            transparent: true,
+            opacity: 0.78,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const destRing = new THREE.Mesh(
+            new THREE.RingGeometry(destRadius * 1.12, destRadius * 1.34, 48),
+            destRingMat
+          );
+          destRing.rotation.x = -Math.PI / 2;
+          if (destNode) {
+            destRing.position.set(destNode.position.x, destNode.position.y - 0.12, destNode.position.z);
+          } else {
+            destRing.visible = false;
+          }
+          trajGroup.add(destRing);
+          this.trajectoryGroup.add(trajGroup);
+
+          let phaseSeed = 0;
+          for (let ci = 0; ci < f.id.length; ci++) phaseSeed = (phaseSeed + f.id.charCodeAt(ci) * 0.37) % (Math.PI * 2);
+          this.fleetTrajectories.set(f.id, {
+            routeKey,
+            group: trajGroup,
+            tubeMat,
+            destRing,
+            destRingMat,
+            phaseOffset: phaseSeed,
+          });
+        }
+      } else {
+        const oldTraj = this.fleetTrajectories.get(f.id);
+        if (oldTraj) {
+          this.trajectoryGroup.remove(oldTraj.group);
+          disposeObject3D(oldTraj.group);
+          this.fleetTrajectories.delete(f.id);
+        }
+      }
     }
     for (const [id, rig] of this.fleetMarkers.entries()) {
       if (!activeIds.has(id)) {
@@ -1977,6 +2232,13 @@ export class GalaxyMap3D {
         disposeObject3D(rig.group);
         this.fleetMarkers.delete(id);
         this.fleetPrevDest.delete(id);
+      }
+    }
+    for (const [id, traj] of this.fleetTrajectories.entries()) {
+      if (!activeIds.has(id)) {
+        this.trajectoryGroup.remove(traj.group);
+        disposeObject3D(traj.group);
+        this.fleetTrajectories.delete(id);
       }
     }
     this.labelsDirty = true;
@@ -2070,8 +2332,8 @@ export class GalaxyMap3D {
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
-    // Lightly throttled hover check so hovering any distant world reveals its name without lag
-    if (e.buttons !== 0) return;
+    // Skip hover raycast on touch devices or while dragging
+    if (e.pointerType === 'touch' || e.buttons !== 0) return;
     const now = performance.now();
     if (now - this.lastHoverCheck < 75) return;
     this.lastHoverCheck = now;
@@ -2136,7 +2398,8 @@ export class GalaxyMap3D {
   private handlePointerUp = (e: PointerEvent): void => {
     if (e.button === 2) return;
     const moved = Math.hypot(e.clientX - this.downPos.x, e.clientY - this.downPos.y);
-    if (moved > 6) return;
+    const tapSlop = e.pointerType === 'touch' ? 14 : 6;
+    if (moved > tapSlop) return;
     this.setPointerFromEvent(e);
 
     // 1. Fleet markers have top priority when NOT actively picking a destination
@@ -2235,9 +2498,19 @@ export class GalaxyMap3D {
         isMoveTarget && targetingFleet
           ? canMoveFleetAlongLane(this.campaign, pf, targetingFleet.sectorId, id)
           : null;
-      const etaSeconds =
+      const baseEta =
         isMoveTarget && targetingFleet && laneCheck?.allowed
           ? computeTravelDurationFromDistance(getSectorDistance(targetingFleet.sectorId, id))
+          : null;
+      const laneBlk =
+        baseEta !== null && targetingFleet
+          ? getBlockadedLanes(this.campaign).get(canonicalLaneKey(targetingFleet.sectorId, id))
+          : null;
+      const etaSeconds =
+        baseEta !== null
+          ? laneBlk && laneBlk !== pf
+            ? Math.round(baseEta * ECONOMY_CONFIG.trade.blockadeTransitSlowMult)
+            : baseEta
           : null;
       const isBesieged = isLive && Boolean(st.isBesieged);
       const siegeProgress = isLive ? (st.siegeProgress ?? 0) : 0;
@@ -2526,19 +2799,41 @@ export class GalaxyMap3D {
           ship.mesh.position.z + this.scratchTan.z,
         );
         const owner = secA?.owner ?? secB?.owner ?? null;
-        if (owner === 'thanaric') {
-          ship.tailMat.color.setHex(0xfbbf24);
-          ship.bodyMat.color.setHex(0xfef3c7);
-        } else if (owner === 'xyntaria') {
-          ship.tailMat.color.setHex(0x34d399);
-          ship.bodyMat.color.setHex(0xd1fae5);
-        } else if (owner === 'vanati') {
-          ship.tailMat.color.setHex(0x38bdf8);
-          ship.bodyMat.color.setHex(0xe0f2fe);
-        } else {
-          ship.tailMat.color.setHex(0x94a3b8);
-          ship.bodyMat.color.setHex(0xe2e8f0);
+        const tailHex =
+          owner === 'thanaric' ? 0xfbbf24 : owner === 'xyntaria' ? 0x34d399 : owner === 'vanati' ? 0x38bdf8 : 0x94a3b8;
+        if (ship.tailMat.color.getHex() !== tailHex) {
+          ship.tailMat.color.setHex(tailHex);
+          ship.bodyMat.color.setHex(
+            owner === 'thanaric' ? 0xfef3c7 : owner === 'xyntaria' ? 0xd1fae5 : owner === 'vanati' ? 0xe0f2fe : 0xe2e8f0
+          );
         }
+      }
+
+      // Animate hyperlane blockade interdiction rings
+      for (const lane of this.lanes) {
+        if (!lane.blockadeRing.visible) continue;
+        const pulse = 0.92 + Math.sin(t * 3.1 + lane.phaseOffset) * 0.16;
+        lane.blockadeRing.scale.setScalar(pulse);
+        lane.blockadeRingMat.opacity = 0.62 + Math.sin(t * 3.1 + lane.phaseOffset) * 0.25;
+      }
+
+      // Animate active trade convoys along their exact hyperlane curves
+      for (const c of this.campaign.tradeConvoys ?? []) {
+        const marker = this.convoyMarkers.get(c.id);
+        if (!marker) continue;
+        const curve = this.laneCurveMap.get(canonicalLaneKey(c.fromSectorId, c.toSectorId));
+        if (!curve) continue;
+        const p = Math.max(0, Math.min(1, c.progress));
+        const u = c.fromSectorId <= c.toSectorId ? p : 1 - p;
+        curve.getPoint(u, this.scratchPos);
+        curve.getTangent(u, this.scratchTan);
+        if (c.fromSectorId > c.toSectorId) this.scratchTan.negate();
+        marker.group.position.set(this.scratchPos.x, this.scratchPos.y + 0.95, this.scratchPos.z);
+        marker.group.lookAt(
+          marker.group.position.x + this.scratchTan.x,
+          marker.group.position.y + this.scratchTan.y,
+          marker.group.position.z + this.scratchTan.z,
+        );
       }
 
       // Advance distant streaking comets sweeping across the galaxy skybox
@@ -2604,15 +2899,21 @@ export class GalaxyMap3D {
           rig.selectRing.rotation.z = t * 0.4;
         }
         // Smooth dynamic fog-of-war drift & opacity transition
-        rig.fogCurrentOpacity += (rig.fogTargetOpacity - rig.fogCurrentOpacity) * Math.min(1, dt * 4.5);
+        const fogDiff = rig.fogTargetOpacity - rig.fogCurrentOpacity;
+        const fogChanged = Math.abs(fogDiff) > 0.0015;
+        if (fogChanged) {
+          rig.fogCurrentOpacity += fogDiff * Math.min(1, dt * 4.5);
+        }
         const showFog = rig.fogCurrentOpacity > 0.01;
         rig.fogGroup.visible = showFog;
         if (showFog) {
           rig.fogGroup.rotation.y = t * 0.035;
-          for (let fi = 0; fi < rig.fogSprites.length; fi++) {
-            const sp = rig.fogSprites[fi];
-            const mat = sp.material as THREE.SpriteMaterial;
-            mat.opacity = rig.fogCurrentOpacity * (fi === 0 ? 0.92 : 0.62);
+          if (fogChanged) {
+            for (let fi = 0; fi < rig.fogSprites.length; fi++) {
+              const sp = rig.fogSprites[fi];
+              const mat = sp.material as THREE.SpriteMaterial;
+              mat.opacity = rig.fogCurrentOpacity * (fi === 0 ? 0.92 : 0.62);
+            }
           }
         }
         // Sensor pulse ring disabled to keep galaxy map calm; wide faction aura conveys coverage cleanly.
@@ -2661,6 +2962,15 @@ export class GalaxyMap3D {
           rig.group.position.copy(this.scratchPos);
           rig.group.rotation.y = -Math.atan2(this.scratchTan.z, this.scratchTan.x);
           rig.warpGlow.visible = true;
+
+          const traj = this.fleetTrajectories.get(f.id);
+          if (traj) {
+            traj.tubeMat.uniforms.uTime.value = t;
+            traj.tubeMat.uniforms.uProgress.value = rawU;
+            const pulse = 1.0 + Math.sin(t * 3.6 + traj.phaseOffset) * 0.12;
+            traj.destRing.scale.setScalar(pulse);
+            traj.destRingMat.opacity = 0.56 + 0.28 * Math.sin(t * 3.6 + traj.phaseOffset);
+          }
 
           // Emit luminous warp-trail sparks scaled to the fleet's formation footprint
           if (shouldSpawnWarp) {
@@ -2761,8 +3071,9 @@ export class GalaxyMap3D {
       this.controls.update();
       this.renderFrame();
 
-      // Throttle DOM label updates to ~30 Hz for higher FPS (immediate on camera/state change)
-      if (this.labelsDirty || now - this.lastLabelTime >= 33) {
+      // Throttle DOM label updates (~30 Hz desktop, ~18 Hz mobile)
+      const labelInterval = isMobileDevice() ? 55 : 33;
+      if (this.labelsDirty || now - this.lastLabelTime >= labelInterval) {
         this.projectLabels();
         this.lastLabelTime = now;
         this.labelsDirty = false;
@@ -2809,6 +3120,7 @@ export class GalaxyMap3D {
     this.spaceTextures = [];
     this.ambientTraffic = [];
     this.ambientComets = [];
+    this.fleetTrajectories.clear();
     this.controls.dispose();
     disposeObject3D(this.scene);
     this.envTex.dispose();

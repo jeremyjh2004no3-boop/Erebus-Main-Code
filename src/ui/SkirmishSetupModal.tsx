@@ -334,12 +334,12 @@ export function SkirmishSetupView({
     return (
       <section
         data-testid={isAllied ? 'skirmish-player-column' : 'skirmish-enemy-column'}
-        className={`relative flex flex-col min-h-0 bg-[#070c16]/94 border ${borderTone} overflow-hidden`}
+        className={`relative flex flex-col min-h-[380px] lg:min-h-0 bg-[#070c16]/94 border ${borderTone} overflow-hidden`}
       >
         <div className={`h-[1px] w-full shrink-0 ${topRim}`} />
 
         {/* Column Header with Avatar Picker */}
-        <div className={`flex items-center gap-3 px-3.5 py-2.5 border-b border-slate-800/90 ${theme.headerBg}`}>
+        <div className={`flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3.5 py-2 sm:py-2.5 border-b border-slate-800/90 ${theme.headerBg}`}>
           <button
             type="button"
             data-testid={`skirmish-avatar-btn-${isAllied ? 'player' : 'enemy'}`}
@@ -642,7 +642,7 @@ export function SkirmishSetupView({
                           audio.playUiClick(460);
                           updateUnitCount(side, slotIdx, unit.id, -1);
                         }}
-                        className="w-6 h-6 flex items-center justify-center border border-slate-700 bg-slate-900/90 text-slate-200 hover:border-slate-400 cursor-pointer"
+                        className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center border border-slate-700 bg-slate-900/90 text-slate-200 hover:border-slate-400 cursor-pointer"
                       >
                         <Minus className="w-3 h-3" />
                       </button>
@@ -657,7 +657,7 @@ export function SkirmishSetupView({
                           audio.playUiClick(680);
                           updateUnitCount(side, slotIdx, unit.id, 1);
                         }}
-                        className={`w-6 h-6 flex items-center justify-center border cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${theme.plusBtn}`}
+                        className={`w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center border cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${theme.plusBtn}`}
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -668,7 +668,7 @@ export function SkirmishSetupView({
                           audio.playUiClick(360);
                           updateUnitCount(side, slotIdx, unit.id, -count);
                         }}
-                        className="w-6 h-6 flex items-center justify-center border border-slate-800 bg-slate-950/70 text-slate-500 hover:text-red-300 hover:border-red-500/50 cursor-pointer ml-0.5"
+                        className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center border border-slate-800 bg-slate-950/70 text-slate-500 hover:text-red-300 hover:border-red-500/50 cursor-pointer ml-0.5"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -831,7 +831,7 @@ export function SkirmishSetupView({
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-[#05080f]/95 text-slate-100 p-4 md:p-5 overflow-hidden">
+    <div className="fixed inset-0 z-30 flex flex-col bg-[#05080f]/95 text-slate-100 p-2.5 sm:p-4 md:p-5 overflow-y-auto lg:overflow-hidden hud-scroll">
       {/* Subtle atmosphere */}
       <div
         className="pointer-events-none absolute inset-0"
@@ -912,14 +912,14 @@ export function SkirmishSetupView({
       </header>
 
       {/* Two-Column Multi-Commander Fleet Builder */}
-      <main className="relative z-10 flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3.5 max-w-[1440px] w-full mx-auto">
+      <main className="relative z-10 flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3.5 max-w-[1440px] w-full mx-auto">
         {renderColumn('allies', safeAllyIdx, setAllySlotIdx)}
         {renderColumn('enemies', safeEnemyIdx, setEnemySlotIdx)}
       </main>
 
       {/* Bottom Balance Bar & Launch CTA */}
-      <footer className="relative z-10 mt-3 pt-3 border-t border-slate-800/90 flex flex-wrap items-center justify-between gap-4 max-w-[1440px] w-full mx-auto">
-        <div className="flex-1 min-w-[240px]">
+      <footer className="relative z-10 mt-3 pt-3 border-t border-slate-800/90 flex flex-wrap items-center justify-between gap-3 sm:gap-4 max-w-[1440px] w-full mx-auto">
+        <div className="flex-1 min-w-[200px]">
           <div className="flex justify-between text-[10px] font-mono-hud uppercase tracking-wider mb-1">
             <span className={playerTheme.accentText}>
               {FACTIONS[playerFaction].shortName} Team ({allyCombinedTotals.totalShips}) · {playerSharePct}%
@@ -942,7 +942,7 @@ export function SkirmishSetupView({
 
         {/* Reinforcement Credits + Capture Zones toggle */}
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <div className="flex items-center gap-1" title="Starting reinforcement credits for summoning ships from your 10-ship loadout during battle">
+          <div className="flex items-center gap-1 flex-wrap" title="Starting reinforcement credits for summoning ships from your 10-ship loadout during battle">
             <span className="text-[9px] font-mono-hud uppercase tracking-wider text-slate-400 mr-0.5">Reserve Cr</span>
             {[1500, 2400, 3600, 5000].map((cr) => {
               const cur = config.startingCredits ?? DEFAULT_SKIRMISH_CREDITS;
@@ -982,7 +982,7 @@ export function SkirmishSetupView({
           </button>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto shrink-0">
           {!canLaunch && (
             <span className="text-[11px] text-amber-300">Add at least 1 ship to each team</span>
           )}
@@ -997,7 +997,7 @@ export function SkirmishSetupView({
                 enemyFaction,
               ));
             }}
-            className="hud-btn px-3 py-2.5 text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            className="hud-btn px-3 py-2.5 text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset All
@@ -1011,7 +1011,7 @@ export function SkirmishSetupView({
               audio.playOrderConfirm();
               onLaunch();
             }}
-            className={`px-7 py-2.5 text-sm font-bold uppercase tracking-[0.12em] flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${playerTheme.primaryCta}`}
+            className={`flex-1 sm:flex-initial justify-center px-5 sm:px-7 py-2.5 text-sm font-bold uppercase tracking-[0.12em] flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${playerTheme.primaryCta}`}
           >
             <Swords className="w-4 h-4" />
             Launch Skirmish

@@ -151,7 +151,7 @@ export interface TechNodeDef {
 
 export interface CampaignAlert {
   id: string;
-  kind: 'moon_attacked' | 'incoming_fleet' | 'upkeep_warning' | 'info' | 'tech_done' | 'siege_started' | 'siege_relieved';
+  kind: 'moon_attacked' | 'incoming_fleet' | 'upkeep_warning' | 'info' | 'tech_done' | 'siege_started' | 'siege_relieved' | 'convoy_plundered' | 'blockade_established';
   message: string;
   sectorId?: string;
   moonId?: string;
@@ -396,6 +396,19 @@ export interface StrategicFleet {
   admiralIds?: string[];
   /** When true, this Admiral fleet acts autonomously like an AI lord (moves, fights, captures, reinforces up to command cap). */
   delegated?: boolean;
+  /** When true on a stationed fleet, interdicts connected hostile/neutral hyperlanes, plundering rival trade convoys & slowing enemy transit. */
+  blockading?: boolean;
+}
+
+export interface TradeConvoy {
+  id: string;
+  faction: FactionId;
+  fromSectorId: string;
+  toSectorId: string;
+  progress: number; // 0..1
+  duration: number;
+  creditValue: number;
+  alloyValue: number;
 }
 
 export interface ActiveAiBattle {
@@ -445,6 +458,9 @@ export interface CampaignState {
   pendingBattleAiBattleId?: string | null;
   /** Ongoing Mount & Blade-style AI vs AI battles displayed on the Galaxy Map. */
   activeAiBattles?: ActiveAiBattle[];
+  /** Live merchant/supply convoys traversing connected friendly hyperlanes. */
+  tradeConvoys?: TradeConvoy[];
+  convoySpawnTimer?: number;
   winner: FactionId | null;
   autosaveTimestamp: number;
   battlesWon: number;

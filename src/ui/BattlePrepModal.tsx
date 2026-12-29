@@ -122,35 +122,35 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
   return (
     <div
       data-testid="battle-prep-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-[2px] p-2.5 sm:p-4"
     >
-      <div className="w-full max-w-[780px] bg-[#070d18]/98 border border-amber-400/60 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div className="w-full max-w-[780px] bg-[#070d18]/98 border border-amber-400/60 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-800 bg-gradient-to-r from-[#1c1010]/90 via-[#0b1322]/90 to-[#0c1b2d]/90 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <ShieldAlert className="w-6 h-6 text-amber-400 shrink-0" />
-            <div>
-              <div className="text-[10px] font-mono-hud uppercase tracking-[0.22em] text-amber-300/90">
+        <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-800 bg-gradient-to-r from-[#1c1010]/90 via-[#0b1322]/90 to-[#0c1b2d]/90 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono-hud uppercase tracking-[0.18em] sm:tracking-[0.22em] text-amber-300/90 truncate">
                 {isThreeWay
                   ? 'Three-Way Engagement · Expanded Arena'
                   : isDeepSpace
                     ? 'Deep-Space Intercept · Battle Prep'
                     : 'Fleet Contact · Battle Preparation'}
               </div>
-              <h2 className="text-xl font-bold uppercase tracking-wider text-slate-50 leading-tight">
+              <h2 className="text-base sm:text-xl font-bold uppercase tracking-wider text-slate-50 leading-tight truncate">
                 {title}
               </h2>
             </div>
           </div>
-          <div className="text-right font-mono-hud text-[10px] text-slate-400">
+          <div className="text-right font-mono-hud text-[10px] text-slate-400 ml-auto">
             <div>Auto-Resolve</div>
             <div className="text-slate-300">Unlocks at 60s</div>
           </div>
         </div>
 
         {/* Power Balance Bar */}
-        <div className="px-5 py-3 border-b border-slate-800/80 bg-[#050911]">
-          <div className="flex items-center justify-between text-xs font-mono-hud uppercase tracking-wider mb-1.5">
+        <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-slate-800/80 bg-[#050911]">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs font-mono-hud uppercase tracking-wider mb-1.5">
             <span className={`font-bold ${factionText(pf)}`}>
               {FACTIONS[pf].shortName} · {playerSummary.totalShips} ships · {pPct}%
             </span>
@@ -254,11 +254,11 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
         </div>
 
         {/* Actions */}
-        <div className="px-5 py-3.5 border-t border-slate-800 bg-[#050911] flex items-center justify-between gap-3">
+        <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-t border-slate-800 bg-[#050911] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
           <div className="text-[11px] text-slate-400">
             Deploy tanks forward, keep Command Ships &amp; Carriers rear, and commit wings to combat or recon.
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {!isThreeWay && (
               <button
                 type="button"
@@ -267,7 +267,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
                   audio.playUiClick(420);
                   onWithdraw();
                 }}
-                className="hud-btn px-4 py-2 text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                className="hud-btn px-3.5 sm:px-4 py-2.5 sm:py-2 text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Withdraw
@@ -281,7 +281,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
                 audio.playOrderConfirm();
                 onEnterBattle();
               }}
-              className="px-6 py-2 text-xs font-bold uppercase tracking-[0.14em] bg-amber-500/25 border border-amber-400 text-amber-100 hover:bg-amber-500/40 flex items-center gap-2 cursor-pointer"
+              className="flex-1 sm:flex-initial justify-center px-5 sm:px-6 py-2.5 sm:py-2 text-xs font-bold uppercase tracking-[0.14em] bg-amber-500/25 border border-amber-400 text-amber-100 hover:bg-amber-500/40 flex items-center gap-2 cursor-pointer"
             >
               <Swords className="w-4 h-4" />
               Enter Battle

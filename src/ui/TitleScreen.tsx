@@ -6,7 +6,6 @@ import {
   Compass,
   Crosshair,
   Globe,
-  Images,
   Lock,
   LogOut,
   Play,
@@ -37,7 +36,7 @@ interface TitleScreenProps {
   ) => void;
   onStartCampaign: (faction: FactionId, difficulty: Difficulty) => void;
   onContinueCampaign: () => void;
-  onOpenGallery: () => void;
+  onOpenGallery?: () => void;
   onOpenCodex: () => void;
   onOpenSettings: () => void;
 }
@@ -302,7 +301,7 @@ export function TitleScreen({
         className="fixed inset-0 z-30 flex flex-col bg-[#04070d] overflow-hidden"
         onMouseMove={onMouseMove}
       >
-        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden hud-scroll pt-16 pb-6 md:pt-0 md:pb-0">
           {systems.map((sys) => {
             const isHovered = hoveredSystem === sys.id;
             const otherHovered = hoveredSystem !== null && hoveredSystem !== sys.id;
@@ -338,11 +337,10 @@ export function TitleScreen({
                 }}
                 style={{
                   flexGrow: isHovered ? (sys.playable ? 1.14 : 1.04) : otherHovered ? 0.94 : 1,
-                  flexBasis: 0,
                   transition: 'flex-grow 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
                   opacity: sys.playable ? (otherHovered ? 0.72 : 1) : isHovered ? 0.82 : 0.62,
                 }}
-                className={`relative h-full min-w-0 overflow-hidden isolate select-none focus:outline-none group ${
+                className={`relative min-h-[380px] sm:min-h-[420px] md:min-h-0 md:h-full shrink-0 md:shrink md:basis-0 min-w-0 overflow-hidden isolate select-none focus:outline-none group ${
                   sys.playable ? 'cursor-pointer' : 'cursor-not-allowed'
                 }`}
               >
@@ -422,7 +420,7 @@ export function TitleScreen({
                 />
 
                 {/* Info & CTA */}
-                <div className="absolute inset-x-0 bottom-[64px] flex flex-col items-center text-center px-5 z-10">
+                <div className="absolute inset-x-0 bottom-6 md:bottom-[64px] flex flex-col items-center text-center px-5 z-10">
                   <span
                     className={`mb-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] font-mono-hud uppercase tracking-[0.2em] border ${sys.badgeClass}`}
                   >
@@ -471,29 +469,29 @@ export function TitleScreen({
         </div>
 
         {/* Top Header Overlay */}
-        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-6 py-4 pointer-events-none">
+        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-3 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#04070d]/95 via-[#04070d]/70 to-transparent md:bg-none pointer-events-none">
           <button
             type="button"
             onClick={() => {
               audio.playUiClick();
               setStage('home');
             }}
-            className="pointer-events-auto hud-btn px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            className="pointer-events-auto hud-btn px-3 sm:px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back
           </button>
 
           <div className="text-center">
-            <div className="text-[10px] font-mono-hud uppercase tracking-[0.32em] text-slate-300/85">
+            <div className="text-[10px] font-mono-hud uppercase tracking-[0.24em] sm:tracking-[0.32em] text-slate-300/85">
               Galactic Conquest
             </div>
-            <div className="text-lg font-bold uppercase tracking-[0.18em] text-slate-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+            <div className="text-sm sm:text-lg font-bold uppercase tracking-[0.14em] sm:tracking-[0.18em] text-slate-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
               Select Solar System
             </div>
           </div>
 
-          <div className="w-[82px]" />
+          <div className="w-12 sm:w-[82px]" />
         </div>
       </div>
     );
@@ -531,11 +529,10 @@ export function TitleScreen({
           }}
           style={{
             flexGrow: isHovered ? 1.12 : otherHovered ? 0.94 : 1,
-            flexBasis: 0,
             transition: 'flex-grow 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
             opacity: otherHovered ? 0.56 : 1,
           }}
-          className="relative h-full min-w-0 overflow-hidden isolate cursor-pointer group select-none focus:outline-none"
+          className="relative min-h-[410px] sm:min-h-[450px] md:min-h-0 md:h-full shrink-0 md:shrink md:basis-0 min-w-0 overflow-hidden isolate cursor-pointer group select-none focus:outline-none"
         >
           {/* Backdrop */}
           <div
@@ -658,7 +655,7 @@ export function TitleScreen({
           />
 
           {/* Strictly contained lower billing & CTA */}
-          <div className="absolute inset-x-0 bottom-[74px] flex flex-col items-center text-center px-4 z-10 overflow-hidden">
+          <div className="absolute inset-x-0 bottom-6 md:bottom-[74px] flex flex-col items-center text-center px-4 z-10 overflow-hidden">
             <div
               className={`text-[10px] font-mono-hud uppercase tracking-[0.2em] mb-1 max-w-full truncate ${
                 isThanaric ? 'text-amber-300' : isXyntaria ? 'text-emerald-300' : 'text-sky-300'
@@ -725,7 +722,7 @@ export function TitleScreen({
         className="fixed inset-0 z-30 flex flex-col bg-[#04070d] overflow-hidden"
         onMouseMove={onMouseMove}
       >
-        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden hud-scroll pt-16 pb-20 md:pt-0 md:pb-0">
           {renderPosterSide('thanaric')}
 
           {/* Divider 1 (Thanaric | Xyntaria) */}
@@ -758,33 +755,33 @@ export function TitleScreen({
         </div>
 
         {/* Top Overlay Header */}
-        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-6 py-4 pointer-events-none">
+        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-3 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#04070d]/95 via-[#04070d]/70 to-transparent md:bg-none pointer-events-none">
           <button
             type="button"
             onClick={() => {
               audio.playUiClick();
               setStage('conquest_system');
             }}
-            className="pointer-events-auto hud-btn px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            className="pointer-events-auto hud-btn px-3 sm:px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back
           </button>
 
           <div className="text-center">
-            <div className="text-[10px] font-mono-hud uppercase tracking-[0.32em] text-slate-300/85">
+            <div className="text-[10px] font-mono-hud uppercase tracking-[0.24em] sm:tracking-[0.32em] text-slate-300/85">
               Galactic Conquest
             </div>
-            <div className="text-lg font-bold uppercase tracking-[0.18em] text-slate-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+            <div className="text-sm sm:text-lg font-bold uppercase tracking-[0.14em] sm:tracking-[0.18em] text-slate-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
               Choose Your Allegiance
             </div>
           </div>
 
-          <div className="w-[82px]" />
+          <div className="w-12 sm:w-[82px]" />
         </div>
 
         {/* Bottom Difficulty Bar */}
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 bg-[#060a14]/95 border border-slate-700/75">
+        <div className="fixed bottom-2 sm:bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-16px)] sm:w-auto z-30 flex flex-wrap items-center justify-center gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#060a14]/95 border border-slate-700/75">
           <Shield className="w-3.5 h-3.5 text-slate-400 mr-0.5" />
           <span className="text-[10px] font-mono-hud uppercase tracking-[0.18em] text-slate-400 mr-1">
             AI Difficulty
@@ -817,7 +814,7 @@ export function TitleScreen({
   return (
     <div
       ref={hostRef}
-      className="fixed inset-0 z-20 flex flex-col justify-between p-6 md:p-10 overflow-hidden"
+      className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-6 md:p-10 overflow-y-auto md:overflow-hidden hud-scroll"
     >
       {/* Clean subtle vignette over live 3D fleet backdrop */}
       <div
@@ -830,13 +827,13 @@ export function TitleScreen({
 
       {/* Top quiet brand bar */}
       <div className="relative z-10 flex items-center justify-between">
-        <div className="text-[11px] font-mono-hud tracking-[0.3em] uppercase text-slate-300/85">
+        <div className="text-[10px] sm:text-[11px] font-mono-hud tracking-[0.26em] sm:tracking-[0.3em] uppercase text-slate-300/85">
           Sector Naval Warfare
         </div>
       </div>
 
       {/* Centered Title Lockup & Menu Buttons */}
-      <div className="relative z-10 flex flex-col items-center text-center max-w-2xl mx-auto">
+      <div className="relative z-10 flex flex-col items-center text-center max-w-2xl mx-auto my-auto py-4">
         <svg
           width="72"
           height="44"
@@ -854,12 +851,12 @@ export function TitleScreen({
         </svg>
 
         <h1
-          className="text-5xl sm:text-6xl md:text-7xl font-black tracking-[0.1em] uppercase text-slate-50 leading-none"
+          className="text-4xl sm:text-6xl md:text-7xl font-black tracking-[0.08em] sm:tracking-[0.1em] uppercase text-slate-50 leading-none"
           style={{ textShadow: '0 6px 28px rgba(0,0,0,0.9)' }}
         >
           Erebus Conflict
         </h1>
-        <p className="mt-3 text-sm md:text-base text-slate-300/90 max-w-lg leading-relaxed">
+        <p className="mt-3 text-xs sm:text-sm md:text-base text-slate-300/90 max-w-lg leading-relaxed">
           Three powers locked in war across forty-seven star sectors. Command the line or launch a custom naval clash.
         </p>
 
@@ -927,35 +924,30 @@ export function TitleScreen({
             <ChevronRight className="w-5 h-5 text-sky-300 transition-transform group-hover:translate-x-1 shrink-0" />
           </button>
 
-          {/* Ship Gallery & Codex row directly below Skirmish */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              data-testid="menu-gallery-btn"
-              onClick={() => {
-                audio.unlock();
-                audio.playUiClick();
-                onOpenGallery();
-              }}
-              className="px-4 py-2.5 bg-[#0a1220]/90 border border-slate-700/80 hover:border-slate-400 text-slate-200 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.14em] cursor-pointer transition-colors"
-            >
-              <Images className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-              Ship Gallery
-            </button>
-            <button
-              type="button"
-              data-testid="menu-codex-btn"
-              onClick={() => {
-                audio.unlock();
-                audio.playUiClick();
-                onOpenCodex();
-              }}
-              className="px-4 py-2.5 bg-[#0a1220]/90 border border-slate-700/80 hover:border-amber-300/80 text-slate-200 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.14em] cursor-pointer transition-colors"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              Codex
-            </button>
-          </div>
+          {/* Unified Codex & Ship Gallery button directly below Skirmish */}
+          <button
+            type="button"
+            data-testid="menu-codex-btn"
+            onClick={() => {
+              audio.unlock();
+              audio.playUiClick();
+              onOpenCodex();
+            }}
+            className="group w-full px-6 py-3 bg-[#0a1220]/90 border border-slate-700/80 hover:border-amber-300/80 text-slate-200 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
+          >
+            <div className="flex items-center gap-3 text-left">
+              <BookOpen className="w-5 h-5 text-amber-300 shrink-0" />
+              <div>
+                <div className="text-xs sm:text-sm font-bold uppercase tracking-[0.15em]">
+                  Codex &amp; Ship Gallery
+                </div>
+                <div className="text-[10px] text-slate-400 font-mono-hud uppercase tracking-wider">
+                  Lore, Faction Dossiers &amp; 3D Hull Registry
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="w-5 h-5 text-amber-300/90 transition-transform group-hover:translate-x-1 shrink-0" />
+          </button>
 
           {/* Settings + Exit row */}
           <div className="grid grid-cols-2 gap-2.5">
@@ -990,7 +982,12 @@ export function TitleScreen({
 
       {/* Bottom control hint */}
       <div className="relative z-10 text-center text-[11px] text-slate-400/85 tracking-wide">
-        F Select On-Screen · G Select All · Esc Deselect / Pause · WASD Pan · Right-Click Order
+        <span className="hidden md:inline">
+          F Select On-Screen · G Select All · Esc Deselect / Pause · WASD Pan · Right-Click Order
+        </span>
+        <span className="md:hidden">
+          Tap to Select · 1-Finger Drag Pan/Box · 2-Finger Pinch Zoom &amp; Orbit
+        </span>
       </div>
 
       {/* In-app Exit Confirmation Modal */}

@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { loadGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
+import { isMobileDevice, loadGraphicsSettings, type GraphicsSettings } from './graphicsSettings';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -40,7 +40,7 @@ export function loadSavedQuality(): GraphicsQuality {
   } catch {
     // ignore storage errors
   }
-  return 'high';
+  return isMobileDevice() ? 'low' : 'high';
 }
 
 export function saveQuality(q: GraphicsQuality): void {
@@ -62,17 +62,25 @@ export function createThreeRenderer(
   alpha = false
 ): ThreeRendererBundle {
   const isSoftwareGl = detectSoftwareGl();
-  const maxDpr = isSoftwareGl ? 1 : quality === 'low' ? 1 : quality === 'medium' ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.5);
+  const mobile = isMobileDevice();
+  const dprCap = mobile ? 1.25 : 1.5;
+  const maxDpr = isSoftwareGl
+    ? 1
+    : quality === 'low'
+      ? 1
+      : quality === 'medium'
+        ? Math.min(window.devicePixelRatio || 1, mobile ? 1.0 : 1.25)
+        : Math.min(window.devicePixelRatio || 1, dprCap);
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl && quality !== 'low',
+    antialias: !isSoftwareGl && quality !== 'low' && !(mobile && quality === 'medium'),
     alpha,
-    powerPreference: 'high-performance',
+    powerPreference: mobile ? 'default' : 'high-performance',
   });
   renderer.setPixelRatio(maxDpr);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.02;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = !isSoftwareGl && quality === 'high';
+  renderer.shadowMap.enabled = !isSoftwareGl && !mobile && quality === 'high';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   return { renderer, isSoftwareGl, pixelRatio: maxDpr };
 }

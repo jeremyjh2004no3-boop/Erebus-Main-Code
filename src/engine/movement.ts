@@ -155,21 +155,14 @@ export function testObbOverlap(
   bx: number, by: number, bHeading: number, bHalfLen: number, bHalfWid: number,
   padding = 0,
 ): { nx: number; ny: number; depth: number } | null {
-  const aL = aHalfLen + padding * 0.5;
-  const aW = aHalfWid + padding * 0.5;
-  const bL = bHalfLen + padding * 0.5;
-  const bW = bHalfWid + padding * 0.5;
+  const halfPad = padding * 0.5;
+  const aL = aHalfLen + halfPad;
+  const aW = aHalfWid + halfPad;
+  const bL = bHalfLen + halfPad;
+  const bW = bHalfWid + halfPad;
 
   const ac = Math.cos(aHeading), as = Math.sin(aHeading);
   const bc = Math.cos(bHeading), bs = Math.sin(bHeading);
-
-  const axes = [
-    { x: ac, y: as },
-    { x: -as, y: ac },
-    { x: bc, y: bs },
-    { x: -bs, y: bc },
-  ];
-
   const dx = ax - bx;
   const dy = ay - by;
 
@@ -177,21 +170,46 @@ export function testObbOverlap(
   let bestAxisX = 1;
   let bestAxisY = 0;
 
-  for (const axis of axes) {
-    const aProj =
-      aL * Math.abs(ac * axis.x + as * axis.y) +
-      aW * Math.abs(-as * axis.x + ac * axis.y);
-    const bProj =
-      bL * Math.abs(bc * axis.x + bs * axis.y) +
-      bW * Math.abs(-bs * axis.x + bc * axis.y);
-    const dist = Math.abs(dx * axis.x + dy * axis.y);
-    const overlap = aProj + bProj - dist;
-    if (overlap <= 0) return null;
-    if (overlap < minOverlap) {
-      minOverlap = overlap;
-      bestAxisX = axis.x;
-      bestAxisY = axis.y;
-    }
+  // Axis 0: A forward (ac, as)
+  let aProj = aL;
+  let bProj = bL * Math.abs(bc * ac + bs * as) + bW * Math.abs(-bs * ac + bc * as);
+  let overlap = aProj + bProj - Math.abs(dx * ac + dy * as);
+  if (overlap <= 0) return null;
+  minOverlap = overlap;
+  bestAxisX = ac;
+  bestAxisY = as;
+
+  // Axis 1: A starboard (-as, ac)
+  aProj = aW;
+  bProj = bL * Math.abs(-bc * as + bs * ac) + bW * Math.abs(bs * as + bc * ac);
+  overlap = aProj + bProj - Math.abs(-dx * as + dy * ac);
+  if (overlap <= 0) return null;
+  if (overlap < minOverlap) {
+    minOverlap = overlap;
+    bestAxisX = -as;
+    bestAxisY = ac;
+  }
+
+  // Axis 2: B forward (bc, bs)
+  aProj = aL * Math.abs(ac * bc + as * bs) + aW * Math.abs(-as * bc + ac * bs);
+  bProj = bL;
+  overlap = aProj + bProj - Math.abs(dx * bc + dy * bs);
+  if (overlap <= 0) return null;
+  if (overlap < minOverlap) {
+    minOverlap = overlap;
+    bestAxisX = bc;
+    bestAxisY = bs;
+  }
+
+  // Axis 3: B starboard (-bs, bc)
+  aProj = aL * Math.abs(-ac * bs + as * bc) + aW * Math.abs(as * bs + ac * bc);
+  bProj = bW;
+  overlap = aProj + bProj - Math.abs(-dx * bs + dy * bc);
+  if (overlap <= 0) return null;
+  if (overlap < minOverlap) {
+    minOverlap = overlap;
+    bestAxisX = -bs;
+    bestAxisY = bc;
   }
 
   // Ensure MTV points from B -> A
@@ -566,25 +584,37 @@ export function stepMovementBody(
   let slowFactor = 1.0;
 
   const horizon = body.isFighter ? 2.2 : 6.5;
+  const bodyBoundRadius = Math.hypot(body.halfLength, body.halfWidth);
+  const headCos = Math.cos(body.heading);
+  const headSin = Math.sin(body.heading);
+  const starX = -headSin;
+  const starY = headCos;
+  const bodyAlt = body.alt ?? 24;
+  const neighborCount = neighbors.length;
 
-  for (const other of neighbors) {
+  for (let ni = 0; ni < neighborCount; ni++) {
+    const other = neighbors[ni];
     if (other.id === body.id) continue;
 
     // Starfighters may pass above or below warships — avoid only other fighters at same altitude,
     // while adjusting altitude cleanly over warship hulls.
-    if (body.isFighter && !other.isFighter) continue;
-    if (!body.isFighter && other.isFighter) continue;
-    if (body.isFighter && other.isFighter) {
-      const altDiff = Math.abs((body.alt ?? 24) - (other.alt ?? 24));
+    if (body.isFighter !== other.isFighter) continue;
+    if (body.isFighter) {
+      const altDiff = Math.abs(bodyAlt - (other.alt ?? 24));
       if (altDiff > 16) continue;
     }
 
-    const combinedSafety =
-      (body.isFighter ? body.safetyRadius + other.safetyRadius : body.safetyRadius + other.safetyRadius * 0.92);
-    const currentDist = dist2D(body.x, body.y, other.x, other.y);
-    if (currentDist > combinedSafety + (body.maxSpeed + other.maxSpeed) * horizon * 0.75) {
+    const combinedSafety = body.isFighter
+      ? body.safetyRadius + other.safetyRadius
+      : body.safetyRadius + other.safetyRadius * 0.92;
+    const maxCheck = combinedSafety + (body.maxSpeed + other.maxSpeed) * horizon * 0.75;
+    const dx = body.x - other.x;
+    const dy = body.y - other.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > maxCheck * maxCheck) {
       continue;
     }
+    const currentDist = Math.sqrt(distSq);
 
     // Determine right-of-way: smaller ships yield strongly to larger ships.
     let yieldWeight = 0.5;
@@ -599,45 +629,45 @@ export function stepMovementBody(
       yieldWeight = 0.35;
     }
 
-    const cpa = predictCPA(
-      body.x, body.y, body.vx, body.vy,
-      other.x, other.y, other.vx, other.vy,
-      horizon,
-    );
+    // Inline CPA calculation to avoid per-pair object allocation
+    const rvx = body.vx - other.vx;
+    const rvy = body.vy - other.vy;
+    const rv2 = rvx * rvx + rvy * rvy;
+    let cpaT = 0;
+    if (rv2 > 1e-4) {
+      cpaT = clamp(-(dx * rvx + dy * rvy) / rv2, 0, horizon);
+    }
+    const sepX = dx + rvx * cpaT;
+    const sepY = dy + rvy * cpaT;
+    const cpaDist = Math.hypot(sepX, sepY);
 
+    const otherBoundRadius = Math.hypot(other.halfLength, other.halfWidth);
+    const sumBound = bodyBoundRadius + otherBoundRadius;
     const clearance = Math.max(
       combinedSafety * 0.85,
-      hullBoundingRadius(body) + hullBoundingRadius(other) + (body.isFighter ? 8 : 34),
+      sumBound + (body.isFighter ? 8 : 34),
     );
 
-    if (cpa.dist < clearance) {
-      const urgency = clamp(1 - cpa.dist / clearance, 0, 1);
-      const timeFactor = clamp(1 - cpa.t / (horizon + 0.5), 0.2, 1);
+    if (cpaDist < clearance) {
+      const urgency = clamp(1 - cpaDist / clearance, 0, 1);
+      const timeFactor = clamp(1 - cpaT / (horizon + 0.5), 0.2, 1);
       const strength = urgency * (0.45 + 0.85 * timeFactor) * yieldWeight;
 
       // Steer perpendicularly to the right (starboard pass) when approaching head-on
-      let sx = cpa.sepX;
-      let sy = cpa.sepY;
-      let sl = Math.hypot(sx, sy);
+      let sx = sepX;
+      let sy = sepY;
+      const sl = Math.hypot(sx, sy);
       if (sl < 1) {
         // Head-on dead center — deterministic starboard turn (-sin(heading), cos(heading))
-        sx = -Math.sin(body.heading);
-        sy = Math.cos(body.heading);
-        sl = 1;
+        sx = starX;
+        sy = starY;
       } else {
         sx /= sl;
         sy /= sl;
       }
 
       // Add subtle lateral starboard bias to resolve head-on symmetry cleanly
-      const headCos = Math.cos(body.heading);
-      const headSin = Math.sin(body.heading);
-      const relX = other.x - body.x;
-      const relY = other.y - body.y;
-      const isAhead = relX * headCos + relY * headSin > 0;
-      const starX = -headSin;
-      const starY = headCos;
-
+      const isAhead = (-dx) * headCos + (-dy) * headSin > 0;
       if (isAhead) {
         const bias = 0.48;
         avoidX += (sx + starX * bias) * strength * 2.2;
@@ -654,11 +684,11 @@ export function stepMovementBody(
     }
 
     // Close-range static cushion so hulls repel softly before ever touching
-    const minHard = hullBoundingRadius(body) + hullBoundingRadius(other) + (body.isFighter ? 6 : 26);
+    const minHard = sumBound + (body.isFighter ? 6 : 26);
     if (currentDist < minHard && currentDist > 0.01) {
       const push = clamp((minHard - currentDist) / minHard, 0, 1) * yieldWeight * 2.6;
-      avoidX += ((body.x - other.x) / currentDist) * push;
-      avoidY += ((body.y - other.y) / currentDist) * push;
+      avoidX += (dx / currentDist) * push;
+      avoidY += (dy / currentDist) * push;
       if (body.rank < other.rank) {
         slowFactor = Math.min(slowFactor, 0.25);
       }
@@ -666,12 +696,13 @@ export function stepMovementBody(
   }
 
   // Combine goal steering with predictive avoidance
-  let steerX = desiredDirX * (distToTarget > arrivalRadius ? 1 : 0) + avoidX;
-  let steerY = desiredDirY * (distToTarget > arrivalRadius ? 1 : 0) + avoidY;
+  const avoidLen = Math.hypot(avoidX, avoidY);
+  const steerX = desiredDirX * (distToTarget > arrivalRadius ? 1 : 0) + avoidX;
+  const steerY = desiredDirY * (distToTarget > arrivalRadius ? 1 : 0) + avoidY;
   const steerLen = Math.hypot(steerX, steerY);
 
   let targetHeading = body.heading;
-  if (distToTarget <= arrivalRadius && Math.hypot(avoidX, avoidY) < 0.25) {
+  if (distToTarget <= arrivalRadius && avoidLen < 0.25) {
     if (body.desiredHeading !== undefined) {
       targetHeading = body.desiredHeading;
     }
@@ -690,9 +721,9 @@ export function stepMovementBody(
     // Warships throttle back when making sharp turns so turning circle looks realistic
     const turnThrottle = body.isFighter ? 0.72 : clamp(0.28 + headingAlignment * 0.72, 0.25, 1.0);
     desiredSpeed *= turnThrottle * slowFactor;
-  } else if (Math.hypot(avoidX, avoidY) > 0.35) {
+  } else if (avoidLen > 0.35) {
     // Allow slight nudge speed if another ship encroaches into our slot
-    desiredSpeed = Math.min(body.maxSpeed * 0.32, Math.hypot(avoidX, avoidY) * body.maxSpeed * 0.22);
+    desiredSpeed = Math.min(body.maxSpeed * 0.32, avoidLen * body.maxSpeed * 0.22);
   }
 
   // Apply acceleration / deceleration limits
@@ -712,11 +743,13 @@ export function stepMovementBody(
   // Starfighter vertical altitude clearance over warships
   if (body.isFighter) {
     let desiredAlt = 26;
-    for (const other of neighbors) {
+    for (let ni = 0; ni < neighborCount; ni++) {
+      const other = neighbors[ni];
       if (other.isFighter) continue;
-      const d = dist2D(body.x, body.y, other.x, other.y);
-      const clearanceR = hullBoundingRadius(other) + 42;
-      if (d < clearanceR) {
+      const dx = body.x - other.x;
+      const dy = body.y - other.y;
+      const clearanceR = Math.hypot(other.halfLength, other.halfWidth) + 42;
+      if (dx * dx + dy * dy < clearanceR * clearanceR) {
         // Alternate flying high vs diving low based on ship id hash
         const high = (body.id.charCodeAt(body.id.length - 1) % 2) === 0;
         desiredAlt = high ? 62 : -22;
@@ -739,16 +772,22 @@ export function stepMovementBody(
  */
 export function resolveHullSeparations(bodies: MovementBody[], padding = 10): void {
   const n = bodies.length;
+  if (n <= 1) return;
+  const bounds = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const b = bodies[i];
+    bounds[i] = b.isFighter ? -1 : Math.hypot(b.halfLength, b.halfWidth) + padding;
+  }
   for (let pass = 0; pass < 3; pass++) {
     let anyOverlap = false;
     for (let i = 0; i < n; i++) {
+      const aBound = bounds[i];
+      if (aBound < 0) continue;
       const a = bodies[i];
-      if (a.isFighter) continue;
-      const aBound = hullBoundingRadius(a) + padding;
       for (let j = i + 1; j < n; j++) {
+        const bBound = bounds[j];
+        if (bBound < 0) continue;
         const b = bodies[j];
-        if (b.isFighter) continue;
-        const bBound = hullBoundingRadius(b) + padding;
         const maxR = aBound + bBound;
         const dx = a.x - b.x;
         const dy = a.y - b.y;
