@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { FactionId, UnitDef } from '../data/types';
+import type { FactionId, UnitDef, WeaponKind } from '../data/types';
 import { getUnitScaleFactor, UNITS } from '../data/units';
+import { WEAPONS } from '../data/weapons';
 import {
   getCarrierRunwayTexture,
   getFactionDecalTexture,
@@ -51,6 +52,7 @@ export interface BuiltShipModel {
   engineGlows: THREE.Mesh[];
   engineNozzles: EngineNozzleAnchor[];
   afterburners: AfterburnerConeRef[];
+  decalMeshes: THREE.Mesh[];
   shieldMesh: THREE.Mesh;
   radius: number;
 }
@@ -209,10 +211,12 @@ function getFactionMaterials(faction: FactionId): FactionMaterialPack {
 let cachedPlumeGeo: THREE.BufferGeometry | null = null;
 function getPlumeConeGeo(): THREE.BufferGeometry {
   if (cachedPlumeGeo) return cachedPlumeGeo;
-  const g = new THREE.CylinderGeometry(0.14, 1.0, 1.0, 14, 6, true);
+  const g = new THREE.CylinderGeometry(0.14, 1.0, 1.0, 12, 4, true);
   // Rotate so cylinder +Y tip points to -X and base sits at +Y=-0.5 -> shifted to x=0
   g.rotateZ(Math.PI / 2);
   g.translate(-0.5, 0, 0);
+  const count = g.getAttribute('position').count;
+  g.setAttribute('aAnchor', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
   g.userData.shared = true;
   cachedPlumeGeo = g;
   return g;
@@ -237,17 +241,24 @@ function createAfterburnerMaterial(faction: FactionId, isCore: boolean): THREE.S
     uniforms: {
       uTime: { value: 0 },
       uIntensity: { value: 0.72 },
+      uThrustLen: { value: 1.0 },
+      uThrustRad: { value: 1.0 },
       uCoreColor: { value: new THREE.Color(coreHex) },
       uPlumeColor: { value: new THREE.Color(plumeHex) },
       uIsCore: { value: isCore ? 1.0 : 0.0 },
     },
     vertexShader: `
+      attribute vec3 aAnchor;
+      uniform float uThrustLen;
+      uniform float uThrustRad;
       varying vec2 vUv;
       varying vec3 vNormalW;
       varying vec3 vViewDir;
       void main() {
         vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vec3 off = position - aAnchor;
+        vec3 scaledPos = aAnchor + vec3(off.x * uThrustLen, off.y * uThrustRad, off.z * uThrustRad);
+        vec4 mvPos = modelViewMatrix * vec4(scaledPos, 1.0);
         vNormalW = normalize(normalMatrix * normal + vec3(0.0, 0.0, 0.0001));
         vViewDir = normalize(-mvPos.xyz + vec3(0.0, 0.0, 0.0001));
         gl_Position = projectionMatrix * mvPos;
@@ -802,11 +813,14 @@ function addAntenna(
 ): void {
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.36, height, 6), mats.hullDark);
   mast.position.set(x, y + height * 0.5, z);
+  mast.userData.isNonDeck = true;
   parent.add(mast);
   // Crossbar dipole
-  addBox(parent, 0.28, 0.22, height * 0.32, x, y + height * 0.72, z, mats.turretMetal);
+  const cross = addBox(parent, 0.28, 0.22, height * 0.32, x, y + height * 0.72, z, mats.turretMetal);
+  cross.userData.isNonDeck = true;
   const tip = new THREE.Mesh(new THREE.SphereGeometry(0.3, 6, 6), mats.energyAccent);
   tip.position.set(x, y + height, z);
+  tip.userData.isNonDeck = true;
   parent.add(tip);
 }
 
@@ -820,12 +834,15 @@ function addRadarDish(
 ): void {
   const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.45 * scale, 0.72 * scale, 2.4 * scale, 8), mats.hullDark);
   pedestal.position.set(x, y + 1.0 * scale, z);
+  pedestal.userData.isNonDeck = true;
   parent.add(pedestal);
   const dishGroup = new THREE.Group();
   dishGroup.position.set(x, y + 2.35 * scale, z);
   dishGroup.rotation.y = 0.25;
-  addBox(dishGroup, 0.85 * scale, 1.1 * scale, 4.6 * scale, 0, 0, 0, mats.turretMetal);
-  addBox(dishGroup, 0.35 * scale, 0.35 * scale, 4.9 * scale, 0.38 * scale, 0, 0, mats.trim);
+  const d1 = addBox(dishGroup, 0.85 * scale, 1.1 * scale, 4.6 * scale, 0, 0, 0, mats.turretMetal);
+  const d2 = addBox(dishGroup, 0.35 * scale, 0.35 * scale, 4.9 * scale, 0.38 * scale, 0, 0, mats.trim);
+  d1.userData.isNonDeck = true;
+  d2.userData.isNonDeck = true;
   parent.add(dishGroup);
 }
 
@@ -908,8 +925,10 @@ function addRadiatorFin(
   height: number,
   mats: FactionMaterialPack
 ): void {
-  addBox(parent, len, height, 0.65, x, y, z, mats.hullDark);
-  addBox(parent, len * 0.85, height * 0.22, 0.82, x, y + height * 0.35, z, mats.accent);
+  const f1 = addBox(parent, len, height, 0.65, x, y, z, mats.hullDark);
+  const f2 = addBox(parent, len * 0.85, height * 0.22, 0.82, x, y + height * 0.35, z, mats.accent);
+  f1.userData.isNonDeck = true;
+  f2.userData.isNonDeck = true;
 }
 
 function addBridgeTower(
@@ -959,126 +978,356 @@ function addBridgeTower(
   addAntenna(parent, x - len * 0.20, yBase + height * 1.08, z - width * 0.28, height * 0.48, mats);
 }
 
-/** High-clarity sculpted naval artillery turret: stepped barbette, sloped cupola, rangefinder ears, bustle, recoil sleeves, bore evacuators & muzzle brakes. */
+export type TurretVisualArchetype =
+  | 'missile_pod'
+  | 'torpedo_tubes'
+  | 'bomb_mortar'
+  | 'ballistic_autocannon'
+  | 'pd_ciws'
+  | 'railgun_accel'
+  | 'plasma_cannon'
+  | 'laser_emitter'
+  | 'ion_emitter'
+  | 'emp_coil'
+  | 'supercannon_battery';
+
+export function getTurretVisualArchetype(kind: WeaponKind): TurretVisualArchetype {
+  switch (kind) {
+    case 'missile':
+      return 'missile_pod';
+    case 'torpedo':
+      return 'torpedo_tubes';
+    case 'gravityBomb':
+      return 'bomb_mortar';
+    case 'ballistic':
+      return 'ballistic_autocannon';
+    case 'flak':
+    case 'pointDefense':
+      return 'pd_ciws';
+    case 'railgun':
+      return 'railgun_accel';
+    case 'plasma':
+      return 'plasma_cannon';
+    case 'laser':
+    case 'energy':
+      return 'laser_emitter';
+    case 'beam':
+    case 'ion':
+    case 'disruptor':
+      return 'ion_emitter';
+    case 'emp':
+      return 'emp_coil';
+    case 'supercannon':
+      return 'supercannon_battery';
+  }
+}
+
+const weaponAccentMatCache = new Map<string, THREE.MeshStandardMaterial>();
+function getWeaponAccentMaterial(hex: string): THREE.MeshStandardMaterial {
+  let mat = weaponAccentMatCache.get(hex);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(hex),
+      emissive: new THREE.Color(hex),
+      emissiveIntensity: 0.95,
+      roughness: 0.25,
+      metalness: 0.3,
+    });
+    mat.userData.shared = true;
+    weaponAccentMatCache.set(hex, mat);
+  }
+  return mat;
+}
+
+/** High-clarity sculpted naval turret tailored to weapon kind with deepened armored barbette foundation skirt. */
 function buildTurretMesh(
   size: number,
+  weaponKind: WeaponKind,
   twin: boolean,
-  mats: FactionMaterialPack
-): { pivot: THREE.Group; barrelGroup: THREE.Group; muzzleDist: number } {
+  mats: FactionMaterialPack,
+  weaponColor?: string
+): { pivot: THREE.Group; barrelGroup: THREE.Group; muzzleDist: number; archetype: TurretVisualArchetype } {
+  const archetype = getTurretVisualArchetype(weaponKind);
   const pivot = new THREE.Group();
 
-  // Stepped circular armored barbette foundation + deck trim ring
+  // Cached accent material matching the actual fired weapon color when distinct
+  const accentMat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial = weaponColor
+    ? getWeaponAccentMaterial(weaponColor)
+    : mats.energyAccent;
+
+  // Deepened armored barbette foundation skirt extending below y=0 so curved/sloped decks never show floating gaps
+  const skirt = new THREE.Mesh(
+    new THREE.CylinderGeometry(size * 1.12, size * 1.24, size * 0.68, 12),
+    mats.hullDark
+  );
+  skirt.position.y = -size * 0.30;
+  pivot.add(skirt);
+
+  // Stepped circular armored barbette collar + trim ring
   const baseOuter = new THREE.Mesh(
-    new THREE.CylinderGeometry(size * 1.02, size * 1.18, size * 0.30, 14),
+    new THREE.CylinderGeometry(size * 1.00, size * 1.14, size * 0.28, 14),
     mats.hullDark
   );
   baseOuter.position.y = size * 0.14;
   pivot.add(baseOuter);
 
   const trimRing = new THREE.Mesh(
-    new THREE.CylinderGeometry(size * 0.96, size * 0.98, size * 0.10, 14),
+    new THREE.CylinderGeometry(size * 0.94, size * 0.98, size * 0.10, 14),
     mats.trim
   );
-  trimRing.position.y = size * 0.32;
+  trimRing.position.y = size * 0.30;
   pivot.add(trimRing);
 
   const ringNeck = new THREE.Mesh(
-    new THREE.CylinderGeometry(size * 0.86, size * 0.92, size * 0.20, 14),
+    new THREE.CylinderGeometry(size * 0.84, size * 0.90, size * 0.18, 14),
     mats.hullDark
   );
-  ringNeck.position.y = size * 0.44;
+  ringNeck.position.y = size * 0.42;
   pivot.add(ringNeck);
 
-  // Sloped armored main turret cupola & forward cheek armor
-  const housing = addBox(pivot, size * 1.56, size * 0.56, size * 1.24, -size * 0.08, size * 0.72, 0, mats.hull);
-  housing.rotation.z = -0.04;
-  // Slightly wider angled lower armor skirt
-  addBox(pivot, size * 1.66, size * 0.26, size * 1.38, -size * 0.06, size * 0.54, 0, mats.turretMetal);
-  // Sloped heavy top turret roof plate + commander hatch
-  addBox(pivot, size * 1.12, size * 0.14, size * 1.04, -size * 0.14, size * 1.02, 0, mats.hullDark);
-  const hatch = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.22, size * 0.24, size * 0.12, 8), mats.turretMetal);
-  hatch.position.set(-size * 0.42, size * 1.11, -size * 0.22);
-  pivot.add(hatch);
-
-  // Aft armored ammo bustle counterweight + subtle glowing breech vent slits
-  addBox(pivot, size * 0.62, size * 0.48, size * 1.06, -size * 0.92, size * 0.70, 0, mats.hullDark);
-  addBox(pivot, size * 0.08, size * 0.12, size * 0.66, -size * 1.24, size * 0.72, 0, mats.energyAccent);
-
-  // Flank armored optical rangefinder ears with dark lens faces
-  for (const s of [-1, 1]) {
-    addBox(pivot, size * 0.34, size * 0.24, size * 0.36, -size * 0.12, size * 0.86, s * size * 0.76, mats.turretMetal);
-    addBox(pivot, size * 0.10, size * 0.14, size * 0.20, size * 0.06, size * 0.86, s * size * 0.80, mats.cockpit);
-  }
-
-  // Sloped armored gun mantlet collar + recessed dark embrasure
-  addBox(pivot, size * 0.40, size * 0.48, size * 0.98, size * 0.66, size * 0.70, 0, mats.turretMetal);
-  addBox(pivot, size * 0.18, size * 0.36, size * 0.84, size * 0.78, size * 0.70, 0, mats.deck);
-
-  // Elevated naval gun barrels (recoil jacket + bore evacuator + tapered barrel + muzzle brake!)
   const barrelGroup = new THREE.Group();
-  barrelGroup.position.set(size * 0.48, size * 0.72, 0);
-  barrelGroup.rotation.z = 0.08;
-  const bLen = size * 2.38;
+  let muzzleDist = size * 2.2;
 
-  const addNavalBarrel = (zOff: number, radMul: number, lenMul: number) => {
-    const bl = bLen * lenMul;
-    const baseR = size * 0.20 * radMul;
-    const tipR = size * 0.125 * radMul;
-
-    // Armored recoil jacket sleeve
-    const sleeve = new THREE.Mesh(
-      new THREE.CylinderGeometry(baseR * 1.28, baseR * 1.38, bl * 0.32, 10),
-      mats.turretMetal
-    );
-    sleeve.rotation.z = Math.PI / 2;
-    sleeve.position.set(bl * 0.20, 0, zOff);
-    barrelGroup.add(sleeve);
-
-    // Main tapered cannon tube
-    const tube = new THREE.Mesh(
-      new THREE.CylinderGeometry(tipR, baseR, bl, 10),
-      mats.hullDark
-    );
-    tube.rotation.z = Math.PI / 2;
-    tube.position.set(bl * 0.50, 0, zOff);
-    barrelGroup.add(tube);
-
-    // Mid-barrel cylindrical bore evacuator / fume extractor bulge
-    const evac = new THREE.Mesh(
-      new THREE.CylinderGeometry(baseR * 0.96, baseR * 1.04, bl * 0.16, 10),
-      mats.hull
-    );
-    evac.rotation.z = Math.PI / 2;
-    evac.position.set(bl * 0.62, 0, zOff);
-    barrelGroup.add(evac);
-
-    // Flared muzzle brake ring + crisp bore tip highlight
-    const muzzle = new THREE.Mesh(
-      new THREE.CylinderGeometry(tipR * 1.48, tipR * 1.24, size * 0.24 * radMul, 10),
-      mats.trim
-    );
-    muzzle.rotation.z = Math.PI / 2;
-    muzzle.position.set(bl * 0.98, 0, zOff);
-    barrelGroup.add(muzzle);
-
-    const bore = new THREE.Mesh(
-      new THREE.CylinderGeometry(tipR * 0.72, tipR * 0.72, size * 0.08 * radMul, 8),
-      mats.deck
-    );
+  if (archetype === 'missile_pod') {
+    // Armored box VLS / salvo missile pod with angled multi-cell warhead rack & exhaust blast shield
+    addBox(pivot, size * 1.15, size * 0.26, size * 1.25, 0, size * 0.56, 0, mats.turretMetal);
+    barrelGroup.position.set(0, size * 0.82, 0);
+    barrelGroup.rotation.z = 0.28;
+    addBox(barrelGroup, size * 1.75, size * 0.95, size * 1.56, 0, size * 0.20, 0, mats.hull);
+    addBox(barrelGroup, size * 1.80, size * 0.20, size * 1.64, 0, size * 0.68, 0, mats.trim);
+    // Dark recessed launch face + 2x4 glowing missile warhead tips
+    addBox(barrelGroup, size * 0.18, size * 0.78, size * 1.40, size * 0.86, size * 0.20, 0, mats.deck);
+    for (const r of [-0.18, 0.18]) {
+      for (const c of [-0.48, -0.16, 0.16, 0.48]) {
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(size * 0.11, size * 0.26, 6), accentMat);
+        cap.rotation.z = -Math.PI / 2;
+        cap.position.set(size * 0.94, size * 0.20 + r * size, c * size);
+        barrelGroup.add(cap);
+      }
+    }
+    // Aft blast louver shield + side sensor mast
+    addBox(barrelGroup, size * 0.20, size * 0.76, size * 1.38, -size * 0.92, size * 0.20, 0, mats.hullDark);
+    addBox(pivot, size * 0.24, size * 0.62, size * 0.24, -size * 0.46, size * 0.98, size * 0.78, mats.turretMetal);
+    muzzleDist = size * 1.15;
+  } else if (archetype === 'torpedo_tubes') {
+    // Heavy armored twin/triple cylindrical torpedo launch tubes with glowing capacitor collars
+    addBox(pivot, size * 1.45, size * 0.46, size * 1.36, -size * 0.10, size * 0.68, 0, mats.hull);
+    addBox(pivot, size * 0.90, size * 0.14, size * 1.18, -size * 0.20, size * 0.96, 0, mats.hullDark);
+    barrelGroup.position.set(size * 0.20, size * 0.72, 0);
+    barrelGroup.rotation.z = 0.04;
+    const tubeZs = twin ? [-size * 0.38, size * 0.38] : [0];
+    const tubeR = twin ? size * 0.29 : size * 0.36;
+    for (const tz of tubeZs) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(tubeR, tubeR * 1.08, size * 1.92, 12), mats.hullDark);
+      tube.rotation.z = Math.PI / 2;
+      tube.position.set(size * 0.64, 0, tz);
+      barrelGroup.add(tube);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(tubeR * 1.18, tubeR * 1.18, size * 0.22, 12), accentMat);
+      collar.rotation.z = Math.PI / 2;
+      collar.position.set(size * 1.36, 0, tz);
+      barrelGroup.add(collar);
+      const bore = new THREE.Mesh(new THREE.CylinderGeometry(tubeR * 0.68, tubeR * 0.68, size * 0.12, 10), mats.deck);
+      bore.rotation.z = Math.PI / 2;
+      bore.position.set(size * 1.58, 0, tz);
+      barrelGroup.add(bore);
+    }
+    muzzleDist = size * 1.90;
+  } else if (archetype === 'bomb_mortar') {
+    // Heavy short wide-bore armored ordnance mortar / gravity bomb turret
+    addBox(pivot, size * 1.52, size * 0.56, size * 1.48, -size * 0.08, size * 0.72, 0, mats.hull);
+    addBox(pivot, size * 1.10, size * 0.18, size * 1.30, -size * 0.20, size * 1.06, 0, mats.trim);
+    barrelGroup.position.set(size * 0.22, size * 0.78, 0);
+    barrelGroup.rotation.z = 0.24;
+    const mortar = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.44, size * 0.52, size * 1.42, 12), mats.turretMetal);
+    mortar.rotation.z = Math.PI / 2;
+    mortar.position.set(size * 0.58, 0, 0);
+    barrelGroup.add(mortar);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.50, size * 0.50, size * 0.22, 12), accentMat);
+    band.rotation.z = Math.PI / 2;
+    band.position.set(size * 1.12, 0, 0);
+    barrelGroup.add(band);
+    const bore = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.30, size * 0.30, size * 0.12, 10), mats.deck);
     bore.rotation.z = Math.PI / 2;
-    bore.position.set(bl * 1.02, 0, zOff);
+    bore.position.set(size * 1.28, 0, 0);
     barrelGroup.add(bore);
-  };
-
-  if (twin) {
-    addNavalBarrel(-size * 0.28, 0.92, 1.0);
-    addNavalBarrel(size * 0.28, 0.92, 1.0);
+    muzzleDist = size * 1.56;
+  } else if (archetype === 'railgun_accel') {
+    // Long split twin-rail electromagnetic accelerator with glowing inner capacitor coils & heavy power pack
+    addBox(pivot, size * 1.72, size * 0.52, size * 1.28, -size * 0.14, size * 0.70, 0, mats.hull);
+    addBox(pivot, size * 0.85, size * 0.54, size * 1.14, -size * 1.00, size * 0.72, 0, mats.hullDark);
+    addBox(pivot, size * 0.26, size * 0.18, size * 0.78, -size * 1.28, size * 0.80, 0, accentMat);
+    barrelGroup.position.set(size * 0.44, size * 0.72, 0);
+    barrelGroup.rotation.z = 0.06;
+    const rLen = size * 3.15;
+    for (const sz of [-size * 0.24, size * 0.24]) {
+      addBox(barrelGroup, rLen, size * 0.24, size * 0.16, rLen * 0.50, 0, sz, mats.hullDark);
+      addBox(barrelGroup, rLen * 0.82, size * 0.08, size * 0.20, rLen * 0.44, size * 0.14, sz, mats.trim);
+    }
+    // Luminous electromagnetic accelerator core strip + 3 coil clamps along the split gap
+    addBox(barrelGroup, rLen * 0.92, size * 0.12, size * 0.14, rLen * 0.48, 0, 0, accentMat);
+    for (const fx of [0.22, 0.52, 0.82]) {
+      addBox(barrelGroup, size * 0.20, size * 0.34, size * 0.72, rLen * fx, 0, 0, mats.turretMetal);
+    }
+    muzzleDist = size * 0.44 + rLen;
+  } else if (archetype === 'emp_coil') {
+    // Arc-coil EMP discharger turret with induction rings & glowing violet/cyan discharge sphere
+    addBox(pivot, size * 1.32, size * 0.42, size * 1.22, -size * 0.04, size * 0.62, 0, mats.hull);
+    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.36, size * 0.48, size * 0.72, 10), mats.turretMetal);
+    pylon.position.set(0, size * 0.98, 0);
+    pivot.add(pylon);
+    barrelGroup.position.set(size * 0.18, size * 1.15, 0);
+    for (let r = 0; r < 2; r++) {
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(size * (0.46 - r * 0.10), size * 0.08, 8, 16), accentMat);
+      coil.rotation.y = Math.PI / 2;
+      coil.position.set(size * (0.28 + r * 0.34), 0, 0);
+      barrelGroup.add(coil);
+    }
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(size * 0.30, 1), accentMat);
+    orb.position.set(size * 0.92, 0, 0);
+    barrelGroup.add(orb);
+    muzzleDist = size * 1.40;
+  } else if (archetype === 'ion_emitter' || archetype === 'laser_emitter') {
+    // Directed energy / laser turret with open twin focusing prongs or crystal emitter lens
+    const isHeavy = archetype === 'ion_emitter';
+    addBox(pivot, size * 1.38, size * 0.48, size * 1.16, -size * 0.08, size * 0.66, 0, mats.hull);
+    addBox(pivot, size * 0.92, size * 0.14, size * 0.96, -size * 0.16, size * 0.96, 0, mats.hullDark);
+    barrelGroup.position.set(size * 0.38, size * 0.72, 0);
+    barrelGroup.rotation.z = 0.06;
+    const eLen = size * (isHeavy ? 2.15 : 1.72);
+    for (const sz of [-size * 0.24, size * 0.24]) {
+      addBox(barrelGroup, eLen * 0.85, size * 0.18, size * 0.15, eLen * 0.42, 0, sz, mats.turretMetal);
+    }
+    const beamCore = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.11, size * 0.17, eLen * 0.92, 8), accentMat);
+    beamCore.rotation.z = Math.PI / 2;
+    beamCore.position.set(eLen * 0.48, 0, 0);
+    barrelGroup.add(beamCore);
+    if (isHeavy) {
+      const dish = new THREE.Mesh(new THREE.TorusGeometry(size * 0.34, size * 0.08, 6, 12), mats.trim);
+      dish.rotation.y = Math.PI / 2;
+      dish.position.set(eLen * 0.28, 0, 0);
+      barrelGroup.add(dish);
+    }
+    const crystal = new THREE.Mesh(new THREE.SphereGeometry(size * (isHeavy ? 0.20 : 0.15), 8, 8), accentMat);
+    crystal.position.set(eLen * 0.96, 0, 0);
+    barrelGroup.add(crystal);
+    muzzleDist = size * 0.38 + eLen * 1.02;
+  } else if (archetype === 'pd_ciws') {
+    // Compact rapid AA/CIWS dome turret with short twin/quad high-elevation autocannons & radar ear
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(size * 0.72, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), mats.hull);
+    dome.position.set(0, size * 0.48, 0);
+    pivot.add(dome);
+    addBox(pivot, size * 0.26, size * 0.48, size * 0.26, -size * 0.18, size * 1.05, size * 0.46, mats.trim);
+    barrelGroup.position.set(size * 0.36, size * 0.74, 0);
+    barrelGroup.rotation.z = 0.22;
+    const bLen = size * 1.38;
+    const offs = weaponKind === 'flak' ? [-size * 0.24, size * 0.24] : [-size * 0.16, size * 0.16];
+    for (const zOff of offs) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.075, size * 0.11, bLen, 8), mats.hullDark);
+      tube.rotation.z = Math.PI / 2;
+      tube.position.set(bLen * 0.50, 0, zOff);
+      barrelGroup.add(tube);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.105, size * 0.08, size * 0.14, 8), mats.trim);
+      tip.rotation.z = Math.PI / 2;
+      tip.position.set(bLen * 0.98, 0, zOff);
+      barrelGroup.add(tip);
+    }
+    muzzleDist = size * 0.36 + bLen * 1.05;
   } else {
-    addNavalBarrel(0, 1.22, 1.12);
+    // Sculpted naval artillery turret (ballistic autocannons, heavy plasma cannons, supercannon battery)
+    const isPlasma = archetype === 'plasma_cannon';
+    const isSuper = archetype === 'supercannon_battery';
+    const housing = addBox(pivot, size * 1.56, size * 0.56, size * 1.24, -size * 0.08, size * 0.72, 0, mats.hull);
+    housing.rotation.z = -0.04;
+    addBox(pivot, size * 1.66, size * 0.26, size * 1.38, -size * 0.06, size * 0.54, 0, mats.turretMetal);
+    addBox(pivot, size * 1.12, size * 0.14, size * 1.04, -size * 0.14, size * 1.02, 0, mats.hullDark);
+    const hatch = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.22, size * 0.24, size * 0.12, 8), mats.turretMetal);
+    hatch.position.set(-size * 0.42, size * 1.11, -size * 0.22);
+    pivot.add(hatch);
+    addBox(pivot, size * 0.62, size * 0.48, size * 1.06, -size * 0.92, size * 0.70, 0, mats.hullDark);
+    addBox(pivot, size * 0.08, size * 0.12, size * 0.66, -size * 1.24, size * 0.72, 0, isPlasma || isSuper ? accentMat : mats.trim);
+    // Optical rangefinder ears (or ammo drum boxes on ballistic turrets)
+    for (const s of [-1, 1]) {
+      addBox(pivot, size * 0.36, size * 0.26, size * 0.36, -size * 0.12, size * 0.86, s * size * 0.76, mats.turretMetal);
+      if (archetype === 'ballistic_autocannon') {
+        addBox(pivot, size * 0.54, size * 0.38, size * 0.26, -size * 0.10, size * 0.66, s * size * 0.82, mats.trim);
+      } else {
+        addBox(pivot, size * 0.10, size * 0.14, size * 0.20, size * 0.06, size * 0.86, s * size * 0.80, mats.cockpit);
+      }
+    }
+    addBox(pivot, size * 0.40, size * 0.48, size * 0.98, size * 0.66, size * 0.70, 0, mats.turretMetal);
+    addBox(pivot, size * 0.18, size * 0.36, size * 0.84, size * 0.78, size * 0.70, 0, mats.deck);
+
+    barrelGroup.position.set(size * 0.48, size * 0.72, 0);
+    barrelGroup.rotation.z = 0.08;
+    const bLen = size * (isSuper ? 3.2 : isPlasma ? 2.25 : 2.38);
+
+    const addNavalBarrel = (zOff: number, radMul: number, lenMul: number) => {
+      const bl = bLen * lenMul;
+      const baseR = size * 0.20 * radMul;
+      const tipR = size * 0.125 * radMul;
+      const sleeve = new THREE.Mesh(
+        new THREE.CylinderGeometry(baseR * 1.28, baseR * 1.38, bl * 0.32, 10),
+        mats.turretMetal
+      );
+      sleeve.rotation.z = Math.PI / 2;
+      sleeve.position.set(bl * 0.20, 0, zOff);
+      barrelGroup.add(sleeve);
+
+      const tube = new THREE.Mesh(
+        new THREE.CylinderGeometry(tipR, baseR, bl, 10),
+        mats.hullDark
+      );
+      tube.rotation.z = Math.PI / 2;
+      tube.position.set(bl * 0.50, 0, zOff);
+      barrelGroup.add(tube);
+
+      if (isPlasma || isSuper) {
+        // Luminous plasma containment strip/coils along barrel
+        const glowCoil = new THREE.Mesh(
+          new THREE.CylinderGeometry(baseR * 0.96, baseR * 1.02, bl * 0.48, 8),
+          accentMat
+        );
+        glowCoil.rotation.z = Math.PI / 2;
+        glowCoil.position.set(bl * 0.56, 0, zOff);
+        barrelGroup.add(glowCoil);
+      } else {
+        const evac = new THREE.Mesh(
+          new THREE.CylinderGeometry(baseR * 0.96, baseR * 1.04, bl * 0.16, 10),
+          mats.hull
+        );
+        evac.rotation.z = Math.PI / 2;
+        evac.position.set(bl * 0.62, 0, zOff);
+        barrelGroup.add(evac);
+      }
+
+      const muzzle = new THREE.Mesh(
+        new THREE.CylinderGeometry(tipR * 1.48, tipR * 1.24, size * 0.24 * radMul, 10),
+        isPlasma || isSuper ? accentMat : mats.trim
+      );
+      muzzle.rotation.z = Math.PI / 2;
+      muzzle.position.set(bl * 0.98, 0, zOff);
+      barrelGroup.add(muzzle);
+
+      const bore = new THREE.Mesh(
+        new THREE.CylinderGeometry(tipR * 0.72, tipR * 0.72, size * 0.08 * radMul, 8),
+        mats.deck
+      );
+      bore.rotation.z = Math.PI / 2;
+      bore.position.set(bl * 1.02, 0, zOff);
+      barrelGroup.add(bore);
+    };
+
+    if (twin || isPlasma) {
+      addNavalBarrel(-size * 0.28, 0.92, 1.0);
+      addNavalBarrel(size * 0.28, 0.92, 1.0);
+    } else {
+      addNavalBarrel(0, 1.22, 1.12);
+    }
+    muzzleDist = size * 0.48 + bLen * 1.05;
   }
 
   pivot.add(barrelGroup);
-  return { pivot, barrelGroup, muzzleDist: size * 0.48 + bLen * 1.05 };
+  return { pivot, barrelGroup, muzzleDist, archetype };
 }
 
 // =========================================================================
@@ -2132,6 +2381,15 @@ function buildGenericUnitSilhouette(unit: UnitDef, body: THREE.Group, mats: Fact
       addDecalPlate(arm, getFactionDecalTexture('thanaric', 'emblem'), 14, 14, 76, 12.25, 0);
       body.add(arm);
     }
+    // 4 fortified diagonal PD corner bastion sponsons so the 4 inner point-defense turrets sit rock-solid with zero overhang
+    for (const [cx, cz] of [[24, 26], [24, -26], [-26, 24], [-26, -24]] as const) {
+      const sponson = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 8.6, 22, 8), mats.hullDark);
+      sponson.position.set(cx, 7.6, cz);
+      body.add(sponson);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 7.8, 1.2, 8), mats.trim);
+      cap.position.set(cx, 18.8, cz);
+      body.add(cap);
+    }
     return;
   }
 
@@ -2787,7 +3045,7 @@ function buildGenericUnitSilhouette(unit: UnitDef, body: THREE.Group, mats: Fact
     }
     addBox(body, L * 0.48, 0.9, hw * 0.26, -hl * 0.06, 3.8, 0, mats.hullDark);
     addRadarDish(body, hl * 0.16, 4.3, 0, 0.68, mats);
-    addAntenna(body, -hl * 0.18, 4.2, 0, 6.2, mats);
+    addAntenna(body, -hl * 0.44, 12.6, 0, 5.2, mats);
     const hEmb = getFactionDecalTexture('thanaric', 'emblem');
     for (const s of [-1, 1] as const) {
       addBox(body, L * 0.58, 2.2, hw * 0.34, -hl * 0.08, 3.8, s * hw * 0.44, mats.accent);
@@ -3171,6 +3429,338 @@ function buildGenericUnitSilhouette(unit: UnitDef, body: THREE.Group, mats: Fact
   addEngineNozzle(body, -hl, 0, hw * 0.24, thick * 0.38, 4.5, mats, glows);
 }
 
+/**
+ * Merges static opaque meshes sharing the exact same material reference inside `group`,
+ * skipping any subtree rooted in `skipRoots` (animated turrets, barrels, glows, afterburners).
+ * Cuts capital ship draw calls by ~80% while preserving UVs, normals, PBR maps, and shadows.
+ */
+function mergeStaticMeshesInGroup(group: THREE.Group, skipRoots: Set<THREE.Object3D>): void {
+  group.updateMatrixWorld(true);
+  const invGroupWorld = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const relMat = new THREE.Matrix4();
+
+  const isSkipped = (obj: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur && cur !== group) {
+      if (skipRoots.has(cur)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  const buckets = new Map<THREE.Material, THREE.Mesh[]>();
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.visible || !obj.geometry) return;
+    if (isSkipped(obj)) return;
+    if (obj.userData?.isDecal || obj.userData?.isAfterburner || obj.userData?.isNavLight) return;
+    if (Array.isArray(obj.material)) return;
+    const mat = obj.material as THREE.Material & {
+      isShaderMaterial?: boolean;
+      blending?: THREE.Blending;
+      transparent?: boolean;
+      depthWrite?: boolean;
+      opacity?: number;
+    };
+    if (!mat || mat.isShaderMaterial) return;
+    if (mat.blending === THREE.AdditiveBlending || mat.depthWrite === false) return;
+    if (mat.transparent && (mat.opacity ?? 1) < 0.99) return;
+    if (!obj.geometry.getAttribute('position')) return;
+
+    relMat.multiplyMatrices(invGroupWorld, obj.matrixWorld);
+    // Preserve winding order by leaving negatively scaled (mirrored) meshes untouched
+    if (relMat.determinant() <= 0) return;
+
+    let list = buckets.get(mat);
+    if (!list) {
+      list = [];
+      buckets.set(mat, list);
+    }
+    list.push(obj);
+  });
+
+  const mergedMeshes: THREE.Mesh[] = [];
+  for (const [mat, meshes] of buckets.entries()) {
+    if (meshes.length < 2) continue;
+
+    const geos: THREE.BufferGeometry[] = [];
+    for (const m of meshes) {
+      relMat.multiplyMatrices(invGroupWorld, m.matrixWorld);
+      const cloned = m.geometry.clone();
+      cloned.applyMatrix4(relMat);
+      const nonIdx = cloned.index ? cloned.toNonIndexed() : cloned;
+      if (nonIdx !== cloned) cloned.dispose();
+      if (!nonIdx.getAttribute('normal')) nonIdx.computeVertexNormals();
+      const count = nonIdx.getAttribute('position').count;
+      if (!nonIdx.getAttribute('uv')) {
+        nonIdx.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      }
+      for (const key of Object.keys(nonIdx.attributes)) {
+        if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+          nonIdx.deleteAttribute(key);
+        }
+      }
+      geos.push(nonIdx);
+    }
+
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    const out = new THREE.Mesh(merged, mat);
+    out.castShadow = meshes[0].castShadow;
+    out.receiveShadow = meshes[0].receiveShadow;
+    out.renderOrder = meshes[0].renderOrder;
+    mergedMeshes.push(out);
+
+    for (const m of meshes) {
+      m.parent?.remove(m);
+      if (!m.geometry.userData?.shared) {
+        m.geometry.dispose();
+      }
+    }
+  }
+
+  for (const out of mergedMeshes) {
+    group.add(out);
+  }
+}
+
+let cachedShipVcStdMat: THREE.MeshStandardMaterial | null = null;
+let cachedShipVcBasicMat: THREE.MeshBasicMaterial | null = null;
+let cachedShipVcTurretMat: THREE.MeshStandardMaterial | null = null;
+
+function getShipVertexColorMaterials(): {
+  hullStd: THREE.MeshStandardMaterial;
+  turretStd: THREE.MeshStandardMaterial;
+  glowBasic: THREE.MeshBasicMaterial;
+} {
+  if (!cachedShipVcStdMat) {
+    const hullMaps = getShipHullMaps(4);
+    cachedShipVcStdMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughnessMap: hullMaps.roughnessMap,
+      roughness: 0.72,
+      metalness: 0.46,
+      side: THREE.DoubleSide,
+    });
+    cachedShipVcStdMat.userData.shared = true;
+  }
+  if (!cachedShipVcTurretMat) {
+    cachedShipVcTurretMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.48,
+      metalness: 0.64,
+      side: THREE.DoubleSide,
+    });
+    cachedShipVcTurretMat.userData.shared = true;
+  }
+  if (!cachedShipVcBasicMat) {
+    cachedShipVcBasicMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+    });
+    cachedShipVcBasicMat.userData.shared = true;
+  }
+  return {
+    hullStd: cachedShipVcStdMat,
+    turretStd: cachedShipVcTurretMat,
+    glowBasic: cachedShipVcBasicMat,
+  };
+}
+
+/**
+ * Collapses multiple solid-color meshes into one vertex-colored mesh sharing `targetMat`.
+ * Reduces capital ship draw calls dramatically (~20× fewer than unbatched) while preserving exact painted colors.
+ */
+function mergeVertexColoredMeshesInGroup(
+  group: THREE.Group,
+  skipRoots: Set<THREE.Object3D>,
+  predicate: (mesh: THREE.Mesh, mat: THREE.Material) => boolean,
+  targetMat: THREE.Material,
+  castShadow: boolean,
+  receiveShadow: boolean,
+  tagUserData?: Record<string, boolean>
+): THREE.Mesh | null {
+  group.updateMatrixWorld(true);
+  const invGroupWorld = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const relMat = new THREE.Matrix4();
+
+  const isSkipped = (obj: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur && cur !== group) {
+      if (skipRoots.has(cur)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  const sources: THREE.Mesh[] = [];
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.visible || !obj.geometry) return;
+    if (isSkipped(obj)) return;
+    if (Array.isArray(obj.material) || !obj.material) return;
+    if (!obj.geometry.getAttribute('position')) return;
+    if (!predicate(obj, obj.material)) return;
+    relMat.multiplyMatrices(invGroupWorld, obj.matrixWorld);
+    if (relMat.determinant() <= 0) return;
+    sources.push(obj);
+  });
+
+  if (sources.length < 2) return null;
+
+  const geos: THREE.BufferGeometry[] = [];
+  for (const m of sources) {
+    relMat.multiplyMatrices(invGroupWorld, m.matrixWorld);
+    const cloned = m.geometry.clone();
+    cloned.applyMatrix4(relMat);
+    const nonIdx = cloned.index ? cloned.toNonIndexed() : cloned;
+    if (nonIdx !== cloned) cloned.dispose();
+    if (!nonIdx.getAttribute('normal')) nonIdx.computeVertexNormals();
+    const count = nonIdx.getAttribute('position').count;
+    if (!nonIdx.getAttribute('uv')) {
+      nonIdx.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    const existingColor = nonIdx.getAttribute('color');
+    const col = (m.material as THREE.MeshStandardMaterial).color ?? new THREE.Color(0xffffff);
+    const colors = new Float32Array(count * 3);
+    if (existingColor && existingColor.count === count) {
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = existingColor.getX(i) * col.r;
+        colors[i * 3 + 1] = existingColor.getY(i) * col.g;
+        colors[i * 3 + 2] = existingColor.getZ(i) * col.b;
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = col.r;
+        colors[i * 3 + 1] = col.g;
+        colors[i * 3 + 2] = col.b;
+      }
+    }
+    for (const key of Object.keys(nonIdx.attributes)) {
+      if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+        nonIdx.deleteAttribute(key);
+      }
+    }
+    nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geos.push(nonIdx);
+  }
+
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  if (!merged) return null;
+
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  const out = new THREE.Mesh(merged, targetMat);
+  out.castShadow = castShadow;
+  out.receiveShadow = receiveShadow;
+  if (tagUserData) Object.assign(out.userData, tagUserData);
+  group.add(out);
+
+  for (const m of sources) {
+    m.parent?.remove(m);
+    if (!m.geometry.userData?.shared) {
+      m.geometry.dispose();
+    }
+  }
+  return out;
+}
+
+/** Merges all afterburner cones on a ship into 1 outer + 1 inner anchored shader mesh (2 draw calls total!). */
+function mergeShipAfterburners(
+  body: THREE.Group,
+  afterburners: AfterburnerConeRef[]
+): AfterburnerConeRef[] {
+  if (afterburners.length <= 1) return afterburners;
+  body.updateMatrixWorld(true);
+  const invBody = new THREE.Matrix4().copy(body.matrixWorld).invert();
+  const relMat = new THREE.Matrix4();
+  const anchorPos = new THREE.Vector3();
+
+  const buildLayer = (isInner: boolean, mat: THREE.ShaderMaterial): THREE.Mesh | null => {
+    const geos: THREE.BufferGeometry[] = [];
+    for (const ab of afterburners) {
+      const child = ab.pivot.children[isInner ? 1 : 0] as THREE.Mesh | undefined;
+      if (!child || !child.isMesh || !child.geometry) continue;
+      anchorPos.setFromMatrixPosition(ab.pivot.matrixWorld).applyMatrix4(invBody);
+      relMat.multiplyMatrices(invBody, child.matrixWorld);
+      const cloned = child.geometry.clone();
+      cloned.applyMatrix4(relMat);
+      const nonIdx = cloned.index ? cloned.toNonIndexed() : cloned;
+      if (nonIdx !== cloned) cloned.dispose();
+      if (!nonIdx.getAttribute('normal')) nonIdx.computeVertexNormals();
+      const count = nonIdx.getAttribute('position').count;
+      const anchors = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        anchors[i * 3] = anchorPos.x;
+        anchors[i * 3 + 1] = anchorPos.y;
+        anchors[i * 3 + 2] = anchorPos.z;
+      }
+      for (const key of Object.keys(nonIdx.attributes)) {
+        if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+          nonIdx.deleteAttribute(key);
+        }
+      }
+      nonIdx.setAttribute('aAnchor', new THREE.BufferAttribute(anchors, 3));
+      geos.push(nonIdx);
+    }
+    if (geos.length === 0) return null;
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) return null;
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.userData.isAfterburner = true;
+    mesh.renderOrder = isInner ? 4 : 3;
+    return mesh;
+  };
+
+  const outerMat = afterburners[0].outerMat;
+  const innerMat = afterburners[0].innerMat;
+  const outerMesh = buildLayer(false, outerMat);
+  const innerMesh = buildLayer(true, innerMat);
+  if (!outerMesh || !innerMesh) {
+    outerMesh?.geometry.dispose();
+    innerMesh?.geometry.dispose();
+    return afterburners;
+  }
+
+  const combinedPivot = new THREE.Group();
+  combinedPivot.userData.isAfterburner = true;
+  combinedPivot.userData.isMergedAfterburner = true;
+  combinedPivot.add(outerMesh);
+  combinedPivot.add(innerMesh);
+  body.add(combinedPivot);
+
+  // Remove old per-nozzle pivots and dispose their redundant ShaderMaterials
+  for (let i = 0; i < afterburners.length; i++) {
+    const ab = afterburners[i];
+    ab.pivot.parent?.remove(ab.pivot);
+    if (i > 0) {
+      ab.outerMat.dispose();
+      ab.innerMat.dispose();
+    }
+  }
+
+  return [
+    {
+      pivot: combinedPivot,
+      outerMat,
+      innerMat,
+      baseRadius: 1,
+      baseLen: 1,
+      phase: afterburners[0].phase,
+    },
+  ];
+}
+
 export function buildShipModel(unitId: string, overrideFaction?: FactionId): BuiltShipModel {
   const unit = UNITS[unitId] ?? UNITS['mars'];
   const faction = overrideFaction ?? unit.faction;
@@ -3261,23 +3851,29 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       ? 3.6
       : 2.6);
 
-  // Collect solid hull meshes once so every turret seats flush onto its actual 3D deck surface
+  // Collect solid hull meshes once so every turret seats flush onto its actual 3D flat deck surface
   body.updateMatrixWorld(true);
   const deckMeshes: THREE.Mesh[] = [];
+  const deckSizes = new Map<THREE.Object3D, THREE.Vector3>();
   body.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
-    if (obj.userData?.isDecal || obj.userData?.isAfterburner || obj.userData?.isNavLight) return;
+    if (obj.userData?.isDecal || obj.userData?.isAfterburner || obj.userData?.isNavLight || obj.userData?.isNonDeck) return;
     const mat = obj.material as THREE.Material & { transparent?: boolean; opacity?: number; depthWrite?: boolean };
     if (mat?.blending === THREE.AdditiveBlending) return;
     if (mat?.transparent && mat.opacity !== undefined && mat.opacity <= 0.35) return;
     if (mat?.depthWrite === false) return;
+    const b = new THREE.Box3().setFromObject(obj);
+    if (!Number.isFinite(b.min.x)) return;
+    deckSizes.set(obj, b.getSize(new THREE.Vector3()));
     deckMeshes.push(obj);
   });
   const turretRay = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
   const rayDown = new THREE.Vector3(0, -1, 0);
+  const worldNormal = new THREE.Vector3();
+  const normalMat = new THREE.Matrix3();
 
-  const sampleDeckY = (tx: number, tz: number, fallbackY: number): number => {
+  const sampleDeckY = (tx: number, tz: number, baseRad: number, fallbackY: number): number => {
     if (deckMeshes.length === 0) return fallbackY;
     const savedSides: THREE.Side[] = [];
     for (let i = 0; i < deckMeshes.length; i++) {
@@ -3292,21 +3888,47 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       const m = deckMeshes[i].material as THREE.Material & { side?: THREE.Side };
       m.side = savedSides[i];
     }
-    return hits.length > 0 ? hits[0].point.y - 0.06 : fallbackY;
+    if (hits.length === 0) return fallbackY;
+
+    // Prefer a horizontal armored deck surface (skipping skinny decorative trim strips & steep walls, keeping gun spines)
+    for (const h of hits) {
+      const sz = deckSizes.get(h.object);
+      if (sz) {
+        const minW = Math.min(sz.x, sz.z);
+        if (minW < 2.2) continue;
+        if (sz.y < 1.0 && minW < Math.max(3.0, baseRad * 0.95)) continue;
+      }
+      if (h.face) {
+        normalMat.getNormalMatrix(h.object.matrixWorld);
+        worldNormal.copy(h.face.normal).applyMatrix3(normalMat).normalize();
+        if (Math.abs(worldNormal.y) < 0.65) continue;
+      }
+      return h.point.y - 0.08;
+    }
+    return hits[0].point.y - 0.08;
   };
 
   unit.hardpoints.forEach((hp, idx) => {
     if (!hp.hasTurret || unit.isStarfighter) return;
+    const weaponDef = WEAPONS[hp.weaponId];
+    const weaponKind: WeaponKind = weaponDef?.kind ?? 'plasma';
     const tSize =
-      hp.weaponId.includes('heavy') || hp.weaponId.includes('siege') || hp.weaponId.includes('super')
-        ? 3.2
-        : hp.weaponId.includes('medium') || hp.weaponId.includes('ion') || hp.weaponId.includes('missile')
-        ? 2.4
-        : 1.75;
-    const rig = buildTurretMesh(tSize, hp.weaponId.includes('plasma') || hp.weaponId.includes('flak') || hp.weaponId.includes('railgun'), mats);
+      hp.weaponId.includes('heavy') || hp.weaponId.includes('siege') || hp.weaponId.includes('super') || (weaponDef?.turretSize ?? 0) >= 8
+        ? 3.1
+        : hp.weaponId.includes('medium') || hp.weaponId.includes('ion') || hp.weaponId.includes('missile') || (weaponDef?.turretSize ?? 0) >= 5
+        ? 2.35
+        : 1.72;
+    const twin =
+      (weaponDef?.burstCount ?? 1) >= 2 ||
+      hp.weaponId.includes('plasma') ||
+      hp.weaponId.includes('flak') ||
+      hp.weaponId.includes('railgun') ||
+      hp.weaponId.includes('dual') ||
+      hp.weaponId.includes('twin');
+    const rig = buildTurretMesh(tSize, weaponKind, twin, mats, weaponDef?.color);
     const tx = hp.x / shipScale;
     const tz = hp.y / shipScale;
-    const seatedY = sampleDeckY(tx, tz, baseTurretY);
+    const seatedY = sampleDeckY(tx, tz, tSize * 1.12, baseTurretY);
     rig.pivot.position.set(tx, seatedY, tz);
     body.add(rig.pivot);
     turrets.push({
@@ -3314,7 +3936,7 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       barrelGroup: rig.barrelGroup,
       hardpointIndex: idx,
       muzzleLocalDist: rig.muzzleDist * shipScale,
-      localOffset: new THREE.Vector3(hp.x, (seatedY + tSize * 0.58) * shipScale, hp.y),
+      localOffset: new THREE.Vector3(hp.x, (seatedY + tSize * 0.68) * shipScale, hp.y),
     });
   });
 
@@ -3422,17 +4044,201 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
     offset: n.offset.clone().multiplyScalar(shipScale),
     radius: n.radius * shipScale,
   }));
-  const afterburners = (body.userData.afterburners as AfterburnerConeRef[] | undefined) ?? [];
+  let afterburners = (body.userData.afterburners as AfterburnerConeRef[] | undefined) ?? [];
 
-  // Non-spinning hexagonal Fresnel impact shield bubble (per-ship uniform instance, hidden unless rippled)
-  const shieldGeo = new THREE.SphereGeometry(unit.radius * 1.18, 28, 20);
+  // Batch static hull, turret, glow, nav light & afterburner meshes (~20× fewer draw calls than original!)
+  const vcMats = getShipVertexColorMaterials();
+  const engineGlowSet = new Set<THREE.Object3D>(engineGlows);
+  const bodySkip = new Set<THREE.Object3D>();
+  for (const t of turrets) bodySkip.add(t.pivot);
+  for (const g of engineGlows) bodySkip.add(g);
+  for (const ab of afterburners) bodySkip.add(ab.pivot);
+
+  // Undo scale temporarily so merged geometries live cleanly in unscaled body-local coordinates
+  body.scale.setScalar(1);
+
+  // 1. Merge textured hull materials (identical material ref)
+  mergeStaticMeshesInGroup(body, bodySkip);
+
+  // 2. Collapse all solid-color (untextured) hull armor/trim/deck/metal into 1 vertex-colored MeshStandardMaterial
+  mergeVertexColoredMeshesInGroup(
+    body,
+    bodySkip,
+    (m, mat) => {
+      if (m.userData?.isDecal || m.userData?.isAfterburner || m.userData?.isNavLight) return false;
+      const sm = mat as THREE.MeshStandardMaterial;
+      return sm.isMeshStandardMaterial === true && !sm.map && !sm.transparent && sm.depthWrite !== false && sm.blending !== THREE.AdditiveBlending;
+    },
+    vcMats.hullStd,
+    true,
+    true
+  );
+
+  // 3. Collapse all hull emissive strips/windows/accents into 1 vertex-colored MeshBasicMaterial
+  mergeVertexColoredMeshesInGroup(
+    body,
+    bodySkip,
+    (m, mat) => {
+      if (m.userData?.isDecal || m.userData?.isAfterburner || m.userData?.isNavLight) return false;
+      const bm = mat as THREE.MeshBasicMaterial;
+      return bm.isMeshBasicMaterial === true && !bm.map && !bm.transparent && bm.depthWrite !== false && bm.blending !== THREE.AdditiveBlending;
+    },
+    vcMats.glowBasic,
+    false,
+    false
+  );
+
+  // 4. Collapse all port/starboard navigation beacons into 1 vertex-colored MeshBasicMaterial
+  mergeVertexColoredMeshesInGroup(
+    body,
+    bodySkip,
+    (m) => m.userData?.isNavLight === true,
+    vcMats.glowBasic,
+    false,
+    false,
+    { isNavLight: true }
+  );
+
+  // 5. Collapse all engine glow throats into 1 single mesh per ship (skip per-core local scale shift)
+  if (engineGlows.length > 1) {
+    const mergedGlow = mergeVertexColoredMeshesInGroup(
+      body,
+      new Set<THREE.Object3D>(),
+      (m) => engineGlowSet.has(m),
+      mats.engineGlow,
+      false,
+      false,
+      { isMergedEngineGlow: true }
+    );
+    if (mergedGlow) {
+      engineGlows.length = 0;
+      engineGlows.push(mergedGlow);
+    }
+  }
+
+  // 6. Collapse all afterburner cones into 1 outer + 1 inner anchored shader mesh (2 draw calls total!)
+  afterburners = mergeShipAfterburners(body, afterburners);
+
+  // 7. Collapse each turret pivot & barrel group into at most 1 vertex-colored std + 1 glow mesh
+  for (const t of turrets) {
+    const turretSkip = new Set<THREE.Object3D>([t.barrelGroup]);
+    mergeVertexColoredMeshesInGroup(
+      t.pivot,
+      turretSkip,
+      (_m, mat) => (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial === true,
+      vcMats.turretStd,
+      false,
+      true
+    );
+    mergeVertexColoredMeshesInGroup(
+      t.pivot,
+      turretSkip,
+      (_m, mat) => (mat as THREE.MeshBasicMaterial).isMeshBasicMaterial === true,
+      vcMats.glowBasic,
+      false,
+      false
+    );
+    mergeVertexColoredMeshesInGroup(
+      t.barrelGroup,
+      new Set(),
+      (_m, mat) => (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial === true,
+      vcMats.turretStd,
+      false,
+      true
+    );
+    mergeVertexColoredMeshesInGroup(
+      t.barrelGroup,
+      new Set(),
+      (_m, mat) => (mat as THREE.MeshBasicMaterial).isMeshBasicMaterial === true,
+      vcMats.glowBasic,
+      false,
+      false
+    );
+  }
+
+  // Collect flush decals for distance LOD hiding during zoomed-out 20v20 overviews
+  const decalMeshes: THREE.Mesh[] = [];
+  body.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.userData?.isDecal) {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      decalMeshes.push(obj);
+    }
+  });
+
+  body.scale.setScalar(shipScale);
+
+  // Fit hexagonal Fresnel impact shield ellipsoid tightly around actual scaled hull & turret geometry (zero clipping!)
+  body.updateMatrixWorld(true);
+  const hullBounds = new THREE.Box3();
+  const solidMeshes: THREE.Mesh[] = [];
+  body.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData?.isDecal || obj.userData?.isAfterburner || obj.userData?.isNavLight) return;
+    const mat = obj.material as THREE.Material & { transparent?: boolean; opacity?: number; depthWrite?: boolean };
+    if (mat?.blending === THREE.AdditiveBlending) return;
+    if (mat?.transparent && mat.opacity !== undefined && mat.opacity <= 0.4) return;
+    if (mat?.depthWrite === false) return;
+    const mb = new THREE.Box3().setFromObject(obj);
+    if (!Number.isFinite(mb.min.x)) return;
+    hullBounds.union(mb);
+    solidMeshes.push(obj);
+  });
+
+  const shieldCenter = new THREE.Vector3();
+  const shieldHalf = new THREE.Vector3(unit.length * 0.55, unit.radius * 0.45, unit.width * 0.55);
+  if (!hullBounds.isEmpty()) {
+    hullBounds.getCenter(shieldCenter);
+    hullBounds.getSize(shieldHalf).multiplyScalar(0.5);
+  }
+  let rx = Math.max(4, shieldHalf.x * 1.12);
+  let ry = Math.max(3, shieldHalf.y * 1.18);
+  let rz = Math.max(4, shieldHalf.z * 1.12);
+
+  // Verify every solid mesh vertex (and corner) sits cleanly inside the ellipsoid; inflate uniformly only as needed
+  let maxNormSq = 0;
+  const v = new THREE.Vector3();
+  for (const m of solidMeshes) {
+    const pos = m.geometry.getAttribute('position');
+    if (!pos) continue;
+    const step = Math.max(1, Math.floor(pos.count / 96));
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      const nx = (v.x - shieldCenter.x) / rx;
+      const ny = (v.y - shieldCenter.y) / ry;
+      const nz = (v.z - shieldCenter.z) / rz;
+      const d = nx * nx + ny * ny + nz * nz;
+      if (d > maxNormSq) maxNormSq = d;
+    }
+    const mb = new THREE.Box3().setFromObject(m);
+    for (const cx of [mb.min.x, mb.max.x]) {
+      for (const cy of [mb.min.y, mb.max.y]) {
+        for (const cz of [mb.min.z, mb.max.z]) {
+          const nx = (cx - shieldCenter.x) / rx;
+          const ny = (cy - shieldCenter.y) / ry;
+          const nz = (cz - shieldCenter.z) / rz;
+          const d = nx * nx + ny * ny + nz * nz;
+          if (d > maxNormSq) maxNormSq = d;
+        }
+      }
+    }
+  }
+  if (maxNormSq > 0.92) {
+    const inflate = Math.sqrt(maxNormSq) * 1.06;
+    rx *= inflate;
+    ry *= inflate;
+    rz *= inflate;
+  }
+
+  const shieldGeo = new THREE.SphereGeometry(1, 28, 20);
   const shieldMat = createShieldShellMaterial(mats.shieldColor);
   const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
-  shieldMesh.scale.set(unit.length / Math.max(1, unit.radius * 2.02), 0.44, unit.width / Math.max(1, unit.radius * 1.88));
+  shieldMesh.position.copy(shieldCenter);
+  shieldMesh.scale.set(rx, ry, rz);
   shieldMesh.visible = false;
   root.add(shieldMesh);
 
-  return { root, body, turrets, engineGlows, engineNozzles, afterburners, shieldMesh, radius: unit.radius };
+  return { root, body, turrets, engineGlows, engineNozzles, afterburners, decalMeshes, shieldMesh, radius: unit.radius };
 }
 
 /** Merged single-geometry prototype for InstancedMesh starfighters. */

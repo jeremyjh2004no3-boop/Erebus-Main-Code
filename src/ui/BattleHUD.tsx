@@ -1130,7 +1130,7 @@ export function BattleHUD({
                 <div className="border-t border-slate-700/80 pt-1.5 space-y-1.5">
                   <div className="flex items-center justify-between text-[10px] font-mono-hud uppercase tracking-wider text-slate-200 font-semibold">
                     <span>Delegate ({snap.selectedCount})</span>
-                    {(snap.selectedDelegatedCount ?? 0) > 0 && onReclaimSelected && (
+                    {(snap.selectedDelegatedCount ?? 0) > 0 && onReclaimSelected ? (
                       <button
                         type="button"
                         data-testid="reclaim-delegation-btn"
@@ -1142,22 +1142,33 @@ export function BattleHUD({
                       >
                         Reclaim ({snap.selectedDelegatedCount})
                       </button>
-                    )}
+                    ) : snap.battleAdmirals.filter((a) => a.alive).length > 1 ? (
+                      <span className="text-[9px] text-cyan-300/80 font-normal">Auto-Overflow</span>
+                    ) : null}
                   </div>
                   <div className="grid grid-cols-2 gap-1">
                     {snap.battleAdmirals.map((adm) => {
                       const pct = Math.min(100, Math.round((adm.usedPoints / Math.max(1, adm.commandCap)) * 100));
+                      const hasOverflow = snap.battleAdmirals!.filter((a) => a.alive).length > 1;
                       return (
                         <button
                           key={adm.admiralId}
                           type="button"
+                          disabled={!adm.alive}
                           data-testid={`delegate-to-${adm.admiralId}`}
                           onClick={() => {
+                            if (!adm.alive) return;
                             audio.playOrderConfirm();
                             onDelegateSelected(adm.admiralId);
                           }}
-                          title={`Delegate selected ships to ${adm.name} (${adm.rankLabel}) — ${adm.usedPoints}/${adm.commandCap} command pts`}
-                          className="group px-2 py-1 text-left font-mono-hud border bg-slate-900/90 hover:bg-slate-800/95 text-slate-100 cursor-pointer transition-colors space-y-0.5"
+                          title={
+                            adm.alive
+                              ? `Delegate selected ships to ${adm.name} (${adm.rankLabel}) — ${adm.usedPoints}/${adm.commandCap} command pts${hasOverflow ? ' (excess points overflow to other Admirals)' : ''}`
+                              : `${adm.name} command ship lost`
+                          }
+                          className={`group px-2 py-1 text-left font-mono-hud border bg-slate-900/90 text-slate-100 transition-colors space-y-0.5 ${
+                            adm.alive ? 'hover:bg-slate-800/95 cursor-pointer' : 'opacity-45 cursor-not-allowed'
+                          }`}
                           style={{ borderColor: adm.accentColor }}
                         >
                           <div className="flex items-center justify-between gap-1">
@@ -1167,7 +1178,7 @@ export function BattleHUD({
                             </span>
                           </div>
                           <div className="text-[8px] uppercase tracking-wider text-slate-400 truncate">
-                            {adm.rankLabel}
+                            {adm.alive ? adm.rankLabel : 'Fallen'}
                           </div>
                           <div className="h-1 w-full bg-slate-950 overflow-hidden">
                             <div

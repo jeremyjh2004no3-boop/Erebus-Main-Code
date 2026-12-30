@@ -80,7 +80,7 @@ export function GraphicsSettingsModal({ open, onClose, onQualityPreset }: Graphi
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

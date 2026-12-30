@@ -30,6 +30,7 @@ import {
   canFireInArc,
   computeFleetSpeedCap,
   computeFormationSlots,
+  computeStarfighterStrafeRun,
   evaluateCrossingTheT,
   isRearEngineHit,
   normalizeAngle,
@@ -207,6 +208,13 @@ export interface ShipEntity {
   ordnance: number;
   maxOrdnance: number;
   rearming: boolean;
+  /** Starfighter strafing run state machine ('inbound' dive -> 'extend' overshoot/break-off) */
+  strafePhase?: 'inbound' | 'extend';
+  strafeTimer?: number;
+  strafeSide?: number;
+  strafeBreakAngle?: number;
+  strafeTargetId?: number | null;
+  strafeBank?: number;
   /** Timed retreat spool/turn state */
   retreatTimer: number;
   /** Tactical indicator for Crossing the T */
@@ -884,8 +892,12 @@ export class BattleSimulation {
       speed: 0,
       alt: def.isStarfighter ? 26 + (this.nextId % 3) * 14 : 0,
       desiredHeading: angle,
-      ordnance: def.isStarfighter ? (def.shipClass === 'bomber' ? 6 : 16) : 0,
-      maxOrdnance: def.isStarfighter ? (def.shipClass === 'bomber' ? 6 : 16) : 0,
+      ordnance: def.isStarfighter
+        ? (def.shipClass === 'bomber' ? BATTLE_CONFIG.starfighter.bomberOrdnance : BATTLE_CONFIG.starfighter.fighterOrdnance)
+        : 0,
+      maxOrdnance: def.isStarfighter
+        ? (def.shipClass === 'bomber' ? BATTLE_CONFIG.starfighter.bomberOrdnance : BATTLE_CONFIG.starfighter.fighterOrdnance)
+        : 0,
       rearming: false,
       retreatTimer: 0,
       crossingTStatus: null,
@@ -1869,42 +1881,118 @@ export class BattleSimulation {
 
   /**
    * Delegates currently selected player ships to an Admiral's autonomous tactical AI,
-   * strictly enforcing that Admiral's fleet-point command capacity.
+   * strictly enforcing each Admiral's fleet-point command capacity and automatically
+   * overflowing any excess ships into other available alive Admirals.
    */
   public delegateSelectedToAdmiral(admiralId: string): {
     assigned: number;
+    overflowAssigned: number;
     skipped: number;
     usedPoints: number;
     cap: number;
   } {
-    const prof = ADMIRAL_BY_ID[admiralId];
-    const cap = prof?.maxCommandPoints ?? 16;
-    let usedPoints = this.ships
-      .filter((s) => s.faction === this.playerFaction && s.dyingTimer <= 0 && s.delegatedAdmiralId === admiralId)
-      .reduce((acc, s) => acc + (ECONOMY_CONFIG.supplyOverrides[s.unitId] ?? UNITS[s.unitId]?.fleetSupply ?? 1), 0);
+    const battleAdmirals = this.getBattleAdmirals(this.playerFaction);
+    const primaryEntry = battleAdmirals.find((a) => a.admiralId === admiralId);
+    const primaryProf = ADMIRAL_BY_ID[admiralId];
+    const primaryCap = primaryEntry?.commandCap ?? primaryProf?.maxCommandPoints ?? 16;
+
+    const admOrder: string[] = [];
+    const admCap = new Map<string, number>();
+    const admUsed = new Map<string, number>();
+    const aliveSet = new Set<string>();
+
+    const primaryAlive = primaryEntry ? primaryEntry.alive : true;
+    if (primaryAlive) {
+      admOrder.push(admiralId);
+      aliveSet.add(admiralId);
+    }
+    admCap.set(admiralId, primaryCap);
+    admUsed.set(admiralId, 0);
+
+    for (const adm of battleAdmirals) {
+      if (adm.admiralId === admiralId) continue;
+      admCap.set(adm.admiralId, adm.commandCap);
+      admUsed.set(adm.admiralId, 0);
+      if (adm.alive) {
+        admOrder.push(adm.admiralId);
+        aliveSet.add(adm.admiralId);
+      }
+    }
+
+    for (const s of this.ships) {
+      if (s.faction === this.playerFaction && s.dyingTimer <= 0 && s.delegatedAdmiralId) {
+        const pts = ECONOMY_CONFIG.supplyOverrides[s.unitId] ?? UNITS[s.unitId]?.fleetSupply ?? 1;
+        admUsed.set(s.delegatedAdmiralId, (admUsed.get(s.delegatedAdmiralId) ?? 0) + pts);
+      }
+    }
 
     const selected = this.getSelectedShips().filter((s) => {
       const def = UNITS[s.unitId];
-      return def.shipClass !== 'base' && def.shipClass !== 'structure' && !s.isCommandShip;
+      return def && def.shipClass !== 'base' && def.shipClass !== 'structure' && !s.isCommandShip;
     });
 
     let assigned = 0;
+    let overflowAssigned = 0;
     let skipped = 0;
+
     for (const s of selected) {
-      if (s.delegatedAdmiralId === admiralId) {
+      if (s.delegatedAdmiralId === admiralId && primaryAlive) {
         assigned++;
         continue;
       }
+
       const pts = ECONOMY_CONFIG.supplyOverrides[s.unitId] ?? UNITS[s.unitId]?.fleetSupply ?? 1;
-      if (usedPoints + pts > cap) {
+      const curAdm = s.delegatedAdmiralId;
+      const curUsedPrimary = admUsed.get(admiralId) ?? 0;
+
+      // Reassign from another admiral to primary if primary is alive and has room;
+      // otherwise preserve already-delegated alive ships on their current admiral.
+      if (curAdm && curAdm !== admiralId && aliveSet.has(curAdm)) {
+        if (primaryAlive && curUsedPrimary + pts <= primaryCap) {
+          admUsed.set(curAdm, Math.max(0, (admUsed.get(curAdm) ?? 0) - pts));
+          admUsed.set(admiralId, curUsedPrimary + pts);
+          s.delegatedAdmiralId = admiralId;
+          assigned++;
+        } else {
+          assigned++;
+          overflowAssigned++;
+        }
+        continue;
+      }
+
+      let targetAdm: string | null = null;
+      for (const candidateId of admOrder) {
+        const used = admUsed.get(candidateId) ?? 0;
+        const cCap = admCap.get(candidateId) ?? 16;
+        if (used + pts <= cCap) {
+          targetAdm = candidateId;
+          break;
+        }
+      }
+
+      if (!targetAdm) {
         skipped++;
         continue;
       }
-      s.delegatedAdmiralId = admiralId;
-      usedPoints += pts;
+
+      if (curAdm) {
+        admUsed.set(curAdm, Math.max(0, (admUsed.get(curAdm) ?? 0) - pts));
+      }
+      s.delegatedAdmiralId = targetAdm;
+      admUsed.set(targetAdm, (admUsed.get(targetAdm) ?? 0) + pts);
       assigned++;
+      if (targetAdm !== admiralId) {
+        overflowAssigned++;
+      }
     }
-    return { assigned, skipped, usedPoints, cap };
+
+    return {
+      assigned,
+      overflowAssigned,
+      skipped,
+      usedPoints: admUsed.get(admiralId) ?? 0,
+      cap: primaryCap,
+    };
   }
 
   public reclaimSelectedFromDelegation(): number {
@@ -2797,14 +2885,19 @@ export class BattleSimulation {
       const target = this.getShip(s.targetId);
 
       let maxRange = 0;
+      let minNonPdRange = Infinity;
+      const rangeMult = def.isStarfighter ? BATTLE_CONFIG.starfighter.rangeMult : 1;
       for (let hi = 0; hi < def.hardpoints.length; hi++) {
         const w = WEAPONS[def.hardpoints[hi].weaponId];
         if (!w) continue;
-        if (w.kind !== 'pointDefense' && w.kind !== 'flak' && w.range > maxRange) {
-          maxRange = w.range;
+        if (w.kind !== 'pointDefense' && w.kind !== 'flak') {
+          const effW = w.range * rangeMult;
+          if (effW > maxRange) maxRange = effW;
+          if (effW < minNonPdRange) minNonPdRange = effW;
         }
       }
-      if (maxRange <= 0) maxRange = 460;
+      if (maxRange <= 0) maxRange = 460 * rangeMult;
+      const fighterEngageRange = Number.isFinite(minNonPdRange) ? minNonPdRange : maxRange;
 
       const isCarrierOrArtillery =
         def.hangars.length > 0 ||
@@ -2815,6 +2908,15 @@ export class BattleSimulation {
         def.id === 'resolute' ||
         def.id === 'striker';
       const standoff = isCarrierOrArtillery ? maxRange * 0.96 : def.shipClass === 'capital' || def.shipClass === 'cruiser' ? maxRange * 0.78 : maxRange * 0.68;
+
+      // Starfighter 'move' order transitions smoothly into active combat patrols once near destination
+      if (def.isStarfighter && s.order === 'move') {
+        if ((s.orderX - s.x) ** 2 + (s.orderY - s.y) ** 2 <= 95 * 95) {
+          s.order = 'idle';
+          s.strafePhase = 'inbound';
+          s.strafeTimer = 0;
+        }
+      }
 
       if (def.isStarfighter && s.reconMode && !s.rearming && s.order !== 'retreat') {
         // Recon doctrine: roam ahead/flanks to reveal fog of war while actively keeping safe standoff from enemies
@@ -2852,12 +2954,47 @@ export class BattleSimulation {
       } else if (s.order === 'escort' && s.orderTargetId !== null) {
         const vip = this.getShip(s.orderTargetId);
         if (vip && vip.dyingTimer <= 0) {
-          if (def.isStarfighter && !s.rearming && target && target.dyingTimer <= 0 && (target.x - vip.x) ** 2 + (target.y - vip.y) ** 2 < 1440000) {
-            targetX = target.x;
-            targetY = target.y;
+          if (def.isStarfighter && !s.rearming && target && target.dyingTimer <= 0 && (target.x - vip.x) ** 2 + (target.y - vip.y) ** 2 < 5760000) {
+            if (s.strafeTargetId !== target.id) {
+              s.strafeTargetId = target.id;
+              s.strafePhase = 'inbound';
+              s.strafeTimer = 0;
+            }
+            const sg = computeStarfighterStrafeRun({
+              shipId: s.id,
+              shipX: s.x,
+              shipY: s.y,
+              shipHeading: s.angle,
+              targetX: target.x,
+              targetY: target.y,
+              targetVx: target.vx,
+              targetVy: target.vy,
+              targetRadius: UNITS[target.unitId].radius,
+              effectiveRange: fighterEngageRange,
+              isBomber: def.shipClass === 'bomber',
+              phase: s.strafePhase,
+              timer: s.strafeTimer,
+              side: s.strafeSide,
+              breakAngle: s.strafeBreakAngle,
+              dt,
+              breakoffClearance: BATTLE_CONFIG.starfighter.breakoffClearance,
+              bomberBreakoffClearance: BATTLE_CONFIG.starfighter.bomberBreakoffClearance,
+              extendMargin: BATTLE_CONFIG.starfighter.extendMargin,
+              bomberExtendMargin: BATTLE_CONFIG.starfighter.bomberExtendMargin,
+              maxExtendSec: BATTLE_CONFIG.starfighter.maxExtendSec,
+              worldW: this.worldW,
+              worldH: this.worldH,
+            });
+            targetX = sg.targetX;
+            targetY = sg.targetY;
+            s.strafePhase = sg.phase;
+            s.strafeTimer = sg.timer;
+            s.strafeSide = sg.side;
+            s.strafeBreakAngle = sg.breakAngle;
+            desiredHeading = undefined;
           } else {
-            const orbitAngle = this.elapsed * (def.isStarfighter ? 0.9 : 0.14) + (s.id % 12) * 0.52;
-            const orbitR = UNITS[vip.unitId].radius + (def.isStarfighter ? 96 : 165);
+            const orbitAngle = this.elapsed * (def.isStarfighter ? 0.65 : 0.14) + (s.id % 12) * 0.52;
+            const orbitR = UNITS[vip.unitId].radius + (def.isStarfighter ? 175 : 165);
             targetX = vip.x + Math.cos(orbitAngle) * orbitR;
             targetY = vip.y + Math.sin(orbitAngle) * orbitR;
           }
@@ -2937,15 +3074,43 @@ export class BattleSimulation {
           targetX = s.orderX;
           targetY = s.orderY;
         } else if (def.isStarfighter) {
-          const angleTo = Math.atan2(s.y - target.y, s.x - target.x);
-          const orbitR = def.shipClass === 'bomber' ? 170 : 112;
-          if (d < orbitR + 50) {
-            targetX = target.x + Math.cos(angleTo + 1.0) * (orbitR + 36);
-            targetY = target.y + Math.sin(angleTo + 1.0) * (orbitR + 36);
-          } else {
-            targetX = target.x;
-            targetY = target.y;
+          if (s.strafeTargetId !== target.id) {
+            s.strafeTargetId = target.id;
+            s.strafePhase = 'inbound';
+            s.strafeTimer = 0;
           }
+          const sg = computeStarfighterStrafeRun({
+            shipId: s.id,
+            shipX: s.x,
+            shipY: s.y,
+            shipHeading: s.angle,
+            targetX: target.x,
+            targetY: target.y,
+            targetVx: target.vx,
+            targetVy: target.vy,
+            targetRadius: UNITS[target.unitId].radius,
+            effectiveRange: fighterEngageRange,
+            isBomber: def.shipClass === 'bomber',
+            phase: s.strafePhase,
+            timer: s.strafeTimer,
+            side: s.strafeSide,
+            breakAngle: s.strafeBreakAngle,
+            dt,
+            breakoffClearance: BATTLE_CONFIG.starfighter.breakoffClearance,
+            bomberBreakoffClearance: BATTLE_CONFIG.starfighter.bomberBreakoffClearance,
+            extendMargin: BATTLE_CONFIG.starfighter.extendMargin,
+            bomberExtendMargin: BATTLE_CONFIG.starfighter.bomberExtendMargin,
+            maxExtendSec: BATTLE_CONFIG.starfighter.maxExtendSec,
+            worldW: this.worldW,
+            worldH: this.worldH,
+          });
+          targetX = sg.targetX;
+          targetY = sg.targetY;
+          s.strafePhase = sg.phase;
+          s.strafeTimer = sg.timer;
+          s.strafeSide = sg.side;
+          s.strafeBreakAngle = sg.breakAngle;
+          desiredHeading = undefined;
         } else {
           const awayAngle = Math.atan2(s.y - target.y, s.x - target.x);
           // Broadside captains present their flank perpendicular to target once in standoff range!
@@ -2976,6 +3141,12 @@ export class BattleSimulation {
             : movingEnemyCap
           : maxSpeed;
 
+      const fighterCruisingAlt = def.isStarfighter
+        ? s.strafePhase === 'extend'
+          ? 44 + (s.id % 3) * 10
+          : 22 + (s.id % 3) * 8
+        : undefined;
+
       const body: MovementBody = {
         id: String(s.id),
         faction: s.faction,
@@ -2999,7 +3170,9 @@ export class BattleSimulation {
         targetY,
         desiredHeading,
         alt: s.alt,
+        desiredAlt: fighterCruisingAlt,
         speedCap,
+        keepMoving: def.isStarfighter,
       };
       bodies[i] = body;
       if (!body.isFighter) warshipAndStaticBodies.push(body);
@@ -3019,6 +3192,12 @@ export class BattleSimulation {
     for (let i = 0; i < mobile.length; i++) {
       const s = mobile[i];
       const b = bodies[i];
+      if (b.isFighter) {
+        const turnDelta = normalizeAngle(b.heading - s.angle);
+        const turnRateUsed = dt > 0.001 ? turnDelta / dt : 0;
+        const targetBank = Math.max(-0.74, Math.min(0.74, turnRateUsed * 0.24));
+        s.strafeBank = (s.strafeBank ?? 0) + (targetBank - (s.strafeBank ?? 0)) * Math.min(1, dt * 8.5);
+      }
       s.x = b.x;
       s.y = b.y;
       s.angle = b.heading;
@@ -3092,7 +3271,13 @@ export class BattleSimulation {
       moraleVal >= 90 && hasAliveCmd ? 1.08 : moraleVal >= 75 ? 1.0 : moraleVal >= 45 ? 0.88 : 0.75;
 
     const weaponEfficiency = s.boardedTimer > 0 ? 0.15 : s.subsystemWeapon > 35 ? 0.6 + (s.subsystemWeapon / 100) * 0.4 : 0.35;
-    const fireRateMult = (s.commandBuffTimer > 0 ? 1 + COMMAND_AURA_FIRE_RATE_BONUS : 1) * weaponEfficiency * moraleFireMult;
+    const starfighterRofMult = def.isStarfighter ? BATTLE_CONFIG.starfighter.fireRateMult : 1;
+    const starfighterRangeMult = def.isStarfighter ? BATTLE_CONFIG.starfighter.rangeMult : 1;
+    const fireRateMult =
+      (s.commandBuffTimer > 0 ? 1 + COMMAND_AURA_FIRE_RATE_BONUS : 1) *
+      weaponEfficiency *
+      moraleFireMult *
+      starfighterRofMult;
     const damageBonus =
       (1 + this.research[s.faction].weaponDamageBonus) *
       (s.fighterBuffTimer > 0 && def.isStarfighter ? 1.2 : 1) *
@@ -3130,7 +3315,7 @@ export class BattleSimulation {
 
       // Burst firing queue
       if (t.burstRemaining > 0) {
-        t.burstTimer -= dt;
+        t.burstTimer -= dt * starfighterRofMult;
         if (t.burstTimer <= 0) {
           t.burstRemaining--;
           t.burstTimer = weapon.burstInterval;
@@ -3185,7 +3370,8 @@ export class BattleSimulation {
       if (def.isStarfighter && s.rearming) continue;
 
       // Acquire best target within turret range (allowing spotter-assisted fire beyond own sight!)
-      const weaponRangeSq = weapon.range * weapon.range;
+      const effectiveWeaponRange = weapon.range * starfighterRangeMult;
+      const weaponRangeSq = effectiveWeaponRange * effectiveWeaponRange;
       let target = this.getShip(s.targetId);
       if (
         !target ||
@@ -3442,7 +3628,7 @@ export class BattleSimulation {
       angle,
       targetId: target.id,
       damage: weapon.damage * damageBonus,
-      life: weapon.range / Math.max(120, speed) + 1.0,
+      life: (weapon.range * (UNITS[source.unitId]?.isStarfighter ? BATTLE_CONFIG.starfighter.rangeMult : 1)) / Math.max(120, speed) + 1.0,
       hp: weapon.kind === 'torpedo' || weapon.kind === 'gravityBomb' ? 22 : 12,
       interceptable: weapon.interceptable,
       color,

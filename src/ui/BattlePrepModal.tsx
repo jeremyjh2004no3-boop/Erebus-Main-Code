@@ -122,7 +122,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
   return (
     <div
       data-testid="battle-prep-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-[2px] p-2.5 sm:p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2.5 sm:p-4"
     >
       <div className="w-full max-w-[780px] bg-[#070d18]/98 border border-amber-400/60 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}

@@ -2136,11 +2136,11 @@ export const WEAPONS: Record<string, WeaponDef> = {
   reclaimer_ion_beam: {
     id: 'reclaimer_ion_beam',
     name: 'Disruption Ion Beam',
-    kind: 'ion',
+    kind: 'beam',
     damage: 38,
     range: 940,
     cooldown: 1.9,
-    projectileSpeed: 980,
+    projectileSpeed: 0,
     shieldMult: 2.35,
     armorMult: 0.45,
     hullMult: 0.7,
@@ -2486,7 +2486,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     damage: 5,
     range: 420,
     cooldown: 2.3,
-    projectileSpeed: 1200,
+    projectileSpeed: 0,
     shieldMult: 0.8,
     armorMult: 0.5,
     hullMult: 0.6,
@@ -2526,4 +2526,43 @@ const WEAPON_TAG_MAP: Record<WeaponKind, WeaponTagMeta> = {
 
 export function getWeaponTag(w: WeaponDef): WeaponTagMeta {
   return WEAPON_TAG_MAP[w.kind] ?? { label: String(w.kind).toUpperCase(), className: 'bg-slate-900 border-slate-600 text-slate-300' };
+}
+
+export type ProjectileVisualClass =
+  | 'beam'
+  | 'slug'
+  | 'rail_slug'
+  | 'missile'
+  | 'torpedo'
+  | 'bomb_orb'
+  | 'emp_orb'
+  | 'energy_bolt';
+
+/** Maps every weapon definition to its exact visual projectile or beam class across 2D & 3D renderers. */
+export function getProjectileVisualClass(w: Pick<WeaponDef, 'kind' | 'interceptable'>): ProjectileVisualClass {
+  switch (w.kind) {
+    case 'laser':
+    case 'beam':
+    case 'supercannon':
+      return 'beam';
+    case 'railgun':
+      return 'rail_slug';
+    case 'ballistic':
+    case 'flak':
+    case 'pointDefense':
+      return 'slug';
+    case 'missile':
+      return 'missile';
+    case 'torpedo':
+      return 'torpedo';
+    case 'gravityBomb':
+      return 'bomb_orb';
+    case 'emp':
+      return w.interceptable ? 'missile' : 'emp_orb';
+    case 'plasma':
+    case 'energy':
+    case 'ion':
+    case 'disruptor':
+      return 'energy_bolt';
+  }
 }

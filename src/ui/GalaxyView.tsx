@@ -2653,7 +2653,7 @@ export function GalaxyView({
       {showAlloyMarket && (
         <div
           data-testid="alloy-market-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-3 sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/76 p-3 sm:p-4"
         >
           <div className="w-full max-w-[440px] max-h-[90dvh] overflow-y-auto hud-scroll bg-[#080f1c] border border-cyan-400/60 shadow-2xl">
             <div className="px-4 py-3 border-b border-slate-800 bg-[#0c1626] flex items-center justify-between">

@@ -43,8 +43,12 @@ export interface MovementBody {
   desiredHeading?: number;
   /** Altitude for starfighters passing above/below warships. */
   alt?: number;
+  /** Preferred cruising altitude before warship hull-clearance swoop. */
+  desiredAlt?: number;
   /** Active speed limit (e.g. slowest ship in formation). */
   speedCap?: number;
+  /** Continuous forward flight flag for starfighter strafing/patrol runs (never brakes to 0). */
+  keepMoving?: boolean;
 }
 
 export interface FleetSlot {
@@ -569,13 +573,16 @@ export function stepMovementBody(
   let desiredDirY = distToTarget > 1 ? toTy / distToTarget : Math.sin(body.heading);
   let desiredSpeed = Math.min(body.maxSpeed, body.speedCap ?? body.maxSpeed);
 
-  // Braking profile so heavy ships decelerate early before reaching their slot
-  const brakeDist = computeBrakingDistance(body.speed, body.deceleration);
-  if (distToTarget < arrivalRadius) {
-    desiredSpeed = 0;
-  } else if (distToTarget < brakeDist + arrivalRadius * 1.8) {
-    const t = clamp((distToTarget - arrivalRadius) / Math.max(1, brakeDist + arrivalRadius * 1.2), 0, 1);
-    desiredSpeed *= Math.max(0.08, Math.sqrt(t));
+  // Braking profile so heavy ships decelerate early before reaching their slot;
+  // fixed-wing starfighters on active combat runs maintain continuous forward flight.
+  if (!body.keepMoving) {
+    const brakeDist = computeBrakingDistance(body.speed, body.deceleration);
+    if (distToTarget < arrivalRadius) {
+      desiredSpeed = 0;
+    } else if (distToTarget < brakeDist + arrivalRadius * 1.8) {
+      const t = clamp((distToTarget - arrivalRadius) / Math.max(1, brakeDist + arrivalRadius * 1.2), 0, 1);
+      desiredSpeed *= Math.max(0.08, Math.sqrt(t));
+    }
   }
 
   // Predictive CPA collision avoidance (warships vs warships; fighters fly above/below warships)
@@ -717,9 +724,13 @@ export function stepMovementBody(
 
   // Forward thrust only (no sideways sliding for warships!)
   const headingAlignment = Math.cos(Math.abs(angleDiff));
-  if (distToTarget > arrivalRadius) {
+  if (body.keepMoving) {
+    // Strike craft scream down strafing runs at full speed and carve hard through turnaround turns
+    const fighterThrottle = clamp(0.76 + 0.24 * Math.max(0, headingAlignment), 0.76, 1.0);
+    desiredSpeed *= fighterThrottle * slowFactor;
+  } else if (distToTarget > arrivalRadius) {
     // Warships throttle back when making sharp turns so turning circle looks realistic
-    const turnThrottle = body.isFighter ? 0.72 : clamp(0.28 + headingAlignment * 0.72, 0.25, 1.0);
+    const turnThrottle = body.isFighter ? 0.85 : clamp(0.28 + headingAlignment * 0.72, 0.25, 1.0);
     desiredSpeed *= turnThrottle * slowFactor;
   } else if (avoidLen > 0.35) {
     // Allow slight nudge speed if another ship encroaches into our slot
@@ -742,7 +753,7 @@ export function stepMovementBody(
 
   // Starfighter vertical altitude clearance over warships
   if (body.isFighter) {
-    let desiredAlt = 26;
+    let desiredAlt = body.desiredAlt ?? 26;
     for (let ni = 0; ni < neighborCount; ni++) {
       const other = neighbors[ni];
       if (other.isFighter) continue;
@@ -889,4 +900,149 @@ export function evaluateCrossingTheT(
     return { crossing: false, crossed: true, damageMultiplier: 0.78 };
   }
   return { crossing: false, crossed: false, damageMultiplier: 1.0 };
+}
+
+export interface StarfighterStrafeGoal {
+  targetX: number;
+  targetY: number;
+  phase: 'inbound' | 'extend';
+  timer: number;
+  side: number;
+  breakAngle: number;
+}
+
+/**
+ * Drives a starfighter through continuous high-speed strafing & gun runs:
+ * 1) `inbound`: lines its nose onto the target from long range and screams in firing rapid salvos.
+ * 2) `extend`: once inside `breakoffDist`, peels diagonally past the hull, overshoots cleanly
+ *    out to `extendDist`, then flips `side` and banks back in for the next pass — never stopping
+ *    stationary at range and never orbiting tightly above hulls.
+ */
+export function computeStarfighterStrafeRun(params: {
+  shipId: number;
+  shipX: number;
+  shipY: number;
+  shipHeading: number;
+  targetX: number;
+  targetY: number;
+  targetVx: number;
+  targetVy: number;
+  targetRadius: number;
+  effectiveRange: number;
+  isBomber: boolean;
+  phase: 'inbound' | 'extend' | undefined;
+  timer: number | undefined;
+  side: number | undefined;
+  breakAngle: number | undefined;
+  dt: number;
+  breakoffClearance: number;
+  bomberBreakoffClearance: number;
+  extendMargin: number;
+  bomberExtendMargin: number;
+  maxExtendSec: number;
+  worldW: number;
+  worldH: number;
+}): StarfighterStrafeGoal {
+  const {
+    shipId,
+    shipX,
+    shipY,
+    shipHeading,
+    targetX,
+    targetY,
+    targetVx,
+    targetVy,
+    targetRadius,
+    effectiveRange,
+    isBomber,
+    dt,
+    breakoffClearance,
+    bomberBreakoffClearance,
+    extendMargin,
+    bomberExtendMargin,
+    maxExtendSec,
+    worldW,
+    worldH,
+  } = params;
+
+  let phase: 'inbound' | 'extend' = params.phase ?? 'inbound';
+  let timer = (params.timer ?? 0) + Math.max(0, dt);
+  let side: 1 | -1 = params.side === 1 || params.side === -1 ? params.side : (shipId % 2 === 0 ? 1 : -1);
+  let breakAngle = params.breakAngle ?? shipHeading;
+
+  const rawDist = Math.hypot(targetX - shipX, targetY - shipY);
+  const leadTime = clamp(rawDist / 760, 0, 0.35);
+  const aimX = targetX + targetVx * leadTime;
+  const aimY = targetY + targetVy * leadTime;
+
+  const dx = aimX - shipX;
+  const dy = aimY - shipY;
+  const dist = Math.hypot(dx, dy);
+  const toTargetAngle = dist > 0.01 ? Math.atan2(dy, dx) : shipHeading;
+
+  const minBreak = targetRadius < 20 ? 95 : targetRadius + (isBomber ? bomberBreakoffClearance : breakoffClearance);
+  const breakoffDist = Math.min(minBreak, Math.max(targetRadius + 24, effectiveRange * 0.62));
+  const rawExtend = targetRadius + (isBomber ? bomberBreakoffClearance + bomberExtendMargin : breakoffClearance + extendMargin);
+  const maxUsefulExtend = Math.min(Math.max(breakoffDist + 165, effectiveRange * 0.96), 720);
+  const extendDist = clamp(rawExtend, breakoffDist + 145, maxUsefulExtend);
+
+  const wallPad = 150;
+  const staysInsideWall = (ang: number, look: number): boolean => {
+    const px = shipX + Math.cos(ang) * look;
+    const py = shipY + Math.sin(ang) * look;
+    return px >= wallPad && px <= worldW - wallPad && py >= wallPad && py <= worldH - wallPad;
+  };
+
+  if (phase === 'inbound') {
+    const relHeading = Math.abs(normalizeAngle(shipHeading - toTargetAngle));
+    const closeEnoughToBreak = dist <= breakoffDist;
+    const overshotBeam = dist <= breakoffDist + 65 && relHeading > 1.35 && timer > 0.55;
+    if (closeEnoughToBreak || overshotBeam) {
+      const peelMag = 0.58 + (shipId % 3) * 0.08;
+      let candidateAngle = normalizeAngle(toTargetAngle + side * peelMag);
+      if (!staysInsideWall(candidateAngle, 420)) {
+        const altAngle = normalizeAngle(toTargetAngle - side * peelMag);
+        if (staysInsideWall(altAngle, 420)) {
+          side = side === 1 ? -1 : 1;
+          candidateAngle = altAngle;
+        }
+      }
+      phase = 'extend';
+      timer = 0;
+      breakAngle = candidateAngle;
+    }
+  } else {
+    // Gently steer back inward if about to hit arena perimeter while extending
+    if (!staysInsideWall(breakAngle, 260)) {
+      const toCenter = Math.atan2(worldH * 0.5 - shipY, worldW * 0.5 - shipX);
+      const diff = normalizeAngle(toCenter - breakAngle);
+      breakAngle = normalizeAngle(breakAngle + clamp(diff, -dt * 2.2, dt * 2.2));
+    }
+    const clearedExtend = dist >= extendDist && timer >= 1.05;
+    const timedOut = timer >= maxExtendSec;
+    if (clearedExtend || timedOut) {
+      phase = 'inbound';
+      timer = 0;
+      side = side === 1 ? -1 : 1;
+    }
+  }
+
+  let goalX: number;
+  let goalY: number;
+  if (phase === 'inbound') {
+    // Small lateral chord offset fans squadrons across the target while keeping nose well inside the 28 deg spinal cone
+    const perpAngle = toTargetAngle + side * (Math.PI * 0.5);
+    const chordOffset = Math.min(dist * 0.14, targetRadius * 0.34 + 14);
+    goalX = aimX + Math.cos(perpAngle) * chordOffset;
+    goalY = aimY + Math.sin(perpAngle) * chordOffset;
+  } else {
+    goalX = shipX + Math.cos(breakAngle) * 520;
+    goalY = shipY + Math.sin(breakAngle) * 520;
+  }
+
+  const margin = 110;
+  goalX = clamp(goalX, margin, worldW - margin);
+  goalY = clamp(goalY, margin, worldH - margin);
+
+  return { targetX: goalX, targetY: goalY, phase, timer, side, breakAngle };
 }

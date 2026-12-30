@@ -227,6 +227,24 @@ export function SkirmishSetupView({
   } | null>(null);
   const [pickerRole, setPickerRole] = useState<'all' | PortraitRole>('all');
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (pickerTarget) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPickerTarget(null);
+      } else {
+        e.preventDefault();
+        e.stopPropagation();
+        audio.playUiClick();
+        onBack();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [pickerTarget, onBack]);
+
   const isThreeWay = Boolean(config.isThreeWay && config.thirdFactionSlot);
   const enemyFaction: FactionId =
     config.enemies[0]?.faction && config.enemies[0].faction !== playerFaction

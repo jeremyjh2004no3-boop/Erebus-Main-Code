@@ -113,7 +113,7 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
       data-comms-event={message.eventType}
       data-comms-faction={message.faction}
       data-comms-role={message.role}
-      className={`pointer-events-auto relative w-[288px] max-w-[calc(100vw-24px)] sm:w-[324px] bg-slate-950/90 backdrop-blur-md border ${accentBorder} ${glowStyle} hud-scan-panel ${scanTint} anim-enter-left overflow-hidden select-none transition-all duration-200 ${className}`}
+      className={`pointer-events-auto relative w-[288px] max-w-[calc(100vw-24px)] sm:w-[324px] bg-slate-950/96 border ${accentBorder} ${glowStyle} hud-scan-panel ${scanTint} anim-enter-left overflow-hidden select-none transition-all duration-200 ${className}`}
     >
       {/* Top tactical bar */}
       <div className={`h-[2px] w-full ${stripeColor}`} />

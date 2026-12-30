@@ -2,7 +2,7 @@ import type { BattleSimulation, ShipEntity } from '../engine/simulation';
 import { WORLD_H, WORLD_W } from '../engine/simulation';
 import { FACTIONS } from '../data/factions';
 import { UNITS } from '../data/units';
-import { WEAPONS } from '../data/weapons';
+import { getProjectileVisualClass, WEAPONS } from '../data/weapons';
 import { getShipSprite } from './shipSprites';
 
 export interface CameraState {
@@ -315,14 +315,15 @@ export class BattleRenderer {
       ctx.restore();
     }
 
-    // Projectiles & missile contrails
+    // Projectiles & missile contrails (aligned with shared WeaponKind visual classes)
     for (const p of sim.projectiles) {
       const w = WEAPONS[p.weaponId];
+      const vClass = w ? getProjectileVisualClass(w) : 'energy_bolt';
       if (p.trail.length > 1) {
         ctx.save();
         ctx.strokeStyle = p.color;
-        ctx.globalAlpha = w.interceptable ? 0.45 : 0.65;
-        ctx.lineWidth = w.kind === 'railgun' ? 2.1 : w.kind === 'torpedo' || w.kind === 'gravityBomb' ? 2.8 : 1.7;
+        ctx.globalAlpha = vClass === 'missile' || vClass === 'torpedo' ? 0.55 : vClass === 'rail_slug' ? 0.72 : 0.48;
+        ctx.lineWidth = vClass === 'rail_slug' ? 2.1 : vClass === 'torpedo' || vClass === 'bomb_orb' ? 2.8 : vClass === 'slug' ? 1.1 : 1.7;
         ctx.beginPath();
         ctx.moveTo(p.trail[0].x, p.trail[0].y);
         for (let i = 1; i < p.trail.length; i++) ctx.lineTo(p.trail[i].x, p.trail[i].y);
@@ -332,27 +333,51 @@ export class BattleRenderer {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.angle);
-      if (w.kind === 'railgun') {
+      if (vClass === 'rail_slug') {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-11, -1.6, 22, 3.2);
         ctx.fillStyle = '#fffbe6';
-        ctx.fillRect(-10, -1.2, 20, 2.4);
-      } else if (w.kind === 'torpedo' || w.kind === 'gravityBomb') {
+        ctx.fillRect(-9, -0.8, 18, 1.6);
+      } else if (vClass === 'slug') {
+        // Ballistic / Flak / PD kinetic tracer streak
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-5.5, -0.8, 11, 1.6);
+        ctx.fillStyle = '#fff7ed';
+        ctx.fillRect(1, -0.6, 4.5, 1.2);
+      } else if (vClass === 'torpedo') {
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(-5.5, -1.8, 8.5, 3.6);
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(0, 0, w.kind === 'gravityBomb' ? 4.8 : 3.4, 0, Math.PI * 2);
+        ctx.arc(3, 0, 2.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
+        ctx.arc(3.5, 0, 1.2, 0, Math.PI * 2);
         ctx.fill();
-      } else if (w.kind === 'missile') {
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillRect(-4, -1.2, 8, 2.4);
+      } else if (vClass === 'bomb_orb' || vClass === 'emp_orb') {
         ctx.fillStyle = p.color;
-        ctx.fillRect(-6, -1, 3, 2);
+        ctx.beginPath();
+        ctx.arc(0, 0, vClass === 'bomb_orb' ? 4.8 : 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, vClass === 'bomb_orb' ? 2.1 : 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (vClass === 'missile') {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.moveTo(6, 0);
+        ctx.lineTo(-4, -1.6);
+        ctx.lineTo(-4, 1.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-7, -1.1, 3.5, 2.2);
       } else {
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.ellipse(0, 0, 6.2, 2.1, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 6.2, 2.2, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();

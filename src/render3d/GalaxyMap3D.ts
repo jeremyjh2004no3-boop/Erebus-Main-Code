@@ -463,6 +463,8 @@ export class GalaxyMap3D {
   private scratchRight = new THREE.Vector3();
   private scratchPan = new THREE.Vector3();
   private scratchLabel = new THREE.Vector3();
+  private _orbitSlots = new Map<string, string[]>();
+  private _orbitSlotPool: string[][] = [];
   private heldKeys = new Set<string>();
   private lastLoopTime = 0;
   private lastLabelTime = 0;
@@ -2967,13 +2969,18 @@ export class GalaxyMap3D {
       const shouldSpawnWarp = this.warpSpawnAccum >= 0.032;
       if (shouldSpawnWarp) this.warpSpawnAccum = 0;
 
-      // Precompute orbital slot assignments for visible stationary fleets sharing the same sector
-      const orbitSlots = new Map<string, string[]>();
+      // Precompute orbital slot assignments for visible stationary fleets sharing the same sector (zero per-frame GC)
+      const orbitSlots = this._orbitSlots;
+      for (const arr of orbitSlots.values()) {
+        arr.length = 0;
+        this._orbitSlotPool.push(arr);
+      }
+      orbitSlots.clear();
       for (const f of this.campaign.fleets) {
         if (!f.movingToSectorId && this.fleetMarkers.has(f.id)) {
           let arr = orbitSlots.get(f.sectorId);
           if (!arr) {
-            arr = [];
+            arr = this._orbitSlotPool.length > 0 ? this._orbitSlotPool.pop()! : [];
             orbitSlots.set(f.sectorId, arr);
           }
           arr.push(f.id);

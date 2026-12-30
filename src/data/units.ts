@@ -164,8 +164,8 @@ export const UNITS: Record<string, UnitDef> = {
       { weaponId: 'imperator_howitzer', x: 4, y: 20, arc: 240, hasTurret: true },
       { weaponId: 'imperator_howitzer', x: 4, y: -20, arc: 240, hasTurret: true },
       { weaponId: 'imperator_cruise_missiles', x: -24, y: 0, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: -44, y: 22, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: -44, y: -22, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: -38, y: 24, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: -38, y: -24, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'supercannon', name: 'Thanaric Supercannon', description: 'Charges for 2.8s before unleashing a massive long-range AoE beam.', range: 1950, cooldown: 11.5, value: 560 },
@@ -462,7 +462,7 @@ export const UNITS: Record<string, UnitDef> = {
     hangars: [],
     hardpoints: [
       { weaponId: 'hound_emp_arc', x: 16, y: 0, arc: 220, hasTurret: true },
-      { weaponId: 'hound_ion_repeater', x: -4, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'hound_ion_repeater', x: 0, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [
       { id: 'shock_drive', name: 'Shock Drive Pulse', description: 'Emits a visible disruption pulse slowing enemy engines and degrading targeting.', range: 580, cooldown: 7.5, value: 0.48 },
@@ -876,7 +876,7 @@ export const UNITS: Record<string, UnitDef> = {
       { unitId: 'lynx', squadronSize: 3, squadronCount: 1, rebuildCost: 16, rebuildTime: 7 },
     ],
     hardpoints: [
-      { weaponId: 'defiler_emp_mortar', x: 42, y: 0, arc: 240, hasTurret: true },
+      { weaponId: 'defiler_emp_mortar', x: 30, y: 0, arc: 240, hasTurret: true },
       { weaponId: 'defiler_plasma_repeater', x: 6, y: 16, arc: 240, hasTurret: true },
       { weaponId: 'defiler_plasma_repeater', x: 6, y: -16, arc: 240, hasTurret: true },
       { weaponId: 'missile_light', x: -36, y: -14, arc: 360, hasTurret: true },

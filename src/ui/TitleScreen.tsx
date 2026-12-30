@@ -28,6 +28,7 @@ interface TitleScreenProps {
   faction: FactionId;
   difficulty: Difficulty;
   hasSave: boolean;
+  settingsOpen?: boolean;
   onFactionChange: (f: FactionId) => void;
   onDifficultyChange: (d: Difficulty) => void;
   onStartSkirmish: (
@@ -149,6 +150,7 @@ export function TitleScreen({
   faction,
   difficulty,
   hasSave,
+  settingsOpen = false,
   onFactionChange,
   onDifficultyChange,
   onStartSkirmish,
@@ -168,6 +170,43 @@ export function TitleScreen({
   );
 
   const { hostRef, onMouseMove } = useMouseParallaxCssVars();
+
+  useEffect(() => {
+    if (settingsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (exitConfirm) {
+          e.preventDefault();
+          setExitConfirm(false);
+        } else if (exited) {
+          e.preventDefault();
+          setExited(false);
+        } else if (stage === 'conquest_faction') {
+          e.preventDefault();
+          audio.playUiClick();
+          setStage('conquest_system');
+        } else if (stage === 'conquest_system') {
+          e.preventDefault();
+          audio.playUiClick();
+          setStage('home');
+        }
+        return;
+      }
+
+      if (stage === 'home' && !exitConfirm && !exited && (e.code === 'Enter' || e.code === 'Space')) {
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === 'BUTTON' || target.tagName === 'A' || target.tagName === 'INPUT')) {
+          return;
+        }
+        e.preventDefault();
+        audio.unlock();
+        audio.playOrderConfirm();
+        setStage('conquest_system');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen, exitConfirm, exited, stage]);
 
   const handleEnterConquestFaction = (chosen: FactionId) => {
     audio.unlock();

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { FactionId } from '../data/types';
 import { UNITS } from '../data/units';
-import { WEAPONS } from '../data/weapons';
+import { getProjectileVisualClass, WEAPONS } from '../data/weapons';
 import { BattleSimulation, WORLD_H, WORLD_W, type ShipEntity } from '../engine/simulation';
 import { classifyKillCamTarget } from '../engine/rules';
 import { getAdmiralProfile } from '../engine/admirals';
@@ -249,8 +250,12 @@ export class BattleRenderer3D {
   private fighterPools = new Map<string, FighterPool>();
   private fxLayer = new THREE.Group();
 
-  // Instanced pools for projectiles, particles & debris
-  private projMesh: THREE.InstancedMesh;
+  // Instanced pools for weapon-specific projectiles, particles & debris
+  private projMesh: THREE.InstancedMesh; // Plasma / energy / ion / disruptor bolts
+  private projSlugMesh: THREE.InstancedMesh; // Ballistic / flak / PD / railgun kinetic tracers
+  private projMissileMesh: THREE.InstancedMesh; // Finned guided missiles & EMP rockets
+  private projTorpedoMesh: THREE.InstancedMesh; // Heavy armored torpedo warheads
+  private projOrbMesh: THREE.InstancedMesh; // Pulsing gravity bombs & EMP nova orbs
   private partMesh: THREE.InstancedMesh;
   private smokeMesh: THREE.InstancedMesh;
   private debrisMesh: THREE.InstancedMesh;
@@ -261,9 +266,10 @@ export class BattleRenderer3D {
   private trailColArr: Float32Array;
   private trailQuadCount = 0;
 
-  // Pooled dynamic beams / shockwaves / pings
-  private beamGroup = new THREE.Group();
-  private ringGroup = new THREE.Group();
+  // Pooled dynamic beams / cores / shockwaves (InstancedMesh = 1 draw call each!)
+  private beamMesh: THREE.InstancedMesh;
+  private beamCoreMesh: THREE.InstancedMesh;
+  private ringMesh: THREE.InstancedMesh;
   private pingGroup = new THREE.Group();
   private chargeGroup = new THREE.Group();
 
@@ -271,6 +277,7 @@ export class BattleRenderer3D {
   private raycaster = new THREE.Raycaster();
   private tmpVec = new THREE.Vector3();
   private tmpColor = new THREE.Color();
+  private _whiteColor = new THREE.Color(0xffffff);
   private dummy = new THREE.Object3D();
 
   // Reusable per-frame scratch containers to eliminate render-loop GC pressure
@@ -285,9 +292,16 @@ export class BattleRenderer3D {
   private _ndcVec = new THREE.Vector2();
   private _selectedCapScratch: ShipEntity[] = [];
   private _prevProjCount = -1;
+  private _prevSlugCount = -1;
+  private _prevMissileCount = -1;
+  private _prevTorpedoCount = -1;
+  private _prevOrbCount = -1;
   private _prevPartCount = -1;
   private _prevSmokeCount = -1;
   private _prevDebrisCount = -1;
+  private _prevBeamCount = -1;
+  private _prevBeamCoreCount = -1;
+  private _prevRingCount = -1;
   private _prevTrailQuads = -1;
 
   private resizeObserver: ResizeObserver;
@@ -388,8 +402,6 @@ export class BattleRenderer3D {
     this.scene.add(this.terrainGroup);
     this.scene.add(this.shipLayer);
     this.scene.add(this.fxLayer);
-    this.scene.add(this.beamGroup);
-    this.scene.add(this.ringGroup);
     this.scene.add(this.pingGroup);
     this.scene.add(this.chargeGroup);
 
@@ -398,14 +410,101 @@ export class BattleRenderer3D {
     this.waveGeo.rotateX(-Math.PI / 2);
     this.beamCylGeo.rotateZ(Math.PI / 2);
 
-    // Instanced projectile pool (HDR emissive so selective bloom catches tracers cleanly)
-    const projGeo = new THREE.CapsuleGeometry(1.5, 7.8, 3, 6);
-    projGeo.rotateZ(Math.PI / 2);
+    // Instanced additive beam sheaths, white-hot cores, and shockwave rings (1 draw call each!)
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 1.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.beamMesh = new THREE.InstancedMesh(this.beamCylGeo, beamMat, 256);
+    this.beamMesh.count = 0;
+    this.beamMesh.frustumCulled = false;
+    this.fxLayer.add(this.beamMesh);
+
+    const beamCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 1.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.beamCoreMesh = new THREE.InstancedMesh(this.beamCylGeo, beamCoreMat, 256);
+    this.beamCoreMesh.count = 0;
+    this.beamCoreMesh.frustumCulled = false;
+    this.fxLayer.add(this.beamCoreMesh);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 1.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ringMesh = new THREE.InstancedMesh(this.waveGeo, ringMat, 160);
+    this.ringMesh.count = 0;
+    this.ringMesh.frustumCulled = false;
+    this.fxLayer.add(this.ringMesh);
+
+    // Weapon-specific instanced projectile pools (HDR emissive so selective bloom catches tracers cleanly)
     const projMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-    this.projMesh = new THREE.InstancedMesh(projGeo, projMat, MAX_PROJECTILES);
+
+    // 1. Energy / Plasma / Ion / Disruptor teardrop bolts
+    const boltGeo = new THREE.CapsuleGeometry(1.4, 7.2, 3, 6);
+    boltGeo.rotateZ(Math.PI / 2);
+    this.projMesh = new THREE.InstancedMesh(boltGeo, projMat, MAX_PROJECTILES);
     this.projMesh.count = 0;
     this.projMesh.frustumCulled = false;
     this.fxLayer.add(this.projMesh);
+
+    // 2. Ballistic / Flak / PD / Railgun razor-sharp kinetic tracer rods
+    const slugGeo = new THREE.CylinderGeometry(0.45, 0.72, 14.0, 6);
+    slugGeo.rotateZ(-Math.PI / 2);
+    this.projSlugMesh = new THREE.InstancedMesh(slugGeo, projMat, MAX_PROJECTILES);
+    this.projSlugMesh.count = 0;
+    this.projSlugMesh.frustumCulled = false;
+    this.fxLayer.add(this.projSlugMesh);
+
+    // 3. Sculpted finned rocket missile (fuselage + nose cone + cruciform tail fins)
+    const mBody = new THREE.CylinderGeometry(0.95, 1.05, 8.8, 7).toNonIndexed();
+    mBody.rotateZ(-Math.PI / 2);
+    const mNose = new THREE.ConeGeometry(0.98, 4.2, 7).toNonIndexed();
+    mNose.rotateZ(-Math.PI / 2);
+    mNose.translate(6.5, 0, 0);
+    const mFinV = new THREE.BoxGeometry(3.2, 3.8, 0.36).toNonIndexed();
+    mFinV.translate(-3.1, 0, 0);
+    const mFinH = new THREE.BoxGeometry(3.2, 0.36, 3.8).toNonIndexed();
+    mFinH.translate(-3.1, 0, 0);
+    const missileGeo = mergeGeometries([mBody, mNose, mFinV, mFinH], false) ?? mBody;
+    this.projMissileMesh = new THREE.InstancedMesh(missileGeo, projMat, MAX_PROJECTILES);
+    this.projMissileMesh.count = 0;
+    this.projMissileMesh.frustumCulled = false;
+    this.fxLayer.add(this.projMissileMesh);
+
+    // 4. Heavy armored torpedo warhead (thick streamlined body + dome warhead + drive ring)
+    const tBody = new THREE.CylinderGeometry(1.6, 1.5, 9.6, 10).toNonIndexed();
+    tBody.rotateZ(-Math.PI / 2);
+    const tHead = new THREE.SphereGeometry(1.6, 8, 6).toNonIndexed();
+    tHead.translate(4.8, 0, 0);
+    const tCollar = new THREE.CylinderGeometry(1.95, 1.95, 1.6, 10).toNonIndexed();
+    tCollar.rotateZ(-Math.PI / 2);
+    tCollar.translate(-4.6, 0, 0);
+    const torpedoGeo = mergeGeometries([tBody, tHead, tCollar], false) ?? tBody;
+    this.projTorpedoMesh = new THREE.InstancedMesh(torpedoGeo, projMat, MAX_PROJECTILES);
+    this.projTorpedoMesh.count = 0;
+    this.projTorpedoMesh.frustumCulled = false;
+    this.fxLayer.add(this.projTorpedoMesh);
+
+    // 5. Pulsing gravity bomb & EMP nova energy orbs
+    const orbGeo = new THREE.IcosahedronGeometry(2.6, 1);
+    this.projOrbMesh = new THREE.InstancedMesh(orbGeo, projMat, MAX_PROJECTILES);
+    this.projOrbMesh.count = 0;
+    this.projOrbMesh.frustumCulled = false;
+    this.fxLayer.add(this.projOrbMesh);
 
     // Instanced particle burst pool
     const partGeo = new THREE.IcosahedronGeometry(1, 0);
@@ -1448,6 +1547,7 @@ export class BattleRenderer3D {
     const showLodIcons = !this.killCamShot && this.distance > 4200;
     const isHeavyFleet = sim.ships.length > 42;
     const isExtremeFleet = sim.ships.length > 90;
+    this.camera.updateMatrixWorld();
     this._frustumMat.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this._viewFrustum.setFromProjectionMatrix(this._frustumMat);
     const viewFrustum = this._viewFrustum;
@@ -1615,7 +1715,8 @@ export class BattleRenderer3D {
 
       // Hide unidentified enemy 3D hulls (shown as unknown radar blips on tactical overlay)
       const hideUnidentified = s.faction !== sim.playerFaction && !s.identified && !sim.revealAll && s.dyingTimer <= 0;
-      const cullRadius = Math.max(def.length, def.width, 160) * 1.15;
+      const tierScale = Math.max(1, s.commandTierScale ?? 1);
+      const cullRadius = Math.max(def.length, def.width, 160) * tierScale * 1.5;
       cullPt.center.set(s.x, yPos, s.y);
       cullPt.radius = cullRadius;
       const inFrustum =
@@ -1649,6 +1750,13 @@ export class BattleRenderer3D {
       entry.model.body.rotation.z = pitchRot;
       entry.model.root.scale.setScalar(alphaScale * (s.commandTierScale ?? 1));
 
+      // Hide tiny flush hull decals on distant unselected ships during heavy 20v20 fleet overviews
+      const showDecals = s.selected || distToCam <= lod.shipDetailDist * 0.85;
+      const decals = entry.model.decalMeshes;
+      for (let di = 0; di < decals.length; di++) {
+        decals[di].visible = showDecals;
+      }
+
       if (!skipDetailAnim) {
         // Live rotating turrets aligned to sim turret states
         for (const rig of entry.model.turrets) {
@@ -1670,9 +1778,11 @@ export class BattleRenderer3D {
               : 0
             : 1.0;
         for (const eg of entry.model.engineGlows) {
-          const pulse = (0.72 + speedRatio * 0.52 + Math.sin(t * 14 + s.id) * 0.08) * aliveDrive;
           eg.visible = aliveDrive > 0.02;
-          eg.scale.set(Math.max(0.05, pulse), 1, 1);
+          if (!eg.userData?.isMergedEngineGlow) {
+            const pulse = (0.72 + speedRatio * 0.52 + Math.sin(t * 14 + s.id) * 0.08) * aliveDrive;
+            eg.scale.set(Math.max(0.05, pulse), 1, 1);
+          }
         }
         for (const ab of entry.model.afterburners) {
           if (!showAfterburners) {
@@ -1681,10 +1791,19 @@ export class BattleRenderer3D {
           }
           const flicker = 0.92 + Math.sin(t * 28 + s.id * 1.7 + ab.phase) * 0.09;
           const thrust = Math.max(0.28, Math.min(1.65, 0.36 + speedRatio * 1.15)) * aliveDrive;
-          const lenScale = ab.baseLen * thrust * flicker;
-          const radScale = ab.baseRadius * (0.72 + 0.34 * Math.min(1.2, speedRatio));
+          const lenFactor = thrust * flicker;
+          const radFactor = 0.72 + 0.34 * Math.min(1.2, speedRatio);
           ab.pivot.visible = aliveDrive > 0.04;
-          ab.pivot.scale.set(lenScale / Math.max(0.01, ab.baseLen), radScale / Math.max(0.01, ab.baseRadius), radScale / Math.max(0.01, ab.baseRadius));
+          if (ab.pivot.userData?.isMergedAfterburner) {
+            ab.outerMat.uniforms.uThrustLen.value = lenFactor;
+            ab.outerMat.uniforms.uThrustRad.value = radFactor;
+            ab.innerMat.uniforms.uThrustLen.value = lenFactor;
+            ab.innerMat.uniforms.uThrustRad.value = radFactor;
+          } else {
+            const lenScale = ab.baseLen * lenFactor;
+            const radScale = ab.baseRadius * radFactor;
+            ab.pivot.scale.set(lenScale / Math.max(0.01, ab.baseLen), radScale / Math.max(0.01, ab.baseRadius), radScale / Math.max(0.01, ab.baseRadius));
+          }
           ab.outerMat.uniforms.uTime.value = t + ab.phase;
           ab.outerMat.uniforms.uIntensity.value = thrust * 0.95;
           ab.innerMat.uniforms.uTime.value = t + ab.phase * 1.3;
@@ -1702,6 +1821,7 @@ export class BattleRenderer3D {
             entry.model.body.traverse((obj) => {
               const mesh = obj as THREE.Mesh;
               if (!mesh.isMesh || !mesh.material || Array.isArray(mesh.material)) return;
+              if (mesh.userData?.isDecal || mesh.userData?.isNavLight) return;
               const orig = mesh.material as THREE.MeshStandardMaterial;
               if (orig.isMeshStandardMaterial && orig.color && !orig.transparent) {
                 let clone = matMap.get(orig);
@@ -1877,13 +1997,14 @@ export class BattleRenderer3D {
           this.dummy.rotation.z = (s.deadSpinRoll ?? 10) * elapsedDie;
           this.dummy.scale.setScalar(Math.max(0.55, 1 - (elapsedDie / Math.max(0.1, s.dyingDuration)) * 0.35));
         } else {
-          const alt = s.alt + Math.sin(t * 2.2 + s.id * 1.7) * 5;
-          const bank = Math.sin(t * 3.1 + s.id * 0.9) * 0.38;
+          const alt = s.alt + Math.sin(t * 2.2 + s.id * 1.7) * 3.5;
+          const bank = (s.strafeBank ?? 0) + Math.sin(t * 1.9 + s.id * 0.9) * 0.07;
+          const strafePitch = s.strafePhase === 'extend' ? 0.14 : -0.07;
           this.dummy.position.set(s.x, alt, s.y);
           this.dummy.rotation.order = 'YXZ';
           this.dummy.rotation.y = -s.angle;
           this.dummy.rotation.x = bank;
-          this.dummy.rotation.z = Math.cos(t * 2.4 + s.id * 1.7) * 0.14;
+          this.dummy.rotation.z = strafePitch + Math.cos(t * 2.2 + s.id * 1.7) * 0.06;
           this.dummy.scale.setScalar(1);
         }
         this.dummy.updateMatrix();
@@ -1957,13 +2078,16 @@ export class BattleRenderer3D {
 
           const latOff = noz.offset.z;
           const trailStep = (isExtremeFleet ? 3 : isHeavyFleet ? 2 : 1) + lod.trailStepAdd + (isMobileDevice() ? 1 : 0);
+          const sternX = s.x - cosA * (def.length * 0.46);
+          const sternZ = s.y - sinA * (def.length * 0.46);
           for (let k = total - 1; k >= 0; k -= trailStep) {
             const p0 = k === total - 1 ? null : pts[Math.min(total - 1, k + trailStep)];
             const p1 = pts[k];
             // Compute segment tangent perpendicular so parallel nozzles track curved turns cleanly
-            const refA = p0 ? p0 : { x: s.x - cosA * (def.length * 0.46), y: s.y - sinA * (def.length * 0.46) };
-            const dx = refA.x - p1.x;
-            const dz = refA.y - p1.y;
+            const refAX = p0 ? p0.x : sternX;
+            const refAZ = p0 ? p0.y : sternZ;
+            const dx = refAX - p1.x;
+            const dz = refAZ - p1.y;
             const dLen = Math.hypot(dx, dz);
             const perpX = dLen > 0.01 ? -dz / dLen : -sinA;
             const perpZ = dLen > 0.01 ? dx / dLen : cosA;
@@ -1985,63 +2109,142 @@ export class BattleRenderer3D {
       }
     }
     const trailGeo = this.trailMesh.geometry;
+
+    // Weapon-specific instanced projectiles + live contrail ribbons for missiles/torpedoes/railguns/bombs
+    const pCount = Math.min(MAX_PROJECTILES, sim.projectiles.length);
+    let boltIdx = 0;
+    let slugIdx = 0;
+    let missileIdx = 0;
+    let torpedoIdx = 0;
+    let orbIdx = 0;
+    const pulsePhase = Math.sin(sim.elapsed * 22);
+    for (let i = 0; i < pCount; i++) {
+      const p = sim.projectiles[i];
+      const w = WEAPONS[p.weaponId];
+      const vClass = w ? getProjectileVisualClass(w) : 'energy_bolt';
+      const sc = p.interceptable ? 1.25 : w && w.damage > 40 ? 1.45 : 1.0;
+
+      // Render crisp exhaust / ion contrails for guided ordnance & hypervelocity rails
+      if ((vClass === 'missile' || vClass === 'torpedo' || vClass === 'rail_slug' || vClass === 'bomb_orb') && p.trail.length > 1) {
+        this.tmpColor.set(p.color || (vClass === 'missile' ? '#cbd5e1' : '#ffb84d'));
+        const rT = this.tmpColor.r;
+        const gT = this.tmpColor.g;
+        const bT = this.tmpColor.b;
+        const baseW = vClass === 'torpedo' ? 2.4 : vClass === 'bomb_orb' ? 2.8 : vClass === 'rail_slug' ? 1.3 : 1.8;
+        const nT = p.trail.length;
+        for (let k = nT - 1; k >= 1; k--) {
+          const p0 = p.trail[k];
+          const p1 = p.trail[k - 1];
+          const f0 = k / Math.max(1, nT - 1);
+          const f1 = (k - 1) / Math.max(1, nT - 1);
+          const a0 = f0 * 0.72;
+          const a1 = f1 * 0.42;
+          this.pushTrailQuad(
+            p0.x, 4, p0.y,
+            p1.x, 4, p1.y,
+            baseW * (0.28 + f0 * 0.72), baseW * (0.2 + f1 * 0.6),
+            rT * a0, gT * a0, bT * a0,
+            rT * a1, gT * a1, bT * a1,
+            camX, camY, camZ
+          );
+        }
+      }
+
+      this.dummy.position.set(p.x, 4, p.y);
+      this.dummy.rotation.set(0, -p.angle, 0);
+      this.tmpColor.set(p.color || '#ffb84d');
+
+      if (vClass === 'slug') {
+        const isFlak = w?.kind === 'flak';
+        this.dummy.scale.set(isFlak ? 0.95 : 1.25 * sc, isFlak ? 1.15 : 0.72, isFlak ? 1.15 : 0.72);
+        this.dummy.updateMatrix();
+        this.projSlugMesh.setMatrixAt(slugIdx, this.dummy.matrix);
+        this.tmpColor.multiplyScalar(1.48);
+        this.projSlugMesh.setColorAt(slugIdx, this.tmpColor);
+        slugIdx++;
+      } else if (vClass === 'rail_slug') {
+        this.dummy.scale.set(2.35 * sc, 1.08, 1.08);
+        this.dummy.updateMatrix();
+        this.projSlugMesh.setMatrixAt(slugIdx, this.dummy.matrix);
+        this.tmpColor.lerp(this._whiteColor, 0.35).multiplyScalar(1.75);
+        this.projSlugMesh.setColorAt(slugIdx, this.tmpColor);
+        slugIdx++;
+      } else if (vClass === 'missile') {
+        this.dummy.scale.set(sc * 1.1, sc * 1.1, sc * 1.1);
+        this.dummy.updateMatrix();
+        this.projMissileMesh.setMatrixAt(missileIdx, this.dummy.matrix);
+        this.tmpColor.multiplyScalar(1.28);
+        this.projMissileMesh.setColorAt(missileIdx, this.tmpColor);
+        missileIdx++;
+      } else if (vClass === 'torpedo') {
+        this.dummy.scale.set(sc * 1.18, sc * 1.18, sc * 1.18);
+        this.dummy.updateMatrix();
+        this.projTorpedoMesh.setMatrixAt(torpedoIdx, this.dummy.matrix);
+        this.tmpColor.multiplyScalar(1.42);
+        this.projTorpedoMesh.setColorAt(torpedoIdx, this.tmpColor);
+        torpedoIdx++;
+      } else if (vClass === 'bomb_orb' || vClass === 'emp_orb') {
+        const os = (vClass === 'bomb_orb' ? 1.25 : 0.95) * sc * (0.9 + 0.16 * pulsePhase);
+        this.dummy.scale.set(os, os, os);
+        this.dummy.updateMatrix();
+        this.projOrbMesh.setMatrixAt(orbIdx, this.dummy.matrix);
+        this.tmpColor.multiplyScalar(1.52);
+        this.projOrbMesh.setColorAt(orbIdx, this.tmpColor);
+        orbIdx++;
+      } else {
+        const isPlasma = w?.kind === 'plasma';
+        const isEnergy = w?.kind === 'energy';
+        this.dummy.scale.set(
+          isEnergy ? sc * 1.65 : isPlasma ? sc * 1.22 : sc * 1.48,
+          isPlasma ? sc * 0.95 : sc * 0.65,
+          isPlasma ? sc * 0.95 : sc * 0.65
+        );
+        this.dummy.updateMatrix();
+        this.projMesh.setMatrixAt(boltIdx, this.dummy.matrix);
+        this.tmpColor.multiplyScalar(1.45);
+        this.projMesh.setColorAt(boltIdx, this.tmpColor);
+        boltIdx++;
+      }
+    }
+
+    // Upload active exhaust + contrail ribbon vertices ONCE per frame (partial GPU buffer upload!)
     if (this.trailQuadCount > 0 || this._prevTrailQuads > 0) {
       trailGeo.setDrawRange(0, this.trailQuadCount * 6);
       if (this.trailQuadCount > 0) {
-        (trailGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-        (trailGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+        const floatCount = this.trailQuadCount * 6 * 3;
+        const posAttr = trailGeo.attributes.position as THREE.BufferAttribute;
+        const colAttr = trailGeo.attributes.color as THREE.BufferAttribute;
+        posAttr.clearUpdateRanges();
+        posAttr.addUpdateRange(0, floatCount);
+        posAttr.needsUpdate = true;
+        colAttr.clearUpdateRanges();
+        colAttr.addUpdateRange(0, floatCount);
+        colAttr.needsUpdate = true;
       }
       this._prevTrailQuads = this.trailQuadCount;
     }
 
-    // Instanced projectiles
-    const pCount = Math.min(MAX_PROJECTILES, sim.projectiles.length);
-    for (let i = 0; i < pCount; i++) {
-      const p = sim.projectiles[i];
-      const w = WEAPONS[p.weaponId];
-      const sc = p.interceptable ? 1.6 : w && w.damage > 40 ? 1.8 : 1.05;
-      let sx = sc * 1.4;
-      let sy = sc * 0.72;
-      let sz = sc * 0.72;
-      if (w) {
-        if (w.kind === 'ballistic') {
-          sx = sc * 2.25;
-          sy = sc * 0.34;
-          sz = sc * 0.34;
-        } else if (w.kind === 'railgun') {
-          sx = sc * 2.8;
-          sy = sc * 0.42;
-          sz = sc * 0.42;
-        } else if (w.kind === 'emp') {
-          sx = sc * 1.25;
-          sy = sc * 1.2;
-          sz = sc * 1.2;
-        } else if (w.kind === 'energy') {
-          sx = sc * 1.85;
-          sy = sc * 0.54;
-          sz = sc * 0.54;
-        } else if (w.kind === 'plasma') {
-          sx = sc * 1.35;
-          sy = sc * 0.88;
-          sz = sc * 0.88;
+    const syncInstancedPool = (mesh: THREE.InstancedMesh, count: number, prev: number): number => {
+      mesh.count = count;
+      if (count > 0 || prev > 0) {
+        if (count > 0) {
+          mesh.instanceMatrix.clearUpdateRanges();
+          mesh.instanceMatrix.addUpdateRange(0, count * 16);
+          mesh.instanceMatrix.needsUpdate = true;
+          if (mesh.instanceColor) {
+            mesh.instanceColor.clearUpdateRanges();
+            mesh.instanceColor.addUpdateRange(0, count * 3);
+            mesh.instanceColor.needsUpdate = true;
+          }
         }
       }
-      this.dummy.position.set(p.x, 4, p.y);
-      this.dummy.rotation.set(0, -p.angle, 0);
-      this.dummy.scale.set(sx, sy, sz);
-      this.dummy.updateMatrix();
-      this.projMesh.setMatrixAt(i, this.dummy.matrix);
-      this.tmpColor.set(p.color || '#ffb84d').multiplyScalar(1.42);
-      this.projMesh.setColorAt(i, this.tmpColor);
-    }
-    this.projMesh.count = pCount;
-    if (pCount > 0 || this._prevProjCount > 0) {
-      if (pCount > 0) {
-        this.projMesh.instanceMatrix.needsUpdate = true;
-        if (this.projMesh.instanceColor) this.projMesh.instanceColor.needsUpdate = true;
-      }
-      this._prevProjCount = pCount;
-    }
+      return count;
+    };
+    this._prevProjCount = syncInstancedPool(this.projMesh, boltIdx, this._prevProjCount);
+    this._prevSlugCount = syncInstancedPool(this.projSlugMesh, slugIdx, this._prevSlugCount);
+    this._prevMissileCount = syncInstancedPool(this.projMissileMesh, missileIdx, this._prevMissileCount);
+    this._prevTorpedoCount = syncInstancedPool(this.projTorpedoMesh, torpedoIdx, this._prevTorpedoCount);
+    this._prevOrbCount = syncInstancedPool(this.projOrbMesh, orbIdx, this._prevOrbCount);
 
     // Instanced particles with preset budget + dynamic on-screen warship LOD & camera-distance culling
     const lodFx = this.lodProfile;
@@ -2104,22 +2307,8 @@ export class BattleRenderer3D {
         ptIdx++;
       }
     }
-    this.partMesh.count = ptIdx;
-    if (ptIdx > 0 || this._prevPartCount > 0) {
-      if (ptIdx > 0) {
-        this.partMesh.instanceMatrix.needsUpdate = true;
-        if (this.partMesh.instanceColor) this.partMesh.instanceColor.needsUpdate = true;
-      }
-      this._prevPartCount = ptIdx;
-    }
-    this.smokeMesh.count = smIdx;
-    if (smIdx > 0 || this._prevSmokeCount > 0) {
-      if (smIdx > 0) {
-        this.smokeMesh.instanceMatrix.needsUpdate = true;
-        if (this.smokeMesh.instanceColor) this.smokeMesh.instanceColor.needsUpdate = true;
-      }
-      this._prevSmokeCount = smIdx;
-    }
+    this._prevPartCount = syncInstancedPool(this.partMesh, ptIdx, this._prevPartCount);
+    this._prevSmokeCount = syncInstancedPool(this.smokeMesh, smIdx, this._prevSmokeCount);
 
     // Instanced spinning debris chunks with preset budget & distance LOD culling
     let dOut = 0;
@@ -2138,66 +2327,62 @@ export class BattleRenderer3D {
       this.debrisMesh.setColorAt(dOut, this.tmpColor);
       dOut++;
     }
-    this.debrisMesh.count = dOut;
-    if (dOut > 0 || this._prevDebrisCount > 0) {
-      if (dOut > 0) {
-        this.debrisMesh.instanceMatrix.needsUpdate = true;
-        if (this.debrisMesh.instanceColor) this.debrisMesh.instanceColor.needsUpdate = true;
-      }
-      this._prevDebrisCount = dOut;
-    }
+    this._prevDebrisCount = syncInstancedPool(this.debrisMesh, dOut, this._prevDebrisCount);
 
-    // Dynamic beams (ion lances, supercannon, repair beams, shield tethers — HDR selective glow!)
-    this.syncDynamicGroup(this.beamGroup, sim.beams.length, () => {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.92,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      });
-      return new THREE.Mesh(this.beamCylGeo, mat);
-    });
-    for (let i = 0; i < sim.beams.length; i++) {
+    // Instanced additive beams (outer colored energy sheath + crisp white-hot core in 2 draw calls!)
+    const maxBeams = this.beamMesh.instanceMatrix.count;
+    let beamIdx = 0;
+    let coreIdx = 0;
+    const beamCap = Math.min(maxBeams, sim.beams.length);
+    for (let i = 0; i < beamCap; i++) {
       const b = sim.beams[i];
-      const mesh = this.beamGroup.children[i] as THREE.Mesh;
       const dx = b.x2 - b.x1;
       const dy = b.y2 - b.y1;
       const len = Math.max(1, Math.hypot(dx, dy));
       const ang = Math.atan2(dy, dx);
       const fade = Math.max(0, b.life / Math.max(0.01, b.maxLife));
-      mesh.position.set((b.x1 + b.x2) * 0.5, 6, (b.y1 + b.y2) * 0.5);
-      mesh.rotation.set(0, -ang, 0);
+      const mx = (b.x1 + b.x2) * 0.5;
+      const mz = (b.y1 + b.y2) * 0.5;
       const rad = Math.max(1.2, b.width * (0.45 + fade * 0.75));
-      mesh.scale.set(len, rad, rad);
-      const mat = mesh.material as THREE.MeshBasicMaterial;
-      mat.color.set(b.color).multiplyScalar(1.38);
-      mat.opacity = Math.min(1, fade * 1.15);
-    }
+      this.dummy.position.set(mx, 6, mz);
+      this.dummy.rotation.set(0, -ang, 0);
+      this.dummy.scale.set(len, rad, rad);
+      this.dummy.updateMatrix();
+      this.beamMesh.setMatrixAt(beamIdx, this.dummy.matrix);
+      const op = Math.min(1, fade * (b.kind === 'shield_tether' || b.kind === 'repair_beam' ? 0.58 : 0.95));
+      this.tmpColor.set(b.color).multiplyScalar(1.38 * op);
+      this.beamMesh.setColorAt(beamIdx, this.tmpColor);
+      beamIdx++;
 
-    // Dynamic expanding shockwave rings
-    this.syncDynamicGroup(this.ringGroup, sim.rings.length, () => {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.85,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      return new THREE.Mesh(this.waveGeo, mat);
-    });
-    for (let i = 0; i < sim.rings.length; i++) {
-      const r = sim.rings[i];
-      const mesh = this.ringGroup.children[i] as THREE.Mesh;
-      const fade = Math.max(0, r.life / Math.max(0.01, r.maxLife));
-      mesh.position.set(r.x, 4, r.y);
-      mesh.scale.setScalar(Math.max(4, r.radius));
-      const mat = mesh.material as THREE.MeshBasicMaterial;
-      mat.color.set(r.color);
-      mat.opacity = fade * 0.85;
+      if (b.kind === 'supercannon' || b.kind === 'ion_lance' || b.kind === 'laser_beam') {
+        const coreRad = Math.max(0.55, b.width * 0.36 * (0.45 + fade * 0.65));
+        this.dummy.position.set(mx, 6.2, mz);
+        this.dummy.scale.set(len, coreRad, coreRad);
+        this.dummy.updateMatrix();
+        this.beamCoreMesh.setMatrixAt(coreIdx, this.dummy.matrix);
+        const coreOp = Math.min(1, fade * 1.1);
+        this.tmpColor.setScalar(1.8 * coreOp);
+        this.beamCoreMesh.setColorAt(coreIdx, this.tmpColor);
+        coreIdx++;
+      }
     }
+    this._prevBeamCount = syncInstancedPool(this.beamMesh, beamIdx, this._prevBeamCount);
+    this._prevBeamCoreCount = syncInstancedPool(this.beamCoreMesh, coreIdx, this._prevBeamCoreCount);
+
+    // Instanced additive expanding shockwave rings (1 draw call!)
+    const ringCap = Math.min(this.ringMesh.instanceMatrix.count, sim.rings.length);
+    for (let i = 0; i < ringCap; i++) {
+      const r = sim.rings[i];
+      const fade = Math.max(0, r.life / Math.max(0.01, r.maxLife));
+      this.dummy.position.set(r.x, 4, r.y);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(Math.max(4, r.radius));
+      this.dummy.updateMatrix();
+      this.ringMesh.setMatrixAt(i, this.dummy.matrix);
+      this.tmpColor.set(r.color).multiplyScalar(fade * 0.85);
+      this.ringMesh.setColorAt(i, this.tmpColor);
+    }
+    this._prevRingCount = syncInstancedPool(this.ringMesh, ringCap, this._prevRingCount);
 
     // Dynamic order pings
     this.syncDynamicGroup(this.pingGroup, sim.orderPings.length, () => {
@@ -2831,12 +3016,19 @@ export class BattleRenderer3D {
     }
     disposeObject3D(this.backdropGroup);
     disposeObject3D(this.terrainGroup);
-    disposeObject3D(this.beamGroup);
-    disposeObject3D(this.ringGroup);
     disposeObject3D(this.pingGroup);
     disposeObject3D(this.chargeGroup);
+    (this.beamMesh.material as THREE.Material).dispose();
+    (this.beamCoreMesh.material as THREE.Material).dispose();
+    (this.ringMesh.material as THREE.Material).dispose();
+    this.trailMesh.geometry.dispose();
+    (this.trailMesh.material as THREE.Material).dispose();
     this.projMesh.geometry.dispose();
     (this.projMesh.material as THREE.Material).dispose();
+    this.projSlugMesh.geometry.dispose();
+    this.projMissileMesh.geometry.dispose();
+    this.projTorpedoMesh.geometry.dispose();
+    this.projOrbMesh.geometry.dispose();
     this.partMesh.geometry.dispose();
     (this.partMesh.material as THREE.Material).dispose();
     this.smokeMesh.geometry.dispose();

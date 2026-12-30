@@ -202,8 +202,8 @@ export const CONCEPT_SHIPS: Record<string, UnitDef> = {
       { weaponId: 'railgun_heavy', x: 16, y: 0, arc: 250, hasTurret: true },
       { weaponId: 'defiler_plasma_repeater', x: -2, y: -16, arc: 180, hasTurret: true },
       { weaponId: 'defiler_plasma_repeater', x: -2, y: 16, arc: 180, hasTurret: true },
-      { weaponId: 'point_defense', x: -30, y: -15, arc: 230, hasTurret: true },
-      { weaponId: 'point_defense', x: -30, y: 15, arc: 230, hasTurret: true },
+      { weaponId: 'point_defense', x: -30, y: -16, arc: 230, hasTurret: true },
+      { weaponId: 'point_defense', x: -30, y: 16, arc: 230, hasTurret: true },
     ],
     abilities: [
       { id: 'shield_disrupt', name: 'Arc Overload', description: 'Heavy ion discharge stripping enemy shields.', range: 940, cooldown: 7.5, value: 180 },
@@ -328,8 +328,8 @@ export const CONCEPT_SHIPS: Record<string, UnitDef> = {
     hardpoints: [
       { weaponId: 'thanaric_supercannon', x: 56, y: 0, arc: 38, hasTurret: false },
       { weaponId: 'railgun_heavy', x: 30, y: 0, arc: 240, hasTurret: true },
-      { weaponId: 'ion_heavy', x: 8, y: -20, arc: 190, hasTurret: true },
-      { weaponId: 'ion_heavy', x: 8, y: 20, arc: 190, hasTurret: true },
+      { weaponId: 'ion_heavy', x: 8, y: -21.5, arc: 190, hasTurret: true },
+      { weaponId: 'ion_heavy', x: 8, y: 21.5, arc: 190, hasTurret: true },
       { weaponId: 'plasma_heavy', x: -20, y: -21, arc: 180, hasTurret: true },
       { weaponId: 'plasma_heavy', x: -20, y: 21, arc: 180, hasTurret: true },
       { weaponId: 'bastion_laser_ciws', x: -46, y: 0, arc: 360, hasTurret: true },

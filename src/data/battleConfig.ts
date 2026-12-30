@@ -62,6 +62,25 @@ export const BATTLE_CONFIG = {
     base: 14,
   } as Record<ShipClass, number>,
 
+  /** Starfighter strafing & gun-run engagement doctrine & weapon tuning. */
+  starfighter: {
+    /** Rate-of-fire multiplier applied to starfighter weapon cooldowns and bursts. */
+    fireRateMult: 2.1,
+    /** Weapon range multiplier so strike craft open fire early on inbound strafing runs. */
+    rangeMult: 1.45,
+    /** Minimum clearance past target radius where an inbound pass breaks off into an extend. */
+    breakoffClearance: 85,
+    bomberBreakoffClearance: 120,
+    /** Extra extend distance past breakoff before banking back around for the next strafing pass. */
+    extendMargin: 195,
+    bomberExtendMargin: 240,
+    /** Maximum extend duration (seconds) so chase runs always roll back into attack passes. */
+    maxExtendSec: 3.6,
+    /** Sortie ordnance scaled so faster-firing strike wings complete multiple runs before rearming. */
+    fighterOrdnance: 32,
+    bomberOrdnance: 10,
+  },
+
   /** Shield recovery delay (must stay out of combat for 10s before regen begins). */
   outOfLineShieldRegenDelay: 10.0,
   outOfLineShieldRegenMult: 1.5,
