@@ -38,8 +38,8 @@ import {
 } from './campaign';
 import type { CampaignState } from '../data/types';
 
-test('all 73 playable units across 3 factions have valid weapon, hangar, and stat references', () => {
-  assert.equal(PLAYABLE_UNIT_IDS.length, 73);
+test('all 105 playable units across 4 factions have valid weapon, hangar, and stat references', () => {
+  assert.equal(PLAYABLE_UNIT_IDS.length, 105);
   for (const id of PLAYABLE_UNIT_IDS) {
     const u = UNITS[id];
     assert.ok(u, `Missing unit ${id}`);
@@ -183,11 +183,11 @@ test('sector capture completes after holding an uncontested sector', () => {
 });
 
 test('galaxy connectivity, halved credit economy, upkeep, alloys, and fleet cap match economyConfig', () => {
-  assert.equal(GALAXY_SECTORS.length, 47);
+  assert.equal(GALAXY_SECTORS.length, 48);
   assert.equal(areSectorsConnected('thanaric_prime', 'iron_gate'), true);
   assert.equal(areSectorsConnected('thanaric_prime', 'vanati_prime'), false);
 
-  // Verify every hyperlane link is bidirectional & all 47 worlds are reachable from thanaric_prime
+  // Verify every hyperlane link is bidirectional & all 48 worlds are reachable from thanaric_prime
   const byId = new Map(GALAXY_SECTORS.map((s) => [s.id, s]));
   for (const s of GALAXY_SECTORS) {
     assert.ok(s.neighbors.length > 0, `Sector ${s.id} must have at least one hyperlane`);
@@ -208,7 +208,7 @@ test('galaxy connectivity, halved credit economy, upkeep, alloys, and fleet cap 
       }
     }
   }
-  assert.equal(visited.size, GALAXY_SECTORS.length, 'All 47 sectors must form a single connected graph');
+  assert.equal(visited.size, GALAXY_SECTORS.length, 'All 48 sectors must form a single connected graph');
 
   const mockCampaign = {
     difficulty: 'normal',
@@ -521,16 +521,18 @@ test('all weapon categories, charging weapons, and unique per-ship loadouts are 
   ] as const;
 
   const equippedKinds = new Set<string>();
-  const chargingWeaponsByFaction: Record<'thanaric' | 'vanati' | 'xyntaria', Set<string>> = {
+  const chargingWeaponsByFaction: Record<'thanaric' | 'vanati' | 'xyntaria' | 'dronos', Set<string>> = {
     thanaric: new Set(),
     vanati: new Set(),
     xyntaria: new Set(),
+    dronos: new Set(),
   };
 
-  const loadoutSignaturesByFaction: Record<'thanaric' | 'vanati' | 'xyntaria', Map<string, string>> = {
+  const loadoutSignaturesByFaction: Record<'thanaric' | 'vanati' | 'xyntaria' | 'dronos', Map<string, string>> = {
     thanaric: new Map(),
     vanati: new Map(),
     xyntaria: new Map(),
+    dronos: new Map(),
   };
 
   for (const id of PLAYABLE_UNIT_IDS) {
@@ -550,7 +552,7 @@ test('all weapon categories, charging weapons, and unique per-ship loadouts are 
     }
   }
 
-  for (const baseId of ['thanaric_base', 'vanati_base', 'xyntaria_base']) {
+  for (const baseId of ['thanaric_base', 'vanati_base', 'xyntaria_base', 'dronos_base']) {
     const b = UNITS[baseId];
     for (const hp of b.hardpoints) {
       const w = WEAPONS[hp.weaponId];
@@ -621,13 +623,14 @@ test('storage caps grow from planets, storage_vault structures, and tech, and cl
   assert.equal(c.alloys.thanaric, sectorCaps.alloyCap);
 });
 
-test('tech tree expansion adds 50+ nodes across all 5 branches for all 3 factions', () => {
+test('tech tree expansion adds nodes across all 5 branches for all 4 factions', () => {
   const totalAdded =
     TECH_TREE_EXPANSION.thanaric.length +
     TECH_TREE_EXPANSION.vanati.length +
-    TECH_TREE_EXPANSION.xyntaria.length;
-  assert.ok(totalAdded >= 70, `Expected >= 70 expansion tech nodes across 3 factions, got ${totalAdded}`);
-  for (const f of ['thanaric', 'vanati', 'xyntaria'] as const) {
+    TECH_TREE_EXPANSION.xyntaria.length +
+    TECH_TREE_EXPANSION.dronos.length;
+  assert.ok(totalAdded >= 90, `Expected >= 90 expansion tech nodes across 4 factions, got ${totalAdded}`);
+  for (const f of ['thanaric', 'vanati', 'xyntaria', 'dronos'] as const) {
     const branches = new Set(TECH_TREE[f].map((n) => n.branch));
     for (const b of ['hull', 'command', 'ordnance', 'logistics', 'systems']) {
       assert.ok(branches.has(b as never), `Missing tech branch ${b} for ${f}`);
@@ -635,12 +638,13 @@ test('tech tree expansion adds 50+ nodes across all 5 branches for all 3 faction
   }
 });
 
-test('comms expansion delivers 300+ lines per faction across all 3 factions and removes spreadsheet taunt', () => {
+test('comms expansion delivers 300+ lines per faction across all 4 factions and removes spreadsheet taunt', () => {
   assert.ok(countTotalExpandedLines('thanaric') >= 300, 'Thanaric must have >= 300 comms lines');
   assert.ok(countTotalExpandedLines('vanati') >= 300, 'Vanati must have >= 300 comms lines');
   assert.ok(countTotalExpandedLines('xyntaria') >= 300, 'Xyntaria must have >= 300 comms lines');
+  assert.ok(countTotalExpandedLines('dronos') >= 300, 'Dronos must have >= 300 comms lines');
   const eventTypes = Object.keys(COMMS_EVENT_SPECS) as CommsEventType[];
-  for (const f of ['thanaric', 'vanati', 'xyntaria'] as const) {
+  for (const f of ['thanaric', 'vanati', 'xyntaria', 'dronos'] as const) {
     for (const et of eventTypes) {
       for (const line of getExpandedLines(et, f)) {
         assert.ok(!line.toLowerCase().includes('spreadsheet'), `Forbidden corny line found: ${line}`);
@@ -686,19 +690,25 @@ test('setupMultiSkirmish supports 6v6 teams with allied AI separated from player
   assert.ok(sim.getSelectedShips().every((s) => !s.isAlliedAi), 'selectAllPlayerUnits must exclude allied AI');
 });
 
-test('checkCampaignWinner evaluates all 3 factions including Xyntaria', () => {
+test('checkCampaignWinner evaluates all 4 factions including Xyntaria and Dronos', () => {
   const c = createInitialCampaign('xyntaria', 'normal');
   assert.equal(c.sectors['xyntaria_prime'].owner, 'xyntaria');
+  assert.equal(c.sectors['dronos_prime'].owner, 'dronos');
   assert.equal(checkCampaignWinner(c), null);
 
-  // If Thanaric loses its home base, war continues between Xyntaria and Vanati
+  // If Thanaric loses its home base, war continues
   c.sectors['thanaric_prime'].owner = 'xyntaria';
   c.sectors['thanaric_prime'].hasBase = false;
   assert.equal(checkCampaignWinner(c), null);
 
-  // If Vanati also falls, Xyntaria wins
+  // If Vanati loses its home base, war continues with Dronos still holding Foundry-01
   c.sectors['vanati_prime'].owner = 'xyntaria';
   c.sectors['vanati_prime'].hasBase = false;
+  assert.equal(checkCampaignWinner(c), null);
+
+  // Once Dronos also falls, Xyntaria wins
+  c.sectors['dronos_prime'].owner = 'xyntaria';
+  c.sectors['dronos_prime'].hasBase = false;
   assert.equal(checkCampaignWinner(c), 'xyntaria');
 });
 

@@ -679,6 +679,7 @@ export function checkCampaignWinner(campaign: CampaignState): FactionId | null {
     thanaric: 'thanaric_prime',
     vanati: 'vanati_prime',
     xyntaria: 'xyntaria_prime',
+    dronos: 'dronos_prime',
   };
   const alive = (Object.keys(homeByFaction) as FactionId[]).filter((f) => {
     const home = campaign.sectors[homeByFaction[f]];

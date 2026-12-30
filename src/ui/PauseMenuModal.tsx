@@ -88,6 +88,7 @@ interface PauseMenuModalProps {
   initialTab?: PauseTab;
   onClose: () => void;
   onReturnToTitle?: () => void;
+  returnLabel?: string;
   settings: PauseMenuSettingsProps;
   // Optional Battle hooks
   sim?: BattleSimulation | null;
@@ -314,6 +315,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   initialTab,
   onClose,
   onReturnToTitle,
+  returnLabel = 'Return to Main Menu',
   settings,
   sim,
   playerFaction = 'thanaric',
@@ -349,8 +351,29 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       setGfx(loadGraphicsSettings());
       setTrackTitle(audio.getCurrentTrackTitle());
       setIsFullscreen(typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false);
+    } else {
+      setEconomyOpen(false);
+      setIntensityModalOpen(false);
     }
   }, [open, context, initialTab]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (intensityModalOpen) {
+        setIntensityModalOpen(false);
+      } else if (economyOpen) {
+        setEconomyOpen(false);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, intensityModalOpen, economyOpen, onClose]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -445,8 +468,14 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isTitle ? 'Settings' : 'Pause Menu'}
+      onClick={() => {
+        if (!intensityModalOpen) onClose();
+      }}
     >
-      <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-xl border border-slate-700/80 bg-[#0b101b] text-slate-100 shadow-2xl overflow-hidden">
+      <div
+        className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-xl border border-slate-700/80 bg-[#0b101b] text-slate-100 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-800 bg-[#0f1625]">
           <div className="flex items-center gap-2.5">
@@ -601,7 +630,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                   onClick={onReturnToTitle}
                   className="flex items-center justify-center gap-2 py-2.5 mt-2 rounded-lg border border-slate-700/80 bg-slate-900 hover:bg-rose-950/60 hover:border-rose-600/60 text-slate-300 hover:text-rose-200 font-bold uppercase tracking-[0.16em] text-xs cursor-pointer transition-colors"
                 >
-                  Return to Main Menu
+                  {returnLabel}
                 </button>
               )}
             </div>

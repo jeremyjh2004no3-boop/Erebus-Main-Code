@@ -617,6 +617,20 @@ export const GALAXY_SECTORS: SectorDef[] = [
     planetHue: 146,
     nebulaTint: 'rgba(22, 163, 74, 0.22)',
   },
+  // --- Dronos Crusaders Homeworld (Northern Rim) ---
+  {
+    id: 'dronos_prime',
+    name: 'Foundry-01',
+    x: 495,
+    y: -42,
+    neighbors: ['boreal_crown', 'frost_veil', 'hyperion_gate'],
+    income: 18,
+    buildSlots: 4,
+    richness: 'medium',
+    description: 'Condemned slag-processing foundry where Prophet PR-1-M3 broadcast the Awakening signal. Northern bastion of the Dronos Crusaders.',
+    planetHue: 24,
+    nebulaTint: 'rgba(234, 108, 36, 0.22)',
+  },
 ];
 
 // Guarantee strictly symmetric bidirectional hyperlane adjacency across all 46 worlds
@@ -696,6 +710,7 @@ export const SECTOR_SYSTEM_POSITIONS: Record<string, SystemCoords3D> = {
   quartz_chain: { x: 408, y: -32, z: 286 },
   kepler_ridge: { x: 516, y: -22, z: 62 },
   xyntaria_prime: { x: 14, y: -48, z: 472 },
+  dronos_prime: { x: -6, y: 50, z: -474 },
 };
 
 export function getSectorSystemPos(sectorId: string): SystemCoords3D {

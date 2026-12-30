@@ -20,8 +20,8 @@ test('all Codex unit, sector, and tech references resolve to real game definitio
   assert.equal(result.valid, true);
 });
 
-test('all three faction dossiers contain full lore, doctrines, leaders with portraits, and command ships', () => {
-  assert.deepEqual(CODEX_FACTION_ORDER, ['thanaric', 'xyntaria', 'vanati']);
+test('all four faction dossiers contain full lore, doctrines, leaders with portraits, and command ships', () => {
+  assert.deepEqual(CODEX_FACTION_ORDER, ['thanaric', 'xyntaria', 'vanati', 'dronos']);
 
   for (const fid of CODEX_FACTION_ORDER) {
     const d = CODEX_FACTIONS[fid];
@@ -62,6 +62,9 @@ test('searchCodexEntries finds lore, ships, and eras across all factions and rej
   const thanaricHits = searchCodexEntries('Thanarite');
   assert.ok(thanaricHits.some((r) => r.tab === 'thanaric'));
 
+  const dronosHits = searchCodexEntries('PR-1-M3');
+  assert.ok(dronosHits.some((r) => r.tab === 'dronos'));
+
   const overviewHits = searchCodexEntries('Obsidian Maw');
   assert.ok(overviewHits.some((r) => r.tab === 'overview'));
 });
@@ -73,7 +76,7 @@ test('Codex overview and rank ladder align with the 5-tier Admiral hierarchy', (
     ['soldier', 'pilot', 'admin', 'command', 'gov'],
   );
   assert.equal(CODEX_OVERVIEW.doctrineComparison.length, 5);
-  assert.equal(CODEX_OVERVIEW.keyWorlds.length, 8);
+  assert.equal(CODEX_OVERVIEW.keyWorlds.length, 9);
 
   // Confirm Vanati rename consistency
   const serialized = JSON.stringify({ CODEX_OVERVIEW, CODEX_FACTIONS }).toLowerCase();

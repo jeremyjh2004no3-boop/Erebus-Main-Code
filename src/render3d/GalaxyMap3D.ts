@@ -7,7 +7,6 @@ import { getMoonsForSector, MOON_TYPE_META } from '../data/moons';
 import {
   canMoveFleetAlongLane,
   canonicalLaneKey,
-  computeFleetSiegeSpeedMult,
   computeSectorVisibility,
   getBlockadedLanes,
   isEnemyFleetVisible,
@@ -118,6 +117,8 @@ function getSectorArchetype(sector: SectorDef): {
       return { archetype: 'verdant_world', hasRing: false, radius: 3.1 };
     case 'vanati_prime':
       return { archetype: 'industrial_world', hasRing: false, radius: 3.1 };
+    case 'dronos_prime':
+      return { archetype: 'industrial_world', hasRing: true, dualRing: false, radius: 3.1 };
     case 'erebus_core':
       return { archetype: 'black_hole', hasRing: false, radius: 2.55 };
     case 'obsidian_maw':
@@ -1679,7 +1680,8 @@ export class GalaxyMap3D {
   public triggerArrivalShockwave(sectorId: string, faction: FactionId): void {
     const node = this.nodes.get(sectorId);
     if (!node) return;
-    const colHex = faction === 'thanaric' ? 0xfbbf24 : faction === 'xyntaria' ? 0x34d399 : 0x38bdf8;
+    const colHex =
+      faction === 'thanaric' ? 0xfbbf24 : faction === 'xyntaria' ? 0x34d399 : faction === 'dronos' ? 0xea6c24 : 0x38bdf8;
     const ringMat = new THREE.MeshBasicMaterial({
       color: colHex,
       transparent: true,
@@ -1820,7 +1822,13 @@ export class GalaxyMap3D {
     const pf = campaign.playerFaction;
     const selectedId =
       campaign.selectedSectorId ??
-      (pf === 'thanaric' ? 'thanaric_prime' : pf === 'xyntaria' ? 'xyntaria_prime' : 'vanati_prime');
+      (pf === 'thanaric'
+        ? 'thanaric_prime'
+        : pf === 'xyntaria'
+          ? 'xyntaria_prime'
+          : pf === 'dronos'
+            ? 'dronos_prime'
+            : 'vanati_prime');
     const targetingFleet = this.targetingFleetId
       ? campaign.fleets.find((f) => f.id === this.targetingFleetId && f.faction === pf) ?? null
       : null;
@@ -1894,6 +1902,17 @@ export class GalaxyMap3D {
         rig.ownerHaloMat.color.setHex(0x22c55e);
         rig.ownerHaloMat.opacity = (isLive ? 0.23 : 0.10) * auraBoost;
         rig.ownerHalo.visible = true;
+      } else if (st.owner === 'dronos') {
+        // Wide steady scorched safety-orange territory aura for Dronos-owned worlds
+        const auraBoost = rig.hasSensorSource ? 1.2 : 1.0;
+        rig.ownerRingMat.color.setHex(0xea6c24);
+        rig.ownerRingMat.opacity = isLive ? 0.92 : 0.48;
+        rig.ownerDiscMat.color.setHex(0xc2410c);
+        rig.ownerDiscMat.opacity = (isLive ? 0.25 : 0.12) * auraBoost;
+        rig.ownerDisc.visible = true;
+        rig.ownerHaloMat.color.setHex(0xea6c24);
+        rig.ownerHaloMat.opacity = (isLive ? 0.23 : 0.10) * auraBoost;
+        rig.ownerHalo.visible = true;
       } else if (st.owner === 'vanati') {
         // Wide steady blue territory aura for Vanati-owned worlds (stronger on sensor-source planets)
         const auraBoost = rig.hasSensorSource ? 1.2 : 1.0;
@@ -1930,6 +1949,9 @@ export class GalaxyMap3D {
         } else if (explored && ms.owner === 'xyntaria') {
           mRef.ownerRingMat.color.setHex(0x22c55e);
           mRef.ownerRingMat.opacity = isLive ? 0.90 : 0.42;
+        } else if (explored && ms.owner === 'dronos') {
+          mRef.ownerRingMat.color.setHex(0xea6c24);
+          mRef.ownerRingMat.opacity = isLive ? 0.90 : 0.42;
         } else if (explored && ms.owner === 'vanati') {
           mRef.ownerRingMat.color.setHex(0x3b82f6);
           mRef.ownerRingMat.opacity = isLive ? 0.90 : 0.42;
@@ -1939,20 +1961,21 @@ export class GalaxyMap3D {
         }
       }
 
-      const ringPct = st.isBesieged ? (st.siegeProgress ?? 0) : st.captureProgress;
+      const ringPct = st.captureProgress;
       if (ringPct > 0 && isLive) {
         rig.captureArc.visible = true;
         const frac = Math.max(0.05, Math.min(1, ringPct / 100));
         rig.captureArc.geometry.dispose();
         const rr = Math.max(4.4, rig.radius * 1.85);
         rig.captureArc.geometry = new THREE.RingGeometry(rr + 0.08, rr + 0.28, 32, 1, 0, frac * Math.PI * 2);
-        const arcColor = st.isBesieged
-          ? 0xf97316
-          : st.capturingFaction === 'thanaric'
-          ? 0xf59e0b
-          : st.capturingFaction === 'xyntaria'
-          ? 0x34d399
-          : 0x38bdf8;
+        const arcColor =
+          st.capturingFaction === 'thanaric'
+            ? 0xf59e0b
+            : st.capturingFaction === 'xyntaria'
+              ? 0x34d399
+              : st.capturingFaction === 'dronos'
+                ? 0xea6c24
+                : 0x38bdf8;
         (rig.captureArc.material as THREE.MeshBasicMaterial).color.setHex(arcColor);
       } else {
         rig.captureArc.visible = false;
@@ -2006,7 +2029,9 @@ export class GalaxyMap3D {
         lane.tubeMat.color.setHex(blockadingFaction === pf ? 0xf59e0b : 0xef4444);
         lane.tubeMat.opacity = visA || visB ? 0.64 : 0.38;
       } else if (visA && visB) {
-        lane.tubeMat.color.setHex(pf === 'thanaric' ? 0x9aaec9 : pf === 'xyntaria' ? 0x4eab82 : 0x6ea8dc);
+        lane.tubeMat.color.setHex(
+          pf === 'thanaric' ? 0x9aaec9 : pf === 'xyntaria' ? 0x4eab82 : pf === 'dronos' ? 0xc27a48 : 0x6ea8dc
+        );
         lane.tubeMat.opacity = 0.36;
       } else if (visA || visB) {
         lane.tubeMat.color.setHex(0x6485ad);
@@ -2036,7 +2061,8 @@ export class GalaxyMap3D {
           disposeObject3D(marker.group);
         }
         const g = new THREE.Group();
-        const hullHex = c.faction === 'thanaric' ? 0xfbbf24 : c.faction === 'xyntaria' ? 0x34d399 : 0x38bdf8;
+        const hullHex =
+          c.faction === 'thanaric' ? 0xfbbf24 : c.faction === 'xyntaria' ? 0x34d399 : c.faction === 'dronos' ? 0xea6c24 : 0x38bdf8;
         const body = new THREE.Mesh(
           new THREE.BoxGeometry(0.95, 0.48, 1.85),
           new THREE.MeshBasicMaterial({ color: hullHex })
@@ -2105,12 +2131,16 @@ export class GalaxyMap3D {
             ? 0xe87948
             : f.faction === 'xyntaria'
               ? 0xa3e635
-              : 0x2dd4bf
+              : f.faction === 'dronos'
+                ? 0xf59e0b
+                : 0x2dd4bf
           : f.faction === 'thanaric'
             ? 0xfbbf24
             : f.faction === 'xyntaria'
               ? 0x34d399
-              : 0x38bdf8;
+              : f.faction === 'dronos'
+                ? 0xea6c24
+                : 0x38bdf8;
 
         let delegatedHalo: THREE.Mesh | undefined;
         if (isDelegated) {
@@ -2191,12 +2221,16 @@ export class GalaxyMap3D {
             ? 0xe87948
             : f.faction === 'xyntaria'
               ? 0xa3e635
-              : 0x2dd4bf
+              : f.faction === 'dronos'
+                ? 0xf59e0b
+                : 0x2dd4bf
           : f.faction === 'thanaric'
             ? 0xfbbf24
             : f.faction === 'xyntaria'
               ? 0x34d399
-              : 0x38bdf8;
+              : f.faction === 'dronos'
+                ? 0xea6c24
+                : 0x38bdf8;
         const routeKey = `${f.sectorId}->${f.movingToSectorId}|${fleetAccentHex}`;
         const existingTraj = this.fleetTrajectories.get(f.id);
         if (!existingTraj || existingTraj.routeKey !== routeKey) {
@@ -2280,7 +2314,16 @@ export class GalaxyMap3D {
   }
 
   private createMiniStructureMesh(kind: string, owner: FactionId | null): THREE.Object3D {
-    const col = owner === 'thanaric' ? 0xd9aa4a : owner === 'xyntaria' ? 0x34d399 : owner === 'vanati' ? 0x38bdf8 : 0x94a3b8;
+    const col =
+      owner === 'thanaric'
+        ? 0xd9aa4a
+        : owner === 'xyntaria'
+          ? 0x34d399
+          : owner === 'dronos'
+            ? 0xea6c24
+            : owner === 'vanati'
+              ? 0x38bdf8
+              : 0x94a3b8;
     const g = new THREE.Group();
     if (kind === 'home_base') {
       const ring = new THREE.Mesh(
@@ -2547,31 +2590,25 @@ export class GalaxyMap3D {
             ? Math.round(baseEta * ECONOMY_CONFIG.trade.blockadeTransitSlowMult)
             : baseEta
           : null;
-      const isBesieged = isLive && Boolean(st.isBesieged);
-      const siegeProgress = isLive ? (st.siegeProgress ?? 0) : 0;
-      let siegeEtaSec: number | null = null;
-      if (isBesieged && st.siegeFaction && st.siegeDurationSec) {
-        const attacker = this.campaign.fleets.find(
-          (f) => f.faction === st.siegeFaction && f.sectorId === id && !f.movingToSectorId && f.ships.length > 0
-        );
-        const speedMult = attacker ? computeFleetSiegeSpeedMult(attacker.ships) : 1;
-        const rate = (100 / Math.max(60, st.siegeDurationSec)) * speedMult;
-        siegeEtaSec = Math.max(0, (100 - siegeProgress) / Math.max(0.01, rate));
-      }
+      const isBesieged = false;
+      const siegeProgress = 0;
+      const siegeEtaSec: number | null = null;
+      const isCapturing = isLive && st.captureProgress > 0;
 
       const camDist = this.camera.position.distanceTo(this.controls.target);
       const camToNode = this.camera.position.distanceTo(rig.position);
       const isSelected = selectedId === id;
       const isHovered = this.hoveredSectorId === id;
-      const isHome = id === 'thanaric_prime' || id === 'vanati_prime' || id === 'xyntaria_prime';
+      const isHome =
+        id === 'thanaric_prime' || id === 'vanati_prime' || id === 'xyntaria_prime' || id === 'dronos_prime';
 
       // Keep wide galaxy view clean: hide "Unexplored" and routine planet names until zoomed close enough
       const showName = explored
-        ? isSelected || isMoveTarget || isHovered || isHome || isBesieged || incomingEnemy || hasRaidedMoon || camToNode < 330 || camDist < 420
+        ? isSelected || isMoveTarget || isHovered || isHome || isCapturing || incomingEnemy || hasRaidedMoon || camToNode < 330 || camDist < 420
         : isSelected || isMoveTarget || isHovered || incomingEnemy || camToNode < 220;
 
       const showMeta =
-        isSelected || isMoveTarget || isHovered || isBesieged || incomingEnemy || (explored && camToNode < 210);
+        isSelected || isMoveTarget || isHovered || isCapturing || incomingEnemy || (explored && camToNode < 210);
 
       raw.push({
         id,
@@ -2626,10 +2663,10 @@ export class GalaxyMap3D {
           const rigA = this.nodes.get(b.originSectorId);
           const rigB = this.nodes.get(b.destSectorId);
           if (rigA && rigB) {
-            const p = Math.max(0.15, Math.min(0.85, b.progress / 100));
+            const p = 0.5;
             const curve = this.getLaneCurve(b.originSectorId, b.destSectorId);
             if (curve) {
-              const u = b.originSectorId <= b.destSectorId ? p : 1 - p;
+              const u = 0.5;
               curve.getPoint(u, this.scratchLabel);
               bx = this.scratchLabel.x;
               by = this.scratchLabel.y + 4.5;
@@ -2657,8 +2694,9 @@ export class GalaxyMap3D {
         const visible = Number.isFinite(tmp.x) && Number.isFinite(tmp.y) && tmp.z >= -1 && tmp.z <= 1;
         const sx = (tmp.x * 0.5 + 0.5) * width;
         const sy = (-tmp.y * 0.5 + 0.5) * height;
-        const tot = Math.max(1, b.currentPowerA + b.currentPowerB);
-        const pctA = Math.max(1, Math.min(99, Math.round((b.currentPowerA / tot) * 100)));
+        const tot = Math.max(0.001, b.currentPowerA + b.currentPowerB);
+        const pctA = Math.max(0, Math.min(100, Math.round((b.currentPowerA / tot) * 100)));
+        const pctB = 100 - pctA;
         projectedBattles.push({
           id: b.id,
           x: sx,
@@ -2669,8 +2707,8 @@ export class GalaxyMap3D {
           factionA: b.factionA,
           factionB: b.factionB,
           pctA,
-          pctB: 100 - pctA,
-          progress: Math.round(b.elapsedSec / Math.max(1, b.durationSec) * 100),
+          pctB,
+          progress: Math.max(pctA, pctB),
           hasPlayerSide: b.hasPlayerSide,
         });
       }
@@ -2835,11 +2873,27 @@ export class GalaxyMap3D {
         );
         const owner = secA?.owner ?? secB?.owner ?? null;
         const tailHex =
-          owner === 'thanaric' ? 0xfbbf24 : owner === 'xyntaria' ? 0x34d399 : owner === 'vanati' ? 0x38bdf8 : 0x94a3b8;
+          owner === 'thanaric'
+            ? 0xfbbf24
+            : owner === 'xyntaria'
+              ? 0x34d399
+              : owner === 'dronos'
+                ? 0xea6c24
+                : owner === 'vanati'
+                  ? 0x38bdf8
+                  : 0x94a3b8;
         if (ship.tailMat.color.getHex() !== tailHex) {
           ship.tailMat.color.setHex(tailHex);
           ship.bodyMat.color.setHex(
-            owner === 'thanaric' ? 0xfef3c7 : owner === 'xyntaria' ? 0xd1fae5 : owner === 'vanati' ? 0xe0f2fe : 0xe2e8f0
+            owner === 'thanaric'
+              ? 0xfef3c7
+              : owner === 'xyntaria'
+                ? 0xd1fae5
+                : owner === 'dronos'
+                  ? 0xffedd5
+                  : owner === 'vanati'
+                    ? 0xe0f2fe
+                    : 0xe2e8f0
           );
         }
       }
@@ -3016,10 +3070,17 @@ export class GalaxyMap3D {
           if (shouldSpawnWarp) {
             const isTh = f.faction === 'thanaric';
             const isXy = f.faction === 'xyntaria';
+            const isDr = f.faction === 'dronos';
             const isDel = Boolean(f.delegated);
-            const cr = isDel ? (isTh ? 0.91 : isXy ? 0.64 : 0.18) : (isTh ? 1.0 : isXy ? 0.22 : 0.26);
-            const cg = isDel ? (isTh ? 0.47 : isXy ? 0.90 : 0.83) : (isTh ? 0.74 : isXy ? 0.92 : 0.82);
-            const cb = isDel ? (isTh ? 0.28 : isXy ? 0.21 : 0.75) : (isTh ? 0.28 : isXy ? 0.48 : 1.0);
+            const cr = isDel
+              ? (isTh ? 0.91 : isXy ? 0.64 : isDr ? 0.96 : 0.18)
+              : (isTh ? 1.0 : isXy ? 0.22 : isDr ? 0.92 : 0.26);
+            const cg = isDel
+              ? (isTh ? 0.47 : isXy ? 0.90 : isDr ? 0.62 : 0.83)
+              : (isTh ? 0.74 : isXy ? 0.92 : isDr ? 0.42 : 0.82);
+            const cb = isDel
+              ? (isTh ? 0.28 : isXy ? 0.21 : isDr ? 0.08 : 0.75)
+              : (isTh ? 0.28 : isXy ? 0.48 : isDr ? 0.14 : 1.0);
             const sparkCount = Math.min(6, Math.max(2, Math.ceil(rig.shipCount / 4)));
             const spread = Math.max(1.6, rig.formationRadius * 0.62);
             for (let k = 0; k < sparkCount; k++) {

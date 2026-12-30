@@ -13,10 +13,7 @@ import {
   tradeAlloysForCredits,
 } from './campaign';
 import {
-  calculateFactionIncomeBreakdown,
   canMoveFleetAlongLane,
-  computeFleetSiegeSpeedMult,
-  computeSiegeDurationSec,
   SHIELD_REGEN_DELAY,
 } from './rules';
 import { getCommandShipUnitId, getFactionAdmirals, MAX_ADMIRALS_PER_FLEET } from './admirals';
@@ -27,7 +24,6 @@ import {
 } from './simulation';
 import { StrategicAI } from '../ai/strategicAI';
 import { TacticalAI } from '../ai/tacticalAI';
-import { BATTLE_CONFIG } from '../data/battleConfig';
 import { ECONOMY_CONFIG } from '../data/economyConfig';
 import { GALAXY_SECTORS, getSectorSystemPos, getSunSafeLanePoints, SECTOR_BY_ID, SUN_SAFE_RADIUS } from '../data/galaxy';
 import { MOONS } from '../data/moons';
@@ -66,43 +62,120 @@ test('lane movement allows bordering neutral/friendly and blocks non-bordering e
   assert.equal(homeBlocked.allowed, false);
 });
 
-test('hostile planets require planetary siege, heavy ships speed it up, and besieged worlds lose income', () => {
+test('enemy planets capture by hovering unopposed like neutral worlds (no siege), and leaving decays progress', () => {
   const c = createInitialCampaign('thanaric', 'normal');
   const target = SECTOR_BY_ID['thanaric_prime'].neighbors[0];
   c.sectors[target].owner = 'vanati';
+  c.sectors[target].hasBase = false;
   c.sectors[target].structures = ['mining_station'];
 
-  const incBefore = calculateFactionIncomeBreakdown(c, 'vanati').grossCredits;
-
-  // Place a hostile Thanaric fleet in orbit of undefended Vanati sector
   const tFleet = c.fleets.find((f) => f.faction === 'thanaric')!;
   tFleet.sectorId = target;
   tFleet.movingToSectorId = null;
 
-  // Heavy ships speed siege up vs corvettes
-  const corvetteMult = computeFleetSiegeSpeedMult([{ unitId: 'vigil' }]);
-  const capitalMult = computeFleetSiegeSpeedMult([{ unitId: 'imperator' }]);
-  assert.ok(capitalMult > corvetteMult);
-
-  // Fortified/home base takes longer than regular planet
-  const normalDur = computeSiegeDurationSec(c.sectors[target]);
-  const homeDur = computeSiegeDurationSec(c.sectors['vanati_prime']);
-  assert.ok(homeDur > normalDur);
-  assert.ok(normalDur >= 120 && homeDur <= BATTLE_CONFIG.siege.maxDurationSec);
-
-  // Step 5s -> siege starts, income drops immediately
+  // Step 5s -> captures just like a neutral world, NO siege state
   stepCampaign(c, 5);
-  assert.equal(c.sectors[target].isBesieged, true);
-  assert.ok((c.sectors[target].siegeProgress ?? 0) > 0);
-  const incDuring = calculateFactionIncomeBreakdown(c, 'vanati').grossCredits;
-  assert.ok(incDuring < incBefore);
+  assert.equal(c.sectors[target].isBesieged, false);
+  assert.equal(c.sectors[target].capturingFaction, 'thanaric');
+  assert.ok(c.sectors[target].captureProgress > 0);
 
-  // Remove attacker -> siege slowly recovers
-  const progPeak = c.sectors[target].siegeProgress ?? 0;
+  // Remove attacker -> capture progress decays
+  const peak = c.sectors[target].captureProgress;
   tFleet.sectorId = 'thanaric_prime';
   stepCampaign(c, 10);
-  assert.equal(c.sectors[target].isBesieged, false);
-  assert.ok((c.sectors[target].siegeProgress ?? 0) < progPeak);
+  assert.ok(c.sectors[target].captureProgress < peak);
+
+  // Return attacker and hold until captured
+  tFleet.sectorId = target;
+  for (let i = 0; i < 60; i++) {
+    stepCampaign(c, 1);
+    if ((c.sectors[target].owner as string) === 'thanaric') break;
+  }
+  assert.equal(c.sectors[target].owner, 'thanaric');
+  assert.equal(c.sectors[target].captureProgress, 0);
+});
+
+test('AI vs AI battles resolve via live balance-of-power attrition to 100% and require fleet arrival to intervene', async () => {
+  const { stepActiveAiBattles, joinAiBattle, dispatchFleetToAiBattle } = await import('./campaign');
+  const c = createInitialCampaign('thanaric', 'normal');
+  const battleSector = SECTOR_BY_ID['xyntaria_prime'].neighbors[0];
+  const fA = c.fleets.find((f) => f.faction === 'xyntaria')!;
+  const fB = c.fleets.find((f) => f.faction === 'vanati')!;
+  fA.sectorId = battleSector;
+  fB.sectorId = battleSector;
+  fA.movingToSectorId = null;
+  fB.movingToSectorId = null;
+
+  c.activeAiBattles = [
+    {
+      id: 'test_ai_battle',
+      kind: 'sector',
+      sectorId: battleSector,
+      label: SECTOR_BY_ID[battleSector].name,
+      factionA: 'xyntaria',
+      factionB: 'vanati',
+      fleetIdA: fA.id,
+      fleetIdB: fB.id,
+      initialPowerA: 300,
+      initialPowerB: 120,
+      currentPowerA: 300,
+      currentPowerB: 120,
+      progress: 71,
+      durationSec: 30,
+      elapsedSec: 0,
+      hasPlayerSide: false,
+    },
+  ];
+
+  // Cannot teleport-intervene from afar without a player fleet on site
+  const remoteErr = joinAiBattle(c, 'test_ai_battle');
+  assert.ok(typeof remoteErr === 'string' && remoteErr.includes('Send a fleet'));
+
+  // Stepping attrition drives stronger side's balance of power strictly to 100% and closes the battle
+  const startShare = 300 / (300 + 120);
+  stepActiveAiBattles(c, 2.0);
+  assert.equal(c.activeAiBattles.length, 1);
+  const mid = c.activeAiBattles[0];
+  assert.ok(mid.currentPowerA / (mid.currentPowerA + mid.currentPowerB) > startShare);
+  assert.ok(mid.progress >= Math.round(startShare * 100));
+
+  for (let i = 0; i < 60 && c.activeAiBattles.length > 0; i++) {
+    stepActiveAiBattles(c, 1.0);
+  }
+  assert.equal(c.activeAiBattles.length, 0, 'Battle must end when power balance reaches 100%');
+  assert.ok(c.fleets.some((f) => f.id === fA.id), 'Stronger victor survives');
+  assert.ok(!c.fleets.some((f) => f.id === fB.id), 'Defeated loser fleet is removed');
+
+  // Verify dispatching a player fleet moves it instead of teleporting
+  const adjSector = SECTOR_BY_ID['thanaric_prime'].neighbors[0];
+  c.activeAiBattles = [
+    {
+      id: 'test_ai_battle_2',
+      kind: 'sector',
+      sectorId: adjSector,
+      label: SECTOR_BY_ID[adjSector].name,
+      factionA: 'xyntaria',
+      factionB: 'vanati',
+      fleetIdA: null,
+      fleetIdB: null,
+      initialPowerA: 150,
+      initialPowerB: 150,
+      currentPowerA: 150,
+      currentPowerB: 150,
+      progress: 50,
+      durationSec: 30,
+      elapsedSec: 0,
+      hasPlayerSide: false,
+    },
+  ];
+  const pFleet = c.fleets.find((f) => f.faction === 'thanaric')!;
+  pFleet.delegated = false;
+  pFleet.movingToSectorId = null;
+  const disp = dispatchFleetToAiBattle(c, 'test_ai_battle_2', pFleet.id);
+  assert.equal(disp.error, null);
+  assert.equal(disp.arrived, false);
+  assert.equal(pFleet.movingToSectorId, adjSector);
+  assert.equal(c.pendingBattleAiBattleId ?? null, null, 'Must not teleport into battle before fleet arrives');
 });
 
 test('capital ships are durable for long naval duels and auto-resolve activates on one-sided fights', () => {

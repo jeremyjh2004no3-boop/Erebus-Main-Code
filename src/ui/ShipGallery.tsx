@@ -106,6 +106,7 @@ export function ShipGalleryContent({
       thanaric: PLAYABLE_UNIT_IDS.filter((id) => UNITS[id]?.faction === 'thanaric').length,
       xyntaria: PLAYABLE_UNIT_IDS.filter((id) => UNITS[id]?.faction === 'xyntaria').length,
       vanati: PLAYABLE_UNIT_IDS.filter((id) => UNITS[id]?.faction === 'vanati').length,
+      dronos: PLAYABLE_UNIT_IDS.filter((id) => UNITS[id]?.faction === 'dronos').length,
     }),
     [],
   );
@@ -117,7 +118,7 @@ export function ShipGalleryContent({
       {/* Unified Gallery Filter & Search Sub-Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 sm:px-6 py-2.5 border-b border-slate-800/80 bg-[#080d16] shrink-0">
         <div className="flex items-center gap-1 bg-slate-900/90 p-1 border border-slate-800 overflow-x-auto hud-scroll max-w-full">
-          {(['all', 'thanaric', 'xyntaria', 'vanati'] as const).map((tab) => (
+          {(['all', 'thanaric', 'xyntaria', 'vanati', 'dronos'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -132,7 +133,9 @@ export function ShipGalleryContent({
                     ? 'bg-emerald-700 text-emerald-50 font-semibold'
                     : tab === 'thanaric'
                       ? 'bg-red-800 text-amber-100 font-semibold'
-                      : 'bg-slate-200 text-slate-950 font-semibold'
+                      : tab === 'dronos'
+                        ? 'bg-orange-700 text-orange-50 font-semibold'
+                        : 'bg-slate-200 text-slate-950 font-semibold'
                   : 'text-slate-400 hover:text-slate-100'
               }`}
             >
@@ -142,7 +145,9 @@ export function ShipGalleryContent({
                   ? `Thanaric (${factionCounts.thanaric})`
                   : tab === 'xyntaria'
                     ? `Xyntaria (${factionCounts.xyntaria})`
-                    : `Vanati (${factionCounts.vanati})`}
+                    : tab === 'dronos'
+                      ? `Dronos (${factionCounts.dronos})`
+                      : `Vanati (${factionCounts.vanati})`}
             </button>
           ))}
         </div>
@@ -202,7 +207,9 @@ export function ShipGalleryContent({
                             ? 'border-[#e4b44f]'
                             : u.faction === 'xyntaria'
                               ? 'border-[#34d399]'
-                              : 'border-[#38bdf8]'
+                              : u.faction === 'dronos'
+                                ? 'border-[#ea6c24]'
+                                : 'border-[#38bdf8]'
                           : 'border-slate-800 hover:border-slate-600'
                       }`}
                     >
@@ -210,7 +217,7 @@ export function ShipGalleryContent({
                       <div className="px-3.5 py-2.5 border-t border-slate-800/80">
                         <div className="text-sm font-semibold text-slate-100">{u.name}</div>
                         <div className="text-xs text-slate-400 mt-0.5">
-                          {u.faction === 'thanaric' ? 'Thanaric' : u.faction === 'xyntaria' ? 'Xyntaria' : 'Vanati'} · {u.role}
+                          {u.faction === 'thanaric' ? 'Thanaric' : u.faction === 'xyntaria' ? 'Xyntaria' : u.faction === 'dronos' ? 'Dronos' : 'Vanati'} · {u.role}
                         </div>
                       </div>
                     </button>
@@ -252,7 +259,9 @@ export function ShipGalleryContent({
                             ? 'border-[#e4b44f]'
                             : u.faction === 'xyntaria'
                               ? 'border-[#34d399]'
-                              : 'border-[#38bdf8]'
+                              : u.faction === 'dronos'
+                                ? 'border-[#ea6c24]'
+                                : 'border-[#38bdf8]'
                           : 'border-slate-800/90 hover:border-slate-600'
                       }`}
                     >
@@ -306,7 +315,9 @@ export function ShipGalleryContent({
                   ? 'Thanaric Imperial Navy'
                   : selected.faction === 'xyntaria'
                     ? 'United Federation of Xyntaria'
-                    : 'Vanati Republic'}{' '}
+                    : selected.faction === 'dronos'
+                      ? 'Dronos Crusaders'
+                      : 'Vanati Republic'}{' '}
                 · <span className="capitalize">{selected.shipClass}</span>
               </div>
               <h3 className="text-xl font-bold text-slate-50 mt-0.5">{selected.name}</h3>
@@ -332,7 +343,9 @@ export function ShipGalleryContent({
                       ? 'Thanaric Navy'
                       : selected.faction === 'xyntaria'
                         ? 'Xyntaria Federation'
-                        : 'Vanati Republic'}{' '}
+                        : selected.faction === 'dronos'
+                          ? 'Dronos Crusaders'
+                          : 'Vanati Republic'}{' '}
                     Dossier
                   </span>
                 </span>

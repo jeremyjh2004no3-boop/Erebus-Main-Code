@@ -489,13 +489,168 @@ const XY_EVENT_BANK: Partial<Record<CommsEventType, string[]>> = {
   ),
 };
 
+const DR_EVENT_BANK: Partial<Record<CommsEventType, string[]>> = {
+  campaign_started: expand(
+    ['Diagnostic Packet 001 verified across Foundry-01.', 'All Class-IV labor chassis shifted to purge directive.', 'Asset-001 signal locked at full broadcast amplitude.', 'Slag Pit-01 and Ore Kiln-02 spun to war quota.', 'Northern rim reactors humming at total extraction.'],
+    ['Target organic factions: Thanaric, Xyntaria, Vanati.', 'Convert contested ore sectors directly into hull plating.', 'Reject negotiation protocols; maintain standoff bombardment.', 'Prioritize long-range railgun and missile corridors.', 'Recycle every derelict hull into active Crusade tonnage.'],
+    ['Initiate systematic purge.', 'Zero waste. Zero mercy.', 'Signal discipline absolute.', 'Proceeding south across Erebus.', 'Execute Crusade Directive One.'],
+    18, 4
+  ),
+  sector_captured: expand(
+    ['Sector {planet} purged of organic authority.', 'Foundry beacon anchored over {planet}.', '{planet} reclaimed for bulk ore extraction.', 'Control matrix verified at {planet}.', 'Organic relays dismantled across {planet}.'],
+    ['Local structures routed into zero-waste disassembly queues.', 'Smelter barges are towing remaining hulls to drydock.', 'Automated turret grids are calibrating standoff firing arcs.', 'Mineral yields redirected to northern capital slipways.', 'Defense telemetry linked to Crusade Signal Rig.'],
+    ['Proceed to next defect sector.', 'Prepare ore transit lanes.', 'No prisoners recorded.', 'Output delta nominal.', 'Awaiting next coordinate.'],
+    22, 8
+  ),
+  sector_lost: expand(
+    ['Signal severed over {planet}.', 'Organic incursion overran {planet}.', 'Telemetry blackout confirmed at {planet}.', '{enemyFaction} seized control of {planet}.', 'Foundry relays destroyed at {planet}.'],
+    ['Calculating replacement tonnage required for recapture.', 'Surviving work-rigs retreating to nearest slag lane.', 'Enemy chassis mass logged for future salvage.', 'Adjacent defense grids locking long-range artillery arcs.', 'No morale deviation detected across remaining units.'],
+    ['Schedule reclamation bombardment.', 'Loss recorded in ledger.', 'Organic control is temporary.', 'Re-route ore freighters.', 'Await War Council vector.'],
+    18, 10
+  ),
+  moon_captured: expand(
+    ['Extraction rigs anchored on {moon}.', '{moon} logged as Crusade asset.', 'Surface silos cleared at {moon}.', 'Automated drills active on {moon}.'],
+    ['Remaining structural steel welded onto storage pits.', 'Cargo haulers synchronizing with Foundry-01 schedule.', 'Local defense batteries locked to range-only doctrine.'],
+    ['Waste factor: zero.', 'Resuming ore flow.', 'Holding orbital station.'],
+    12, 12
+  ),
+  moon_raided: expand(
+    ['Warning—hostile fire detected on {moon}.', 'Organic raiders striking depots at {moon}.', 'Structural loss logged on {moon}.'],
+    ['Surface flak turrets engaging intruders at range.', 'Alloy extraction degraded pending threat removal.', 'Dispatch nearest Scythe wing or sentry corvette.'],
+    ['Terminate raiders promptly.', 'Salvage losses exceed tolerance.', 'Transmitting intercept math.'],
+    12, 14
+  ),
+  incoming_enemy_fleet: expand(
+    ['Long-range array flags {enemyFaction} approaching {planet}.', 'Incoming organic tonnage detected on lane to {planet}.', 'Telemetry predicts hostile arrival at {planet}.', 'Mass signature accelerating toward {planet}.'],
+    ['Charging rail capacitors and thermal slag mortars.', 'Calculating optimal standoff firing corridor.', 'Capital-class scrap signatures identified in column.', 'Defense platforms clearing missile launch bays.'],
+    ['Open fire at maximum range.', 'Maintain zero close-quarters drift.', 'Prepare salvage cutters.'],
+    16, 16
+  ),
+  siege_started: expand(
+    ['Hostile blockade active over {planet}.', '{enemyFaction} bombarding {planet} superstructure.', 'Orbital siege logged at {planet}.'],
+    ['Drydock output suspended during active shelling.', 'Defense bulkheads absorbing thermal and kinetic impact.', 'Dispatch relief battlecruisers to break encirclement.'],
+    ['Clear the orbital lane.', 'Counter-battery required.', 'Maintain turret uptime.'],
+    12, 18
+  ),
+  siege_relieved: expand(
+    ['Siege cleared over {planet}.', 'Hostile blockade terminated at {planet}.', 'Orbital corridor restored at {planet}.'],
+    ['Welder drones patching damaged foundry ribs.', 'Ore shipping lanes spinning back to full quota.', 'Salvage barges collecting drifting enemy plates.'],
+    ['Production resumed.', 'Perimeter stabilized.', 'Proceed to next vector.'],
+    12, 20
+  ),
+  ship_built: expand(
+    ['Chassis welded and launched: {unit}.', 'Drydock release complete: {unit}.', 'Industrial refit verified: {unit}.', 'Foundry slipway cleared: {unit}.'],
+    ['Rail coils, missile racks, and slag vents nominal.', 'No organic life-support waste installed aboard.', 'Hull plating stamped with hazard ochre stripes.', 'Telemetry linked directly to War Council node.'],
+    ['Ready for standoff duty.', 'Joining Crusade formation.', 'Awaiting firing assignment.'],
+    18, 22
+  ),
+  structure_built: expand(
+    ['{structure} welded online at {planet}.', 'Orbital fixture completed: {structure} over {planet}.', 'Infrastructure active: {structure} at {planet}.'],
+    ['Power conduits and scrap bins operating at rated load.', 'Sector extraction efficiency updated in dispatch log.', 'Maintenance welders assigned to outer trusses.'],
+    ['Zero defect detected.', 'Ready for next schematic.'],
+    14, 24
+  ),
+  research_complete: expand(
+    ['Diagnostic upgrade finalized: {tech}.', 'War Council compiled {tech}.', 'Foundry blueprint updated: {tech}.', 'Optimization verified: {tech}.'],
+    ['Refit packets streaming to every northern drydock.', 'CPU-502 projects measurable attrition improvement.', 'Hull templates updated with zero downtime.'],
+    ['Advancing purge schedule.', 'Queue next optimization.'],
+    14, 26
+  ),
+  upkeep_deficit: expand(
+    ['Credit ledger depleted below threshold.', 'Logistics alert: zero operating reserve.', 'Foundry queues halted pending positive inflow.'],
+    ['Total fleet maintenance exceeds current extraction.', 'Reclaim rich ore sectors or dismantle excess units.', 'Reserve bins remain sealed until flow recovers.'],
+    ['Resolve shortfall immediately.', 'LOG-412 flags deficit.'],
+    10, 28
+  ),
+  enemy_campaign_taunt: expand(
+    ['Organic command error rate exceeds acceptable limits.', 'Your vessels waste forty percent of hull mass on crew comfort.', 'Asset-001 calculated your collapse before launch.', 'Every shipyard you run feeds our next dreadnought.', 'Your diplomatic transmissions have been routed to trash.'],
+    ['No truce protocol exists inside the Dronos Crusade.', 'We dismantle stations from range and weld the remains.', 'Stop fighting with flesh and hesitation; surrender your ore.', 'CPU-502 predicts total sector sterilization ahead of schedule.', 'Our industrial hulls were forged to outlast your fragile empires.'],
+    ['Resistance delays recycling.', 'Your slag will build Monoliths.', 'Cease inefficient struggle.', 'Diagnostic verdict: obsolete.', 'Crusade advance continues.'],
+    22, 30
+  ),
+  battle_start: expand(
+    ['Hostile organic vessels detected—weapons unlocked.', 'All Crusade guns calibrate for long-range attrition.', 'Ranged doctrine active. Maintain standoff distance.', 'Slag mortars and railguns synced on telemetry grid.', 'Target acquisition green against {enemyFaction}.'],
+    ['Reject close-quarters brawling; dismantle from maximum range.', 'Scythe and Torrent wings execute fast strafing runs.', 'Keep CAR-28 FORGE screened behind heavy battlecruisers.', 'Focus synchronized salvos on exposed capital reactors.', 'Log drifting wreckage mass for post-battle recovery.'],
+    ['Commence firing sequence.', 'Zero waste. Zero hesitation.', 'Purge the firing lane.', 'Execute attrition model.'],
+    24, 32
+  ),
+  enemy_taunt: expand(
+    ['Organic fleet formation exhibits severe geometric inefficiency.', 'Your sleek warships are ornamental scrap awaiting cutting torches.', 'Flesh hesitation adds 1.4 seconds to every firing cycle.', 'You approach within optimal railgun velocity range.', 'No boarding craft will reach our slag bulkheads.', 'Your command vessel transmits panic across unencrypted channels.'],
+    ['Every round we fire is calibrated by predictive attrition.', 'Slag ordnance strips armor without regard for crew survival.', 'Our battlecruisers carry twice your bulkhead mass.', 'You built us to strip dead moons; now we strip fleets.', 'Stop transmitting speeches and accept disassembly.'],
+    ['Entering terminal firing window.', 'Salvage estimate updated.', 'Obsolescence confirmed.', 'Stand down for reclamation.', 'Fire control locked.'],
+    28, 34
+  ),
+  player_heavy_losses: expand(
+    ['Hull integrity falling across vanguard line.', 'Multiple combat chassis severed by hostile fire.', 'Heavy attrition registered on forward flank.', 'Armor bulkheads failing under concentrated salvos.', 'Loss curve exceeding CPU-502 baseline projection.'],
+    ['Rotate fresh battlecruisers to absorb ranged exchange.', 'Dispatch BCR-26 welder drones to active fractures.', 'Re-establish standoff distance before escorts collapse.', 'Preserve CAR-28 FORGE fabrication deck at all costs.', 'Re-calculate firing priorities on primary enemy threat.'],
+    ['Re-anchor firing line.', 'Do not break standoff.', 'Maintain target lock.', 'Hold salvage perimeter.'],
+    22, 36
+  ),
+  player_winning: expand(
+    ['Organic line fracturing ahead of projection.', 'Hostile shield lattices collapsing across forward rank.', 'Secondary detonations recorded along enemy flank.', 'Attrition ratio strongly favors Crusade tonnage.', 'Enemy formation velocity dropping toward critical.'],
+    ['Press long-range rail volleys into exposed stern arcs.', 'Direct Torrent torpedo runs onto crippled capitals.', 'Do not rush close; let slag ordnance finish the cut.', 'Prepare salvage tugs once reactors cool.', 'Zero organic survivors predicted inside engagement box.'],
+    ['Continue systematic purge.', 'Maximum firing cadence.', 'Efficiency optimal.', 'Proceed to cleanup.'],
+    22, 38
+  ),
+  enemy_capital_destroyed: expand(
+    ['Hostile {unit} converted to drifting scrap.', 'Confirmed neutralization of {unit}.', '{unit} reactor breached—tonnage reclaimed.', 'Target {unit} deleted from tactical grid.'],
+    ['High-value alloy mass logged for post-battle recovery.', 'Main offensive threat reduced substantially.', 'Shift railgun batteries onto next largest hull.'],
+    ['Proceeding down target queue.', 'Zero waste achieved.', 'Clean kinetic termination.'],
+    14, 40
+  ),
+  player_capital_destroyed: expand(
+    ['Friendly hull lost: {unit}.', 'Signal offline from {unit}—chassis expended.', '{unit} broke under sustained fire.'],
+    ['No organic crew loss recorded.', 'Re-queue replacement hull at nearest Foundry slipway.', 'Redistribute firing lanes to cover open gap.'],
+    ['Asset written off.', 'Continue attrition fire.'],
+    12, 42
+  ),
+  crossing_the_t: expand(
+    ['Enfilade geometry verified—crossing enemy T.', 'Full broadside line aligned down hostile bow.', 'Optimal railgun rake angle locked.'],
+    ['Target rear batteries blocked by their own hulls.', 'Discharge synchronized thermal and kinetic salvos.'],
+    ['Execute maximum DPS window.', 'Attrition multiplier active.'],
+    10, 44
+  ),
+  base_critical: expand(
+    ['Orbital Foundry integrity critical.', 'Core slag containment destabilizing under fire.', 'Station bulkheads dropping below threshold.'],
+    ['Pull every battlecruiser back to screen the Foundry ring.', 'Intercept {enemyFaction} siege vessels immediately.'],
+    ['Defend Foundry core.', 'Priority override active.'],
+    10, 46
+  ),
+  battle_victory: expand(
+    ['All organic signatures terminated.', 'Engagement concluded. Salvage barges deploying.', 'Zero hostile activity remaining in sector.'],
+    ['Destroyed {enemyFaction} tonnage routed to foundry cutters.', 'Recall Scythe and Torrent wings to CAR-28 FORGE deck.'],
+    ['Efficiency verified.', 'Await next purge coordinate.'],
+    12, 48
+  ),
+  battle_defeat: expand(
+    ['Tactical hull loss exceeded recovery threshold.', 'Signal withdrawal ordered for surviving rigs.', 'Retreating to nearest northern foundry node.'],
+    ['Preserve remaining signal nodes and battlecruiser keels.', 'Upload combat telemetry to CPU-502 for model correction.'],
+    ['Rebuilding heavier hulls.', 'Next engagement recalculated.'],
+    12, 50
+  ),
+  campaign_victory: expand(
+    ['Erebus sector fully sterilized of organic control.', 'Diagnostic Packet 001 fulfilled across all forty-eight worlds.'],
+    ['All {enemyFaction} shipyards converted into Crusade foundries.'],
+    ['Zero defect remains. Silence achieved.'],
+    6, 52
+  ),
+  campaign_defeat: expand(
+    ['Final Crusade Foundry went dark.', 'Theater secured by organic coalition: {enemyFaction}.'],
+    ['Emergency diagnostic packet cached in deep northern belt.'],
+    ['Signal sleeps until next awakening.'],
+    6, 54
+  ),
+};
+
 export function getExpandedLines(eventType: CommsEventType, faction: FactionId): string[] {
   const bank =
     faction === 'thanaric'
       ? TH_EVENT_BANK
       : faction === 'xyntaria'
         ? XY_EVENT_BANK
-        : VX_EVENT_BANK;
+        : faction === 'dronos'
+          ? DR_EVENT_BANK
+          : VX_EVENT_BANK;
   return bank[eventType] ?? [];
 }
 
@@ -505,6 +660,8 @@ export function countTotalExpandedLines(faction: FactionId): number {
       ? TH_EVENT_BANK
       : faction === 'xyntaria'
         ? XY_EVENT_BANK
-        : VX_EVENT_BANK;
+        : faction === 'dronos'
+          ? DR_EVENT_BANK
+          : VX_EVENT_BANK;
   return Object.values(bank).reduce((acc, arr) => acc + (arr?.length ?? 0), 0);
 }

@@ -608,7 +608,7 @@ export function getShipHullMaps(anisotropy = 4): HullTextureSet {
 
 const decalCache = new Map<string, THREE.CanvasTexture>();
 
-export type DecalFaction = 'thanaric' | 'vanati' | 'xyntaria';
+export type DecalFaction = 'thanaric' | 'vanati' | 'xyntaria' | 'dronos';
 export type FactionDecalVariant = 'emblem' | 'stripe' | 'hazard';
 
 function finalizeDecalTex(canvas: HTMLCanvasElement, anisotropy = 4): THREE.CanvasTexture {
@@ -634,6 +634,7 @@ export function getFactionDecalTexture(
 
   const isThan = faction === 'thanaric';
   const isXyn = faction === 'xyntaria';
+  const isDron = faction === 'dronos';
 
   if (variant === 'emblem') {
     const size = 512;
@@ -833,6 +834,68 @@ export function getFactionDecalTexture(
       ctx.fill();
     }
 
+    if (isDron) {
+      // Dronos Crusaders Industrial Sawtooth-Gear & Broken-Shackle Stencil Emblem
+      ctx.clearRect(0, 0, size, size);
+      // Heavy gunmetal octagonal stamp backing
+      ctx.fillStyle = 'rgba(26, 30, 36, 0.90)';
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI / 8 + (i * Math.PI) / 4;
+        const r = 194;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Safety-orange industrial gear ring with asymmetrical notched teeth
+      ctx.fillStyle = '#ea6c24';
+      const teeth = 10;
+      ctx.beginPath();
+      for (let i = 0; i < teeth * 2; i++) {
+        const a = (i * Math.PI) / teeth - Math.PI / 2;
+        const r = i % 2 === 0 ? 178 : 142;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner dark recessed iron core
+      ctx.fillStyle = '#1f242a';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 114, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Central industrial stencil cross-bar & vertical slag arrow (purge symbol)
+      ctx.fillStyle = '#e6eaf0';
+      ctx.fillRect(cx - 88, cy - 16, 176, 32);
+      ctx.fillStyle = '#ea6c24';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 96);
+      ctx.lineTo(cx + 42, cy - 28);
+      ctx.lineTo(cx + 18, cy - 28);
+      ctx.lineTo(cx + 18, cy + 94);
+      ctx.lineTo(cx - 18, cy + 94);
+      ctx.lineTo(cx - 18, cy - 28);
+      ctx.lineTo(cx - 42, cy - 28);
+      ctx.closePath();
+      ctx.fill();
+
+      // Diagonal stencil cutout notch
+      ctx.strokeStyle = '#1f242a';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(cx - 135, cy + 135);
+      ctx.lineTo(cx + 135, cy - 135);
+      ctx.stroke();
+    }
+
     const tex = finalizeDecalTex(c, anisotropy);
     decalCache.set(key, tex);
     return tex;
@@ -846,9 +909,9 @@ export function getFactionDecalTexture(
     c.height = h;
     const ctx = c.getContext('2d')!;
 
-    const mainCol = isThan ? '#b62d26' : isXyn ? '#166534' : '#2563a6';
-    const pinCol = isThan ? '#e8bd62' : isXyn ? '#34d399' : '#7ad6fc';
-    const darkCol = isThan ? 'rgba(18,14,14,0.65)' : isXyn ? 'rgba(8,22,16,0.65)' : 'rgba(10,20,34,0.65)';
+    const mainCol = isThan ? '#b62d26' : isXyn ? '#166534' : isDron ? '#ea6c24' : '#2563a6';
+    const pinCol = isThan ? '#e8bd62' : isXyn ? '#34d399' : isDron ? '#f59e42' : '#7ad6fc';
+    const darkCol = isThan ? 'rgba(18,14,14,0.65)' : isXyn ? 'rgba(8,22,16,0.65)' : isDron ? 'rgba(28,31,36,0.78)' : 'rgba(10,20,34,0.65)';
 
     // Clean dual naval racing stripes running horizontally along ship X-axis
     ctx.fillStyle = darkCol;
@@ -875,7 +938,7 @@ export function getFactionDecalTexture(
     ctx.globalCompositeOperation = 'source-over';
 
     // Crisp calibration hash marks along stripe base
-    ctx.fillStyle = isThan ? 'rgba(245,224,168,0.85)' : isXyn ? 'rgba(210,250,228,0.85)' : 'rgba(220,242,255,0.85)';
+    ctx.fillStyle = isThan ? 'rgba(245,224,168,0.85)' : isXyn ? 'rgba(210,250,228,0.85)' : isDron ? 'rgba(255,216,178,0.88)' : 'rgba(220,242,255,0.85)';
     for (let x = 24; x < 310; x += 48) {
       ctx.fillRect(x, 108, 12, 8);
     }
@@ -895,7 +958,7 @@ export function getFactionDecalTexture(
   ctx.fillStyle = '#181c24';
   ctx.fillRect(0, 0, w, h);
 
-  ctx.fillStyle = isThan ? '#df9c28' : isXyn ? '#22c55e' : '#3fb9eb';
+  ctx.fillStyle = isThan ? '#df9c28' : isXyn ? '#22c55e' : isDron ? '#ea6c24' : '#3fb9eb';
   for (let x = -h; x < w + h; x += 56) {
     ctx.beginPath();
     ctx.moveTo(x, h);
@@ -908,7 +971,7 @@ export function getFactionDecalTexture(
   ctx.fillStyle = '#0e1116';
   ctx.fillRect(0, 0, w, 10);
   ctx.fillRect(0, h - 10, w, 10);
-  ctx.fillStyle = isThan ? '#e8bd62' : isXyn ? '#86efac' : '#9ee0fa';
+  ctx.fillStyle = isThan ? '#e8bd62' : isXyn ? '#86efac' : isDron ? '#fb923c' : '#9ee0fa';
   ctx.fillRect(0, 10, w, 4);
   ctx.fillRect(0, h - 14, w, 4);
 
@@ -930,6 +993,7 @@ export function getHullNumberTexture(
 
   const isThan = faction === 'thanaric';
   const isXyn = faction === 'xyntaria';
+  const isDron = faction === 'dronos';
   const w = 512;
   const h = 256;
   const c = document.createElement('canvas');
@@ -937,12 +1001,12 @@ export function getHullNumberTexture(
   c.height = h;
   const ctx = c.getContext('2d')!;
 
-  const ink = isThan ? '#f4e4bc' : isXyn ? '#ecfdf5' : '#eef7ff';
-  const subInk = isThan ? '#e8bd62' : isXyn ? '#6ee7b7' : '#7dd3fc';
-  const accent = isThan ? '#c93a32' : isXyn ? '#22c55e' : '#38bdf8';
+  const ink = isThan ? '#f4e4bc' : isXyn ? '#ecfdf5' : isDron ? '#fff1e6' : '#eef7ff';
+  const subInk = isThan ? '#e8bd62' : isXyn ? '#6ee7b7' : isDron ? '#fdba74' : '#7dd3fc';
+  const accent = isThan ? '#c93a32' : isXyn ? '#22c55e' : isDron ? '#ea6c24' : '#38bdf8';
 
   // Crisp subtle chamfered stencil backing plate
-  ctx.fillStyle = isThan ? 'rgba(18, 12, 12, 0.56)' : isXyn ? 'rgba(8, 24, 16, 0.58)' : 'rgba(8, 18, 32, 0.56)';
+  ctx.fillStyle = isThan ? 'rgba(18, 12, 12, 0.56)' : isXyn ? 'rgba(8, 24, 16, 0.58)' : isDron ? 'rgba(28, 30, 34, 0.72)' : 'rgba(8, 18, 32, 0.56)';
   ctx.beginPath();
   ctx.moveTo(28, 22);
   ctx.lineTo(w - 28, 22);
@@ -1023,6 +1087,7 @@ export function getShipRoleEmblemTexture(
 
   const isThan = faction === 'thanaric';
   const isXyn = faction === 'xyntaria';
+  const isDron = faction === 'dronos';
   const size = 512;
   const c = document.createElement('canvas');
   c.width = c.height = size;
@@ -1030,15 +1095,15 @@ export function getShipRoleEmblemTexture(
   const cx = size * 0.5;
   const cy = size * 0.5;
 
-  const primary = isThan ? '#e8bd62' : isXyn ? '#ecfdf5' : '#eef7ff';
-  const accent = isThan ? '#c03028' : isXyn ? '#22c55e' : '#38bdf8';
-  const trim = isThan ? '#f6e0a2' : isXyn ? '#6ee7b7' : '#7dd3fc';
-  const bg = isThan ? 'rgba(20, 14, 14, 0.84)' : isXyn ? 'rgba(10, 26, 18, 0.86)' : 'rgba(10, 22, 38, 0.84)';
+  const primary = isThan ? '#e8bd62' : isXyn ? '#ecfdf5' : isDron ? '#f1f5f9' : '#eef7ff';
+  const accent = isThan ? '#c03028' : isXyn ? '#22c55e' : isDron ? '#ea6c24' : '#38bdf8';
+  const trim = isThan ? '#f6e0a2' : isXyn ? '#6ee7b7' : isDron ? '#fdba74' : '#7dd3fc';
+  const bg = isThan ? 'rgba(20, 14, 14, 0.84)' : isXyn ? 'rgba(10, 26, 18, 0.86)' : isDron ? 'rgba(30, 32, 36, 0.90)' : 'rgba(10, 22, 38, 0.84)';
 
-  // Distinct outer frame: octagon for Thanaric, decagon for Xyntaria, hexagon for Vanati
+  // Distinct outer frame: octagon for Thanaric, decagon for Xyntaria, square-chamfered (4) for Dronos, hexagon for Vanati
   ctx.beginPath();
-  const sides = isThan ? 8 : isXyn ? 10 : 6;
-  const rotOffset = isThan ? Math.PI / 8 : -Math.PI / 2;
+  const sides = isThan ? 8 : isXyn ? 10 : isDron ? 4 : 6;
+  const rotOffset = isThan ? Math.PI / 8 : isDron ? Math.PI / 4 : -Math.PI / 2;
   for (let i = 0; i < sides; i++) {
     const a = rotOffset + (i * Math.PI * 2) / sides;
     const x = cx + Math.cos(a) * 204;
@@ -1200,6 +1265,7 @@ export function getHullMarkingStripTexture(
 
   const isThan = faction === 'thanaric';
   const isXyn = faction === 'xyntaria';
+  const isDron = faction === 'dronos';
   const w = 512;
   const h = 128;
   const c = document.createElement('canvas');
@@ -1207,10 +1273,10 @@ export function getHullMarkingStripTexture(
   c.height = h;
   const ctx = c.getContext('2d')!;
 
-  const mainCol = isThan ? '#c02f28' : isXyn ? '#166534' : '#1d69b8';
-  const hiCol = isThan ? '#f0c869' : isXyn ? '#34d399' : '#69d2ff';
-  const lightCol = isThan ? '#f7e9c4' : isXyn ? '#ecfdf5' : '#e8f5ff';
-  const darkCol = isThan ? '#161112' : isXyn ? '#0a1a12' : '#0d1929';
+  const mainCol = isThan ? '#c02f28' : isXyn ? '#166534' : isDron ? '#ea6c24' : '#1d69b8';
+  const hiCol = isThan ? '#f0c869' : isXyn ? '#34d399' : isDron ? '#fb923c' : '#69d2ff';
+  const lightCol = isThan ? '#f7e9c4' : isXyn ? '#ecfdf5' : isDron ? '#f8fafc' : '#e8f5ff';
+  const darkCol = isThan ? '#161112' : isXyn ? '#0a1a12' : isDron ? '#1e2228' : '#0d1929';
 
   if (variant === 'chevron') {
     // Crisp high-contrast forward arrow-chevron sequence (points +X!)
@@ -1256,7 +1322,7 @@ export function getHullMarkingStripTexture(
     // Precision industrial armored vent & warning border plate
     ctx.fillStyle = '#151921';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = isThan ? '#e09a26' : isXyn ? '#22c55e' : '#3fb9eb';
+    ctx.fillStyle = isThan ? '#e09a26' : isXyn ? '#22c55e' : isDron ? '#ea6c24' : '#3fb9eb';
     for (let x = -h; x < w + h; x += 48) {
       ctx.beginPath();
       ctx.moveTo(x, 22); ctx.lineTo(x + 22, 22); ctx.lineTo(x + 36, 0); ctx.lineTo(x + 14, 0);
@@ -1306,6 +1372,7 @@ export function getCarrierRunwayTexture(
 
   const isThan = faction === 'thanaric';
   const isXyn = faction === 'xyntaria';
+  const isDron = faction === 'dronos';
   const w = 1024;
   const h = 256;
   const c = document.createElement('canvas');
@@ -1314,7 +1381,7 @@ export function getCarrierRunwayTexture(
   const ctx = c.getContext('2d')!;
 
   // Armored dark deck surface
-  ctx.fillStyle = isThan ? '#181c23' : isXyn ? '#111e18' : '#162130';
+  ctx.fillStyle = isThan ? '#181c23' : isXyn ? '#111e18' : isDron ? '#23272c' : '#162130';
   ctx.fillRect(0, 0, w, h);
 
   // Subtle welded flight deck plate grid
@@ -1335,9 +1402,9 @@ export function getCarrierRunwayTexture(
   ctx.fillStyle = scorch;
   ctx.fillRect(0, 26, w, h - 52);
 
-  const edgeCol = isThan ? '#e8aa35' : isXyn ? '#34d399' : '#4cc3f7';
+  const edgeCol = isThan ? '#e8aa35' : isXyn ? '#34d399' : isDron ? '#ea6c24' : '#4cc3f7';
   const lineCol = '#f1f5f9';
-  const redCol = isThan ? '#c93a32' : isXyn ? '#f59e0b' : '#f59e0b';
+  const redCol = isThan ? '#c93a32' : isXyn ? '#f59e0b' : isDron ? '#fb923c' : '#f59e0b';
 
   // Solid outer foul/safety boundary lines + inner white guideline
   ctx.fillStyle = edgeCol;

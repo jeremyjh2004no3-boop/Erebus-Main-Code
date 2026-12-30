@@ -541,4 +541,172 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
     },
   ],
+
+  dronos: [
+    // --- LOGISTICS (Scrap Silos, Zero-Waste Recycling, Salvage Economy) ---
+    {
+      id: 'dr_scrap_silos_1', faction: 'dronos', name: 'Compacted Scrap Silos I',
+      description: '+2,800 Credit cap & +1,000 Alloy cap across Crusade foundries.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 155, alloyCost: 30, researchTime: 13,
+      unlocksUnits: [], effect: { creditCapBonus: 2800, alloyCapBonus: 1000 },
+    },
+    {
+      id: 'dr_zero_waste', faction: 'dronos', name: 'Zero-Waste Reclamation',
+      description: '-8% fleet upkeep & +1,000 Credit cap via total chassis recycling.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 170, alloyCost: 32, researchTime: 14,
+      unlocksUnits: [], effect: { upkeepReduction: 0.08, creditCapBonus: 1000 },
+    },
+    {
+      id: 'dr_slag_bins', faction: 'dronos', name: 'Refractory Ore Bins I',
+      description: '+1,600 Alloy cap & +9% shipyard output.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 185, alloyCost: 38, researchTime: 15,
+      unlocksUnits: [], effect: { alloyCapBonus: 1600, buildSpeedBonus: 0.09 },
+    },
+    {
+      id: 'dr_scrap_silos_2', faction: 'dronos', name: 'Compacted Scrap Silos II',
+      description: '+5,000 Credit cap & +2,100 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['dr_scrap_silos_1'], creditCost: 310, alloyCost: 68, researchTime: 21,
+      unlocksUnits: [], effect: { creditCapBonus: 5000, alloyCapBonus: 2100 },
+    },
+    {
+      id: 'dr_welder_drones', faction: 'dronos', name: 'Automated Slag Welders',
+      description: '+25% repair rate & +1,100 Alloy cap across orbital docks.',
+      tier: 2, branch: 'logistics', prereqs: ['dr_zero_waste'], creditCost: 325, alloyCost: 78, researchTime: 22,
+      unlocksUnits: [], effect: { repairBonus: 0.25, alloyCapBonus: 1100 },
+    },
+    {
+      id: 'dr_freight_dispatch', faction: 'dronos', name: 'LOG-412 Freight Protocols',
+      description: '+14 Fleet supply cap & -8% fleet upkeep.',
+      tier: 2, branch: 'logistics', prereqs: ['dr_slag_bins'], creditCost: 330, alloyCost: 75, researchTime: 22,
+      unlocksUnits: [], effect: { fleetCapBonus: 14, upkeepReduction: 0.08 },
+    },
+    {
+      id: 'dr_foundry_vaults', faction: 'dronos', name: 'Deep-Core Reserve Pits',
+      description: '+9,000 Credit cap, +3,600 Alloy cap, & +12% build speed.',
+      tier: 3, branch: 'logistics', prereqs: ['dr_scrap_silos_2'], creditCost: 530, alloyCost: 135, researchTime: 29,
+      unlocksUnits: [], effect: { creditCapBonus: 9000, alloyCapBonus: 3600, buildSpeedBonus: 0.12 },
+    },
+    {
+      id: 'dr_harvest_grid', faction: 'dronos', name: 'Endless Salvage Logistics',
+      description: '+22 Fleet supply cap & -10% upkeep.',
+      tier: 3, branch: 'logistics', prereqs: ['dr_welder_drones', 'dr_freight_dispatch'], creditCost: 565, alloyCost: 150, researchTime: 31,
+      unlocksUnits: [], effect: { fleetCapBonus: 22, upkeepReduction: 0.1 },
+    },
+    {
+      id: 'dr_purge_reservoir', faction: 'dronos', name: 'Crusade War Reservoir',
+      description: '+15,500 Credit cap, +6,200 Alloy cap, & +28% dock repair speed.',
+      tier: 4, branch: 'logistics', prereqs: ['dr_foundry_vaults', 'dr_harvest_grid'], creditCost: 850, alloyCost: 255, researchTime: 40,
+      unlocksUnits: [], effect: { creditCapBonus: 15500, alloyCapBonus: 6200, repairBonus: 0.28 },
+    },
+
+    // --- SYSTEMS (Diagnostic Sensors, Welded Shields, Thruster Pods) ---
+    {
+      id: 'dr_diagnostic_ping', faction: 'dronos', name: 'Telemetry Ping Arrays',
+      description: '+14% Sensor detection range across industrial hulls.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 165, alloyCost: 28, researchTime: 13,
+      unlocksUnits: [], effect: { sensorBonus: 0.14 },
+    },
+    {
+      id: 'dr_arc_deflectors_1', faction: 'dronos', name: 'Industrial Arc Shields I',
+      description: '+11% Shield capacity across shielded Crusade vessels.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 195, alloyCost: 42, researchTime: 15,
+      unlocksUnits: [], effect: { shieldBonus: 0.11 },
+    },
+    {
+      id: 'dr_rig_thrusters', faction: 'dronos', name: 'Salvaged Nozzle Thrusters',
+      description: '+14% Starfighter & bomber speed across Scythe and Torrent wings.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 180, alloyCost: 34, researchTime: 14,
+      unlocksUnits: [], effect: { fighterSpeedBonus: 0.14 },
+    },
+    {
+      id: 'dr_predictive_attrition', faction: 'dronos', name: 'CPU-502 Targeting Matrix',
+      description: '+10% Weapon damage & +12% sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['dr_diagnostic_ping'], creditCost: 345, alloyCost: 85, researchTime: 22,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.1, sensorBonus: 0.12 },
+    },
+    {
+      id: 'dr_arc_deflectors_2', faction: 'dronos', name: 'Industrial Arc Shields II',
+      description: '+16% Shield capacity & +12% repair speed.',
+      tier: 2, branch: 'systems', prereqs: ['dr_arc_deflectors_1'], creditCost: 370, alloyCost: 92, researchTime: 24,
+      unlocksUnits: [], effect: { shieldBonus: 0.16, repairBonus: 0.12 },
+    },
+    {
+      id: 'dr_signal_relay', faction: 'dronos', name: 'Asset-001 Signal Hardening',
+      description: '+20% Sensor clarity & +10% strike craft velocity.',
+      tier: 3, branch: 'systems', prereqs: ['dr_predictive_attrition', 'dr_rig_thrusters'], creditCost: 520, alloyCost: 132, researchTime: 28,
+      unlocksUnits: [], effect: { sensorBonus: 0.2, fighterSpeedBonus: 0.1 },
+    },
+
+    // --- HULL EXPANSIONS (Industrial Bulkheads, Siege Cruisers, Battlecruisers) ---
+    {
+      id: 'dr_slag_plating', faction: 'dronos', name: 'Welded Slag Bulkheads',
+      description: '+14% Armor plating across all Crusade warships.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 205, alloyCost: 48, researchTime: 16,
+      unlocksUnits: [], effect: { armorBonus: 0.14 },
+    },
+    {
+      id: 'dr_siege_cruisers', faction: 'dronos', name: 'Siege Barge Conversion',
+      description: 'Unlocks CRS-19 Siege and CRS-20 Striker cruisers.',
+      tier: 2, branch: 'hull', prereqs: ['dr_cruiser_chassis', 'dr_slag_plating'], creditCost: 425, alloyCost: 108, researchTime: 26,
+      unlocksUnits: ['crs_19_siege', 'crs_20_striker'], effect: { armorBonus: 0.1 },
+    },
+    {
+      id: 'dr_battlecruisers_a', faction: 'dronos', name: 'Heavy Quarry Battlecruisers',
+      description: 'Unlocks BCR-21 Canoneer, BCR-22 Furnace, and BCR-23 Sniper.',
+      tier: 3, branch: 'hull', prereqs: ['dr_siege_cruisers'], creditCost: 760, alloyCost: 225, researchTime: 40,
+      unlocksUnits: ['bcr_21_canoneer', 'bcr_22_furnace', 'bcr_23_sniper'], effect: { armorBonus: 0.12 },
+    },
+    {
+      id: 'dr_drydock_overhaul', faction: 'dronos', name: 'EWR-876 Retrofitting Bays',
+      description: '+16% Build speed & +12 Fleet supply cap.',
+      tier: 3, branch: 'hull', prereqs: ['dr_siege_cruisers'], creditCost: 540, alloyCost: 145, researchTime: 30,
+      unlocksUnits: [], effect: { buildSpeedBonus: 0.16, fleetCapBonus: 12 },
+    },
+
+    // --- ORDNANCE EXPANSIONS (Railguns, Thermal Slag, Missile Battlecruisers) ---
+    {
+      id: 'dr_sabot_loads', faction: 'dronos', name: 'Depleted-Slag Sabots',
+      description: '+11% Weapon damage across all railgun and kinetic batteries.',
+      tier: 2, branch: 'ordnance', prereqs: ['dr_destroyer_line'], creditCost: 355, alloyCost: 85, researchTime: 23,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.11 },
+    },
+    {
+      id: 'dr_thermal_mix', faction: 'dronos', name: 'Superheated Slag Charges',
+      description: '+12% Weapon damage & +8% shield resistance.',
+      tier: 2, branch: 'ordnance', prereqs: ['dr_rail_destroyers'], creditCost: 410, alloyCost: 102, researchTime: 25,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.12, shieldBonus: 0.08 },
+    },
+    {
+      id: 'dr_battlecruisers_b', faction: 'dronos', name: 'Siege Artillery Battlecruisers',
+      description: 'Unlocks BCR-24 Blaster, BCR-25 Launcher, and BCR-26 Foundry.',
+      tier: 3, branch: 'ordnance', prereqs: ['dr_rail_destroyers', 'dr_thermal_mix'], creditCost: 785, alloyCost: 235, researchTime: 42,
+      unlocksUnits: ['bcr_24_blaster', 'bcr_25_launcher', 'bcr_26_foundry'], effect: { weaponDamageBonus: 0.1 },
+    },
+
+    // --- COMMAND EXPANSIONS (High Command Designations) ---
+    {
+      id: 'dr_admiral_pilot', faction: 'dronos', name: 'Swarm Relay Protocols',
+      description: 'Unlocks Rank 2 Pilot Units (24 Command Pts, +wing & fleet speed).',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 180, alloyCost: 30, researchTime: 14,
+      unlocksUnits: [], unlocksAdmiralRole: 'pilot', effect: { fighterSpeedBonus: 0.06 },
+    },
+    {
+      id: 'dr_admiral_admin', faction: 'dronos', name: 'Dispatch Overseer Links',
+      description: 'Unlocks Rank 3 Dispatch Units (34 Command Pts, shield & upkeep reduction).',
+      tier: 2, branch: 'command', prereqs: ['dr_admiral_pilot'], creditCost: 310, alloyCost: 65, researchTime: 20,
+      unlocksUnits: [], unlocksAdmiralRole: 'admin', effect: { upkeepReduction: 0.05 },
+    },
+    {
+      id: 'dr_admiral_command', faction: 'dronos', name: 'War Council Uplinks',
+      description: 'Unlocks Rank 4 War Council Marshals (46 Command Pts, high firepower & sensors).',
+      tier: 3, branch: 'command', prereqs: ['dr_admiral_admin'], creditCost: 520, alloyCost: 120, researchTime: 28,
+      unlocksUnits: [], unlocksAdmiralRole: 'command', effect: { weaponDamageBonus: 0.06 },
+    },
+    {
+      id: 'dr_admiral_gov', faction: 'dronos', name: 'Prophet Signal Authority',
+      description: 'Unlocks Rank 5 Asset-001 Command Nodes (64 Command Pts, elite fleet bonuses).',
+      tier: 4, branch: 'command', prereqs: ['dr_admiral_command'], creditCost: 820, alloyCost: 220, researchTime: 36,
+      unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
+    },
+  ],
 };

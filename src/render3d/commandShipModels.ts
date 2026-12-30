@@ -522,6 +522,80 @@ function buildXyntariaCommandShip(
   kit.addEngine(body, -hl * 0.92, 0.6, hw * 0.68, 2.2, 5.6);
 }
 
+function buildDronosCommandShip(
+  unit: UnitDef,
+  body: THREE.Group,
+  mats: CommandShipMaterialPack,
+  kit: HeroBuilderKit,
+): void {
+  const L = unit.length;
+  const W = unit.width;
+  const hl = L * 0.5;
+  const hw = W * 0.5;
+
+  const toXZ = (pts: [number, number][]): [number, number][] =>
+    pts.map(([x, z]): [number, number] => [x, -z]).reverse();
+
+  // Asymmetric gunmetal telemetry barge hull welded from stripped ore haulers
+  const mainPts: [number, number][] = [
+    [hl * 0.92, -hw * 0.14],
+    [hl * 0.68, hw * 0.58],
+    [-hl * 0.14, hw * 0.86],
+    [-hl * 0.88, hw * 0.72],
+    [-hl * 0.96, -hw * 0.52],
+    [-hl * 0.24, -hw * 0.92],
+    [hl * 0.56, -hw * 0.68],
+  ];
+  const mainHull = new THREE.Mesh(kit.makeExtrudedPolyXZ(toXZ(mainPts), 6.2, 0.9), mats.hull);
+  mainHull.castShadow = true;
+  mainHull.receiveShadow = true;
+  body.add(mainHull);
+
+  // Offset heavy iron command blockhouse + hazard orange armor collar
+  addBox(body, L * 0.62, 2.8, W * 0.48, -hl * 0.08, 4.2, hw * 0.12, mats.hullDark);
+  addBox(body, L * 0.18, 3.2, W * 0.52, hl * 0.18, 4.3, hw * 0.12, mats.accent);
+  addBox(body, L * 0.48, 2.6, W * 0.34, -hl * 0.22, 6.4, hw * 0.16, mats.hull);
+  // Slit orange diagnostic sensor visor
+  addBox(body, 1.4, 1.2, W * 0.28, hl * 0.04, 6.8, hw * 0.16, mats.windowGlow);
+
+  // Signature twin asymmetrical long-range signal broadcast towers & rotating dish
+  const towerA = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.85, 16.5, 6), mats.trim);
+  towerA.position.set(-hl * 0.26, 14.5, hw * 0.28);
+  body.add(towerA);
+  const beaconA = new THREE.Mesh(new THREE.OctahedronGeometry(1.8, 0), mats.energyAccent);
+  beaconA.position.set(-hl * 0.26, 22.8, hw * 0.28);
+  body.add(beaconA);
+  const ringA = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.36, 8, 20), mats.energyAccent);
+  ringA.rotation.x = Math.PI / 2;
+  ringA.position.set(-hl * 0.26, 18.2, hw * 0.28);
+  body.add(ringA);
+
+  const towerB = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.58, 11.5, 6), mats.hullDark);
+  towerB.position.set(-hl * 0.42, 11.2, -hw * 0.48);
+  body.add(towerB);
+  addBox(body, 6.4, 0.9, 1.1, -hl * 0.42, 15.6, -hw * 0.48, mats.accent);
+
+  // Starboard exhaust stacks
+  for (const sx of [-hl * 0.56, -hl * 0.38]) {
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.0, 8.2, 8), mats.hullDark);
+    stack.position.set(sx, 7.6, -hw * 0.26);
+    body.add(stack);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 1.1, 8), mats.accent);
+    collar.position.set(sx, 10.6, -hw * 0.26);
+    body.add(collar);
+  }
+
+  kit.addRadarDish(body, hl * 0.42, 4.6, -hw * 0.24, 1.15);
+  kit.addVentralKeel(body, L * 0.72, 4.8, W * 0.38, -hl * 0.04, -3.4);
+
+  const idTex = kit.getHullId('SIG-01', 'PROPHET');
+  kit.addDecalPlate(body, idTex, 10.4, 4.6, hl * 0.46, 3.3, hw * 0.14);
+
+  kit.addEngine(body, -hl * 0.96, 0.8, -hw * 0.28, 2.9, 6.6);
+  kit.addEngine(body, -hl * 0.94, 0.8, hw * 0.16, 3.2, 7.2);
+  kit.addEngine(body, -hl * 0.90, 0.6, hw * 0.52, 2.2, 5.4);
+}
+
 export const COMMAND_SHIP_BUILDERS: Record<
   string,
   (unit: UnitDef, body: THREE.Group, mats: CommandShipMaterialPack, kit: HeroBuilderKit) => void
@@ -529,11 +603,13 @@ export const COMMAND_SHIP_BUILDERS: Record<
   thanaric_command_ship: buildThanaricCommandShip,
   vanati_command_ship: buildVanatiCommandShip,
   xyntaria_command_ship: buildXyntariaCommandShip,
+  dronos_command_ship: buildDronosCommandShip,
 };
 
 export function getCommandShipTurretDeckY(unitId: string): number | null {
   if (unitId === 'thanaric_command_ship') return 4.95;
   if (unitId === 'vanati_command_ship') return 3.95;
   if (unitId === 'xyntaria_command_ship') return 4.8;
+  if (unitId === 'dronos_command_ship') return 5.2;
   return null;
 }

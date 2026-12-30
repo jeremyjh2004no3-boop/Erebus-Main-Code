@@ -168,6 +168,29 @@ function getFactionTheme(f: FactionId) {
       toneHz: 600,
     };
   }
+  if (f === 'dronos') {
+    return {
+      borderTone: 'border-orange-400/45',
+      modalBorder: 'border-orange-400/60',
+      topRim: 'bg-gradient-to-r from-transparent via-orange-400/70 to-transparent',
+      accentText: 'text-orange-300',
+      badgeBg: 'bg-orange-950/80 border-orange-400/50 text-orange-200',
+      activeTab: 'bg-orange-950/85 border-orange-400 text-orange-100 font-bold',
+      activeBtn: 'bg-orange-950/85 border-orange-400 text-orange-100',
+      doneBtn: 'border-orange-400/50 text-orange-200 hover:bg-orange-950/60',
+      headerBg: 'bg-gradient-to-r from-[#3a1a0d]/90 via-[#1a0f0a]/80 to-transparent',
+      rowBg: 'bg-[#2a150b]/60',
+      plusBtn: 'border-orange-400/50 bg-orange-950/75 text-orange-100 hover:border-orange-200',
+      pickRowActive: 'border-orange-400/60 bg-[#32190d]/80',
+      avatarSelected: 'border-orange-400 bg-orange-950/50',
+      emptyBtn: 'bg-orange-950/80 border-orange-400/70 text-orange-100 hover:bg-orange-900/70',
+      barFrom: 'from-orange-700 to-orange-400',
+      barTo: 'from-orange-700 to-orange-400',
+      primaryCta: 'hud-btn-primary-dronos',
+      radialRgb: 'rgba(234,108,36,0.20)',
+      toneHz: 460,
+    };
+  }
   return {
     borderTone: 'border-sky-400/45',
     modalBorder: 'border-sky-400/60',
@@ -521,7 +544,7 @@ export function SkirmishSetupView({
             <span className="text-[9px] font-mono-hud uppercase tracking-[0.16em] text-slate-500 mr-1">
               {isThreeWay ? 'Rival 1' : 'Rival'}
             </span>
-            {(['thanaric', 'xyntaria', 'vanati'] as FactionId[]).map((fid) => {
+            {(['thanaric', 'xyntaria', 'vanati', 'dronos'] as FactionId[]).map((fid) => {
               const ft = getFactionTheme(fid);
               const isSelectedEnemy = sideFaction === fid;
               const isPlayerFac = fid === playerFaction;
@@ -962,7 +985,7 @@ export function SkirmishSetupView({
         <div className="flex flex-wrap items-center gap-2.5">
 
           <div className="flex items-center gap-1">
-            {(['thanaric', 'xyntaria', 'vanati'] as FactionId[]).map((fid) => {
+            {(['thanaric', 'xyntaria', 'vanati', 'dronos'] as FactionId[]).map((fid) => {
               const ft = getFactionTheme(fid);
               return (
                 <button

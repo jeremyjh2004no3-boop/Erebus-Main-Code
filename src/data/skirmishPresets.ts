@@ -120,6 +120,7 @@ export function getDefaultCustomSkirmishFleets(): CustomSkirmishFleets {
     thanaric: getDefaultSkirmishFleet('thanaric'),
     vanati: getDefaultSkirmishFleet('vanati'),
     xyntaria: getDefaultSkirmishFleet('xyntaria'),
+    dronos: getDefaultSkirmishFleet('dronos'),
   };
 }
 
@@ -284,17 +285,26 @@ const DEFAULT_ALLY_AVATARS: Record<FactionId, string[]> = {
     'xyntaria_command_4',
     'xyntaria_command_5',
   ],
+  dronos: [
+    'dronos_command_0',
+    'dronos_command_1',
+    'dronos_command_2',
+    'dronos_command_3',
+    'dronos_command_4',
+    'dronos_command_5',
+  ],
 };
 
 export function getDefaultOpponentFaction(playerFaction: FactionId): FactionId {
   if (playerFaction === 'thanaric') return 'vanati';
   if (playerFaction === 'xyntaria') return 'thanaric';
+  if (playerFaction === 'dronos') return 'xyntaria';
   return 'thanaric';
 }
 
 export function getThirdFaction(a: FactionId, b: FactionId): FactionId {
-  const all: FactionId[] = ['thanaric', 'xyntaria', 'vanati'];
-  return all.find((f) => f !== a && f !== b) ?? 'xyntaria';
+  const all: FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos'];
+  return all.find((f) => f !== a && f !== b) ?? 'dronos';
 }
 
 export function createDefaultThirdFactionSlot(

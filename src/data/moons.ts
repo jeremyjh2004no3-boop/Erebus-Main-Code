@@ -518,6 +518,9 @@ export const MOONS: MoonDef[] = [
   // xyntaria_prime (Verdant Bastion) — 2 moons
   { id: 'xyntaria_prime_m1', parentSectorId: 'xyntaria_prime', name: 'Verdant I', type: 'shipwright', radius: 0.56, orbit: 6.0, speed: 0.35, tiltX: 0.12, tiltZ: -0.1, color: 0x8fb8a0, phase: 0.8, style: 'rocky', showOrbitLine: true },
   { id: 'xyntaria_prime_m2', parentSectorId: 'xyntaria_prime', name: 'Verdant II', type: 'mining', radius: 0.41, orbit: 7.6, speed: 0.24, tiltX: -0.18, tiltZ: 0.14, color: 0x6f9682, phase: 3.9, style: 'dust' },
+  // dronos_prime (Foundry-01) — 2 moons
+  { id: 'dronos_prime_m1', parentSectorId: 'dronos_prime', name: 'Slag Pit-01', type: 'shipwright', radius: 0.56, orbit: 6.1, speed: 0.34, tiltX: 0.15, tiltZ: 0.1, color: 0x7c746c, phase: 0.4, style: 'volcanic', showOrbitLine: true },
+  { id: 'dronos_prime_m2', parentSectorId: 'dronos_prime', name: 'Ore Kiln-02', type: 'mining', radius: 0.42, orbit: 7.8, speed: 0.23, tiltX: -0.19, tiltZ: -0.12, color: 0x8f6b4a, phase: 3.5, style: 'rocky' },
 ];
 
 export const MOON_BY_ID: Record<string, MoonDef> = Object.fromEntries(MOONS.map((m) => [m.id, m]));

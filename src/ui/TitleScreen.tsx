@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -29,6 +29,7 @@ interface TitleScreenProps {
   difficulty: Difficulty;
   hasSave: boolean;
   settingsOpen?: boolean;
+  onSubmenuActiveChange?: (active: boolean) => void;
   onFactionChange: (f: FactionId) => void;
   onDifficultyChange: (d: Difficulty) => void;
   onStartSkirmish: (
@@ -95,55 +96,43 @@ const POSTER_CAST: Record<
     watermark: 'FEDERATION',
     eyebrow: 'Verdant Bastion · Bio-Augmented Fleet',
     headline: 'Xyntaria Federation',
-    subline: 'United Federation of Xyntaria — Neural-linked crews, emerald bio-shields, and asymmetric warships.',
+    subline: 'Neural-linked crews, emerald bio-shields, and agile asymmetric warships.',
     traits: ['Shield Walls', 'Neural Visors', 'Balanced Arms'],
+  },
+  dronos: {
+    primary: {
+      src: '/assets/portraits/dronos/unit_01.jpg',
+      name: 'PROPHET PR-1-M3',
+      title: 'Asset-001 · Signal-Bearer',
+    },
+    leftFlank: { src: '/assets/portraits/dronos/unit_02.jpg', name: 'EWR-876' },
+    rightFlank: { src: '/assets/portraits/dronos/unit_03.jpg', name: 'CLI-89' },
+    watermark: 'CRUSADE',
+    eyebrow: 'Iron-Bound · Ranged Attrition',
+    headline: 'Dronos Crusaders',
+    subline: 'Asymmetrical industrial hulks purged of organic command, dismantling fleets with railguns and slag ordnance.',
+    traits: ['Ranged Only', 'Scrap Fleet', 'Foundry-01'],
   },
 };
 
-function useMouseParallaxCssVars() {
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const targetRef = useRef({ nx: 0, ny: 0 });
-  const currentRef = useRef({ nx: 0, ny: 0 });
-  const rafRef = useRef<number | null>(null);
+const ALL_PORTRAIT_SRCS: string[] = (['thanaric', 'xyntaria', 'vanati', 'dronos'] as FactionId[]).flatMap(
+  (fid) => [
+    POSTER_CAST[fid].primary.src,
+    POSTER_CAST[fid].leftFlank.src,
+    POSTER_CAST[fid].rightFlank.src,
+  ],
+);
 
-  const step = useCallback(() => {
-    const t = targetRef.current;
-    const c = currentRef.current;
-    c.nx += (t.nx - c.nx) * 0.14;
-    c.ny += (t.ny - c.ny) * 0.14;
-
-    const el = hostRef.current;
-    if (el) {
-      el.style.setProperty('--mx', c.nx.toFixed(4));
-      el.style.setProperty('--my', c.ny.toFixed(4));
-    }
-
-    if (Math.abs(t.nx - c.nx) > 0.002 || Math.abs(t.ny - c.ny) > 0.002) {
-      rafRef.current = requestAnimationFrame(step);
-    } else {
-      rafRef.current = null;
-    }
-  }, []);
-
-  const onMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const rect = e.currentTarget.getBoundingClientRect();
-      targetRef.current.nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-      targetRef.current.ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-      if (rafRef.current === null) {
-        rafRef.current = requestAnimationFrame(step);
-      }
-    },
-    [step],
-  );
-
-  useEffect(() => {
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, []);
-
-  return { hostRef, onMouseMove };
+let portraitsPreloaded = false;
+function preloadPosterPortraits() {
+  if (portraitsPreloaded || typeof window === 'undefined') return;
+  portraitsPreloaded = true;
+  for (const src of ALL_PORTRAIT_SRCS) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = src;
+    img.decode?.().catch(() => {});
+  }
 }
 
 export function TitleScreen({
@@ -151,6 +140,7 @@ export function TitleScreen({
   difficulty,
   hasSave,
   settingsOpen = false,
+  onSubmenuActiveChange,
   onFactionChange,
   onDifficultyChange,
   onStartSkirmish,
@@ -165,11 +155,41 @@ export function TitleScreen({
   const [hoveredSystem, setHoveredSystem] = useState<'erebus' | 'gautalos' | 'unknown' | null>(null);
   const [exitConfirm, setExitConfirm] = useState(false);
   const [exited, setExited] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [skirmishConfig, setSkirmishConfig] = useState<MultiSkirmishConfig>(() =>
     createDefaultMultiSkirmishConfig(faction, 1),
   );
 
-  const { hostRef, onMouseMove } = useMouseParallaxCssVars();
+  // Preload & decode all 9 faction portraits while on the title screen
+  useEffect(() => {
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(preloadPosterPortraits, { timeout: 600 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const tid = window.setTimeout(preloadPosterPortraits, 150);
+    return () => window.clearTimeout(tid);
+  }, []);
+
+  // Suspend the hidden 3D demo battlefield whenever a full-screen sub-menu covers it
+  useEffect(() => {
+    onSubmenuActiveChange?.(stage !== 'home' || exited);
+  }, [stage, exited, onSubmenuActiveChange]);
+
+  useEffect(() => {
+    return () => {
+      onSubmenuActiveChange?.(false);
+    };
+  }, [onSubmenuActiveChange]);
+
+  // Clear hover flags cleanly whenever changing stages
+  useEffect(() => {
+    setHoveredSide(null);
+    setHoveredSystem(null);
+  }, [stage]);
 
   useEffect(() => {
     if (settingsOpen) return;
@@ -276,7 +296,7 @@ export function TitleScreen({
   }
 
   // ============================================================================
-  // STAGE 1.5: GALACTIC CONQUEST — 3 SOLAR SYSTEM SELECTOR
+  // STAGE 1.5: GALACTIC CONQUEST — 3 SOLAR SYSTEM SELECTOR (compositor-only, zero reflow)
   // ============================================================================
   if (stage === 'conquest_system') {
     const systems: Array<{
@@ -284,75 +304,71 @@ export function TitleScreen({
       name: string;
       eyebrow: string;
       subline: string;
+      meta: string;
       status: string;
       playable: boolean;
-      tags: string[];
-      watermark: string;
       radial: string;
+      hoverGlow: string;
       orbColor: string;
       ringColor: string;
       accentClass: string;
-      badgeClass: string;
-      glowShadow: string;
+      statusClass: string;
+      focusRing: string;
     }> = [
       {
         id: 'erebus',
         name: 'Erebus Solar System',
-        eyebrow: 'Active Theater · Main Battle Zone',
-        subline: 'Forty-seven contested worlds across the Obsidian Rift. Three rival empires fight for industrial dominance.',
-        status: 'ACTIVE WAR',
+        eyebrow: 'Active Theater',
+        subline: 'Forty-eight contested worlds across the Obsidian Rift. Four rival powers vie for industrial control.',
+        meta: '48 Sectors · 4 Factions · Playable Now',
+        status: 'Active War',
         playable: true,
-        tags: ['47 Sectors', '3 Factions', 'Playable Now'],
-        watermark: 'EREBUS',
-        radial: 'radial-gradient(ellipse at 50% 34%, rgba(245,158,11,0.34) 0%, rgba(14,76,122,0.58) 46%, #050810 92%)',
-        orbColor: 'radial-gradient(circle at 35% 32%, #fde68a 0%, #f59e0b 32%, #b45309 68%, #1e1005 100%)',
-        ringColor: 'rgba(251,191,36,0.55)',
+        radial: 'radial-gradient(ellipse at 50% 34%, rgba(217,119,6,0.28) 0%, rgba(14,58,92,0.5) 48%, #050810 92%)',
+        hoverGlow: 'radial-gradient(ellipse at 50% 34%, rgba(245,158,11,0.34) 0%, transparent 66%)',
+        orbColor: 'radial-gradient(circle at 35% 32%, #fde68a 0%, #f59e0b 32%, #b45309 70%, #1e1005 100%)',
+        ringColor: 'rgba(251,191,36,0.52)',
         accentClass: 'text-amber-300',
-        badgeClass: 'border-amber-400/70 bg-amber-950/65 text-amber-200',
-        glowShadow: '0 0 70px rgba(245,158,11,0.35)',
+        statusClass: 'text-amber-200',
+        focusRing: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300/80',
       },
       {
         id: 'gautalos',
         name: 'Gautalos Solar System',
-        eyebrow: 'Outer Frontier · Survey Pending',
+        eyebrow: 'Outer Frontier',
         subline: 'Resource-rich binary expanse slated for future expansion. New factions and theaters are being charted.',
-        status: 'COMING SOON',
+        meta: 'Binary Star · Locked Theater · Coming Soon',
+        status: 'Coming Soon',
         playable: false,
-        tags: ['Binary Star', 'Locked Theater', 'Future Update'],
-        watermark: 'GAUTALOS',
-        radial: 'radial-gradient(ellipse at 50% 34%, rgba(56,189,248,0.22) 0%, rgba(15,35,62,0.55) 48%, #04070e 92%)',
+        radial: 'radial-gradient(ellipse at 50% 34%, rgba(56,189,248,0.18) 0%, rgba(15,35,62,0.48) 50%, #04070e 92%)',
+        hoverGlow: 'radial-gradient(ellipse at 50% 34%, rgba(56,189,248,0.2) 0%, transparent 64%)',
         orbColor: 'radial-gradient(circle at 35% 32%, #bae6fd 0%, #38bdf8 34%, #0c4a6e 72%, #041321 100%)',
-        ringColor: 'rgba(56,189,248,0.38)',
+        ringColor: 'rgba(56,189,248,0.36)',
         accentClass: 'text-sky-300',
-        badgeClass: 'border-sky-400/45 bg-sky-950/55 text-sky-200',
-        glowShadow: '0 0 55px rgba(56,189,248,0.22)',
+        statusClass: 'text-sky-200/80',
+        focusRing: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300/60',
       },
       {
         id: 'unknown',
         name: 'Unknown Solar System',
-        eyebrow: 'Deep Space · Signal Lost',
+        eyebrow: 'Deep Space',
         subline: 'Navigational beacons cease beyond the rift threshold. No reconnaissance data available yet.',
-        status: 'UNCHARTED',
+        meta: 'No Telemetry · Uncharted',
+        status: 'Locked',
         playable: false,
-        tags: ['No Telemetry', 'Locked', 'Classified'],
-        watermark: 'UNKNOWN',
-        radial: 'radial-gradient(ellipse at 50% 34%, rgba(139,92,246,0.22) 0%, rgba(28,18,48,0.52) 48%, #04050b 92%)',
-        orbColor: 'radial-gradient(circle at 35% 32%, #cbd5e1 0%, #475569 30%, #1e1b4b 72%, #05050a 100%)',
-        ringColor: 'rgba(167,139,250,0.3)',
-        accentClass: 'text-purple-300',
-        badgeClass: 'border-purple-400/40 bg-purple-950/50 text-purple-200',
-        glowShadow: '0 0 50px rgba(139,92,246,0.2)',
+        radial: 'radial-gradient(ellipse at 50% 34%, rgba(139,92,246,0.18) 0%, rgba(28,18,48,0.46) 50%, #04050b 92%)',
+        hoverGlow: 'radial-gradient(ellipse at 50% 34%, rgba(167,139,250,0.2) 0%, transparent 64%)',
+        orbColor: 'radial-gradient(circle at 35% 32%, #cbd5e1 0%, #475569 32%, #1e1b4b 72%, #05050a 100%)',
+        ringColor: 'rgba(167,139,250,0.28)',
+        accentClass: 'text-violet-300',
+        statusClass: 'text-violet-200/75',
+        focusRing: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-300/60',
       },
     ];
 
     return (
-      <div
-        ref={hostRef}
-        className="fixed inset-0 z-30 flex flex-col bg-[#04070d] overflow-hidden"
-        onMouseMove={onMouseMove}
-      >
+      <div className="fixed inset-0 z-30 flex flex-col bg-[#04070d] overflow-hidden">
         <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden hud-scroll pt-16 pb-6 md:pt-0 md:pb-0">
-          {systems.map((sys) => {
+          {systems.map((sys, idx) => {
             const isHovered = hoveredSystem === sys.id;
             const otherHovered = hoveredSystem !== null && hoveredSystem !== sys.id;
             return (
@@ -362,16 +378,14 @@ export function TitleScreen({
                 tabIndex={sys.playable ? 0 : -1}
                 aria-disabled={!sys.playable}
                 data-testid={`select-system-${sys.id}`}
-                onMouseEnter={() => {
-                  setHoveredSystem(sys.id);
-                  if (sys.playable) audio.playUiClick(580);
-                }}
+                onMouseEnter={() => setHoveredSystem(sys.id)}
                 onMouseLeave={() => setHoveredSystem(null)}
                 onClick={() => {
                   if (!sys.playable) {
                     audio.playUiClick(300);
                     return;
                   }
+                  preloadPosterPortraits();
                   audio.unlock();
                   audio.playOrderConfirm();
                   setStage('conquest_faction');
@@ -380,26 +394,31 @@ export function TitleScreen({
                   if (!sys.playable) return;
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
+                    preloadPosterPortraits();
                     audio.unlock();
                     audio.playOrderConfirm();
                     setStage('conquest_faction');
                   }
                 }}
-                style={{
-                  flexGrow: isHovered ? (sys.playable ? 1.14 : 1.04) : otherHovered ? 0.94 : 1,
-                  transition: 'flex-grow 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
-                  opacity: sys.playable ? (otherHovered ? 0.72 : 1) : isHovered ? 0.82 : 0.62,
-                }}
-                className={`relative min-h-[380px] sm:min-h-[420px] md:min-h-0 md:h-full shrink-0 md:shrink md:basis-0 min-w-0 overflow-hidden isolate select-none focus:outline-none group ${
-                  sys.playable ? 'cursor-pointer' : 'cursor-not-allowed'
-                }`}
+                className={`relative shrink-0 md:shrink md:flex-1 md:basis-0 md:h-full min-w-0 overflow-hidden select-none focus:outline-none ${sys.focusRing} ${
+                  idx > 0 ? 'border-t md:border-t-0 md:border-l border-slate-800/80' : ''
+                } ${sys.playable ? 'cursor-pointer' : 'cursor-not-allowed'}`}
               >
-                {/* Backdrop */}
+                {/* Static Backdrop */}
                 <div className="absolute inset-0" style={{ background: sys.radial }} />
 
-                {/* Subtle grid lines */}
+                {/* Hover Spotlight — GPU opacity only */}
                 <div
-                  className="pointer-events-none absolute inset-0 opacity-20"
+                  className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out"
+                  style={{
+                    background: sys.hoverGlow,
+                    opacity: isHovered ? 1 : 0,
+                  }}
+                />
+
+                {/* Subtle Grid Texture */}
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-15"
                   style={{
                     backgroundImage:
                       'linear-gradient(rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.12) 1px, transparent 1px)',
@@ -407,156 +426,192 @@ export function TitleScreen({
                   }}
                 />
 
-                {/* Watermark */}
+                {/* Content wrapper dimmed via compositor opacity when a sibling is focused/hovered */}
                 <div
-                  className="pointer-events-none absolute inset-x-0 top-[13%] text-center font-black uppercase tracking-[0.22em] text-[34px] sm:text-[48px] xl:text-[64px] leading-none whitespace-nowrap overflow-hidden text-white/[0.06]"
+                  className="relative h-full w-full flex flex-col justify-between transition-opacity duration-200 ease-out"
                   style={{
-                    transform: 'translate3d(calc(var(--mx, 0) * -5px), calc(var(--my, 0) * -3px), 0)',
+                    opacity: sys.playable ? (otherHovered ? 0.72 : 1) : isHovered ? 0.85 : 0.62,
                   }}
                 >
-                  {sys.watermark}
-                </div>
+                  {/* Stylized Solar System Orbital Emblem — GPU transform only */}
+                  <div className="pointer-events-none flex-1 flex items-center justify-center pt-12 md:pt-16 pb-4">
+                    <div
+                      className="relative w-48 h-48 sm:w-56 sm:h-56 xl:w-64 xl:h-64 flex items-center justify-center transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                      style={{
+                        transform: isHovered ? 'scale3d(1.06, 1.06, 1)' : 'scale3d(1, 1, 1)',
+                      }}
+                    >
+                      <div
+                        className="absolute inset-0 rounded-full border border-dashed"
+                        style={{ borderColor: sys.ringColor }}
+                      />
+                      <div
+                        className="absolute inset-6 rounded-full border"
+                        style={{ borderColor: sys.ringColor, opacity: 0.7 }}
+                      />
+                      <div
+                        className="absolute inset-12 rounded-full border"
+                        style={{ borderColor: sys.ringColor, opacity: 0.45 }}
+                      />
+                      <div
+                        className="w-20 h-20 rounded-full"
+                        style={{ background: sys.orbColor }}
+                      />
+                      <div className="absolute top-3 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-slate-200/80" />
+                      <div className="absolute bottom-8 right-6 w-2 h-2 rounded-full bg-slate-300/70" />
+                      {sys.id === 'unknown' && (
+                        <div className="absolute inset-0 flex items-center justify-center">
+                          <span className="text-4xl font-mono-hud font-black text-slate-100/80">?</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
 
-                {/* Stylized Solar System Orbital Emblem */}
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-[18%]">
+                  {/* Clean Info & CTA with Bottom Scrim */}
                   <div
-                    className="relative w-52 h-52 sm:w-64 sm:h-64 flex items-center justify-center transition-transform duration-500 group-hover:scale-105"
+                    className="relative flex flex-col items-center text-center px-6 pb-8 md:pb-12 pt-8 z-10"
                     style={{
-                      transform: 'translate3d(calc(var(--mx, 0) * 6px), calc(var(--my, 0) * 4px), 0)',
+                      background:
+                        'linear-gradient(180deg, transparent 0%, rgba(5,8,15,0.82) 32%, rgba(5,8,15,0.96) 100%)',
                     }}
                   >
-                    <div
-                      className="absolute inset-0 rounded-full border border-dashed"
-                      style={{ borderColor: sys.ringColor }}
-                    />
-                    <div
-                      className="absolute inset-6 rounded-full border"
-                      style={{ borderColor: sys.ringColor, opacity: 0.7 }}
-                    />
-                    <div
-                      className="absolute inset-12 rounded-full border"
-                      style={{ borderColor: sys.ringColor, opacity: 0.45 }}
-                    />
-                    {/* Central Star */}
-                    <div
-                      className="w-20 h-20 rounded-full"
-                      style={{
-                        background: sys.orbColor,
-                        boxShadow: sys.glowShadow,
-                      }}
-                    />
-                    {/* Orbiting node dots */}
-                    <div
-                      className="absolute top-3 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-slate-200/80 shadow"
-                    />
-                    <div
-                      className="absolute bottom-8 right-6 w-2.5 h-2.5 rounded-full bg-slate-300/70 shadow"
-                    />
-                    {sys.id === 'unknown' && (
-                      <div className="absolute inset-0 flex items-center justify-center">
-                        <span className="text-4xl font-mono-hud font-black text-slate-100/80 drop-shadow-lg">?</span>
+                    <div className={`text-[11px] font-mono-hud tracking-[0.14em] mb-1.5 flex items-center gap-1.5 ${sys.statusClass}`}>
+                      {sys.playable ? <Globe className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                      <span>{sys.status}</span>
+                      <span aria-hidden="true" className="text-slate-500">·</span>
+                      <span className={sys.accentClass}>{sys.eyebrow}</span>
+                    </div>
+                    <h2 className="text-2xl sm:text-[26px] font-bold tracking-[0.03em] text-slate-50 leading-tight">
+                      {sys.name}
+                    </h2>
+                    <p className="mt-2 text-xs sm:text-[13px] text-slate-300/90 max-w-xs leading-relaxed">
+                      {sys.subline}
+                    </p>
+                    <div className="mt-3 text-[11px] font-mono-hud text-slate-400">
+                      {sys.meta}
+                    </div>
+                    {sys.playable ? (
+                      <div
+                        className="mt-5 px-5 py-2.5 min-h-[44px] text-xs font-bold uppercase tracking-[0.14em] flex items-center gap-2 hud-btn-primary-thanaric whitespace-nowrap transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                        style={{
+                          transform: isHovered ? 'translateY(-1px) scale3d(1.03, 1.03, 1)' : 'none',
+                        }}
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Enter Erebus Theater
+                        <ChevronRight className="w-4 h-4" />
+                      </div>
+                    ) : (
+                      <div className="mt-5 px-5 py-2.5 min-h-[44px] text-xs font-medium tracking-[0.06em] flex items-center gap-2 border border-slate-700/80 bg-slate-900/70 text-slate-400 whitespace-nowrap">
+                        <Lock className="w-3.5 h-3.5" />
+                        {sys.id === 'gautalos' ? 'Sector Locked — Coming Soon' : 'No Data Available'}
                       </div>
                     )}
                   </div>
                 </div>
-
-                {/* Bottom Scrim */}
-                <div
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[56%]"
-                  style={{
-                    background:
-                      'linear-gradient(180deg, transparent 0%, rgba(5,8,15,0.84) 44%, rgba(5,8,15,0.98) 100%)',
-                  }}
-                />
-
-                {/* Info & CTA */}
-                <div className="absolute inset-x-0 bottom-6 md:bottom-[64px] flex flex-col items-center text-center px-5 z-10">
-                  <span
-                    className={`mb-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] font-mono-hud uppercase tracking-[0.2em] border ${sys.badgeClass}`}
-                  >
-                    {sys.playable ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-                    {sys.status}
-                  </span>
-                  <div className={`text-[10px] font-mono-hud uppercase tracking-[0.2em] mb-1 ${sys.accentClass}`}>
-                    {sys.eyebrow}
-                  </div>
-                  <h2 className="text-xl sm:text-2xl xl:text-[27px] font-black uppercase tracking-[0.06em] text-slate-50 leading-tight">
-                    {sys.name}
-                  </h2>
-                  <p className="mt-2 text-xs text-slate-300/90 max-w-xs leading-relaxed">
-                    {sys.subline}
-                  </p>
-                  <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-[10px] font-mono-hud uppercase tracking-wider">
-                    {sys.tags.map((t) => (
-                      <span
-                        key={t}
-                        className="px-2 py-0.5 border border-slate-700/80 bg-slate-950/65 text-slate-200"
-                      >
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                  {sys.playable ? (
-                    <div className="mt-4 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.14em] flex items-center gap-2 hud-btn-primary-thanaric transition-transform duration-200 group-hover:scale-105">
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      Enter Erebus Theater
-                      <ChevronRight className="w-4 h-4" />
-                    </div>
-                  ) : (
-                    <div className="mt-4 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.14em] flex items-center gap-2 border border-slate-700 bg-slate-900/70 text-slate-400">
-                      <Lock className="w-3.5 h-3.5" />
-                      {sys.id === 'gautalos' ? 'Sector Locked — Coming Soon' : 'No Data Available'}
-                    </div>
-                  )}
-                </div>
               </div>
             );
           })}
-
-          {/* Column Dividers */}
-          <div className="hidden md:block absolute top-0 bottom-0 left-1/3 -translate-x-1/2 w-[1px] bg-gradient-to-b from-transparent via-amber-400/55 to-transparent pointer-events-none z-20" />
-          <div className="hidden md:block absolute top-0 bottom-0 left-2/3 -translate-x-1/2 w-[1px] bg-gradient-to-b from-transparent via-sky-400/40 to-transparent pointer-events-none z-20" />
         </div>
 
         {/* Top Header Overlay */}
-        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-3 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#04070d]/95 via-[#04070d]/70 to-transparent md:bg-none pointer-events-none">
+        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#04070d]/95 via-[#04070d]/65 to-transparent pointer-events-none">
           <button
             type="button"
             onClick={() => {
               audio.playUiClick();
               setStage('home');
             }}
-            className="pointer-events-auto hud-btn px-3 sm:px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            className="pointer-events-auto hud-btn min-h-[40px] px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back
           </button>
 
           <div className="text-center">
-            <div className="text-[10px] font-mono-hud uppercase tracking-[0.24em] sm:tracking-[0.32em] text-slate-300/85">
+            <div className="text-[11px] font-mono-hud tracking-[0.18em] text-slate-400">
               Galactic Conquest
             </div>
-            <div className="text-sm sm:text-lg font-bold uppercase tracking-[0.14em] sm:tracking-[0.18em] text-slate-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+            <h1 className="text-sm sm:text-lg font-bold tracking-[0.08em] text-slate-50">
               Select Solar System
-            </div>
+            </h1>
           </div>
 
-          <div className="w-12 sm:w-[82px]" />
+          <div className="w-16 sm:w-[82px]" />
         </div>
       </div>
     );
   }
 
   // ============================================================================
-  // STAGE 2: SPLIT FACTION POSTER SELECT (strictly clipped — zero spill!)
+  // STAGE 2: SPLIT FACTION SELECT (compositor-only, pre-decoded portraits, zero reflow)
   // ============================================================================
   if (stage === 'conquest_faction') {
-    const renderPosterSide = (side: FactionId) => {
+    const renderPortraitImg = (src: string, alt: string, fallbackBg: string) => {
+      if (failedImages[src]) {
+        return <div className="w-full h-full" style={{ background: fallbackBg }} aria-label={alt} />;
+      }
+      return (
+        <img
+          src={src}
+          alt={alt}
+          className="w-full h-full object-cover object-top"
+          decoding="sync"
+          loading="eager"
+          draggable={false}
+          referrerPolicy="no-referrer"
+          onError={() => setFailedImages((prev) => ({ ...prev, [src]: true }))}
+        />
+      );
+    };
+
+    const renderPosterSide = (side: FactionId, idx: number) => {
       const isThanaric = side === 'thanaric';
       const isXyntaria = side === 'xyntaria';
+      const isDronos = side === 'dronos';
       const cast = POSTER_CAST[side];
       const isHovered = hoveredSide === side;
       const otherHovered = hoveredSide !== null && hoveredSide !== side;
+
+      const baseBg = isThanaric
+        ? 'radial-gradient(ellipse at 50% 34%, rgba(201,59,46,0.42) 0%, rgba(68,18,16,0.72) 50%, #070408 94%)'
+        : isXyntaria
+          ? 'radial-gradient(ellipse at 50% 34%, rgba(22,163,74,0.38) 0%, rgba(14,56,36,0.74) 50%, #040a07 94%)'
+          : isDronos
+            ? 'radial-gradient(ellipse at 50% 34%, rgba(234,108,36,0.40) 0%, rgba(72,30,14,0.74) 50%, #090605 94%)'
+            : 'radial-gradient(ellipse at 50% 34%, rgba(56,189,248,0.36) 0%, rgba(12,50,86,0.72) 50%, #040810 94%)';
+
+      const hoverGlow = isThanaric
+        ? 'radial-gradient(ellipse at 50% 34%, rgba(245,176,75,0.28) 0%, transparent 66%)'
+        : isXyntaria
+          ? 'radial-gradient(ellipse at 50% 34%, rgba(52,211,153,0.28) 0%, transparent 66%)'
+          : isDronos
+            ? 'radial-gradient(ellipse at 50% 34%, rgba(251,146,60,0.30) 0%, transparent 66%)'
+            : 'radial-gradient(ellipse at 50% 34%, rgba(125,211,252,0.28) 0%, transparent 66%)';
+
+      const edgeColor = isThanaric ? '#070408' : isXyntaria ? '#040a07' : isDronos ? '#090605' : '#040810';
+      const focusRing = isThanaric
+        ? 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300/80'
+        : isXyntaria
+          ? 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-300/80'
+          : isDronos
+            ? 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-300/80'
+            : 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300/80';
+
+      const frameBorder = isThanaric
+        ? 'border-amber-400/35'
+        : isXyntaria
+          ? 'border-emerald-400/35'
+          : isDronos
+            ? 'border-orange-400/40'
+            : 'border-sky-400/35';
+      const flankBorder = isThanaric
+        ? 'border-amber-400/20'
+        : isXyntaria
+          ? 'border-emerald-400/20'
+          : isDronos
+            ? 'border-orange-400/25'
+            : 'border-sky-400/20';
 
       return (
         <div
@@ -564,11 +619,7 @@ export function TitleScreen({
           role="button"
           tabIndex={0}
           data-testid={`select-faction-${side}`}
-          onMouseEnter={() => {
-            setHoveredSide(side);
-            onFactionChange(side);
-            audio.playUiClick(isThanaric ? 480 : isXyntaria ? 570 : 660);
-          }}
+          onMouseEnter={() => setHoveredSide(side)}
           onMouseLeave={() => setHoveredSide(null)}
           onClick={() => handleEnterConquestFaction(side)}
           onKeyDown={(e) => {
@@ -577,189 +628,123 @@ export function TitleScreen({
               handleEnterConquestFaction(side);
             }
           }}
-          style={{
-            flexGrow: isHovered ? 1.12 : otherHovered ? 0.94 : 1,
-            transition: 'flex-grow 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
-            opacity: otherHovered ? 0.56 : 1,
-          }}
-          className="relative min-h-[410px] sm:min-h-[450px] md:min-h-0 md:h-full shrink-0 md:shrink md:basis-0 min-w-0 overflow-hidden isolate cursor-pointer group select-none focus:outline-none"
+          className={`relative shrink-0 md:shrink md:flex-1 md:basis-0 md:h-full min-w-0 overflow-hidden cursor-pointer select-none focus:outline-none ${focusRing} ${
+            idx > 0 ? 'border-t md:border-t-0 md:border-l border-slate-800/80' : ''
+          }`}
         >
-          {/* Backdrop */}
+          {/* Static Backdrop */}
+          <div className="absolute inset-0" style={{ background: baseBg }} />
+
+          {/* Hover Glow — GPU opacity only */}
           <div
-            className="absolute inset-0"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out"
             style={{
-              background: isThanaric
-                ? 'radial-gradient(ellipse at 50% 34%, rgba(201,59,46,0.52) 0%, rgba(78,19,16,0.74) 50%, #070408 94%)'
-                : isXyntaria
-                  ? 'radial-gradient(ellipse at 50% 34%, rgba(22,163,74,0.48) 0%, rgba(16,64,40,0.78) 50%, #040a07 94%)'
-                  : 'radial-gradient(ellipse at 50% 34%, rgba(56,189,248,0.44) 0%, rgba(12,56,94,0.74) 50%, #040810 94%)',
+              background: hoverGlow,
+              opacity: isHovered ? 1 : 0,
             }}
           />
 
-          {/* Mouse spotlight clipped strictly inside column */}
+          {/* Content wrapper dimmed via compositor opacity when another column is hovered */}
           <div
-            className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-300"
-            style={{
-              opacity: isHovered ? 0.85 : 0.3,
-              background: isThanaric
-                ? 'radial-gradient(circle 280px at 50% 38%, rgba(245,176,75,0.28), transparent 72%)'
-                : isXyntaria
-                  ? 'radial-gradient(circle 280px at 50% 38%, rgba(52,211,153,0.32), transparent 72%)'
-                  : 'radial-gradient(circle 280px at 50% 38%, rgba(125,211,252,0.3), transparent 72%)',
-            }}
-          />
-
-          {/* Watermark bounded inside panel */}
-          <div
-            className="pointer-events-none absolute inset-x-0 top-[11%] text-center font-black uppercase tracking-[0.2em] text-[34px] sm:text-[48px] xl:text-[62px] leading-none whitespace-nowrap overflow-hidden"
-            style={{
-              transform: 'translate3d(calc(var(--mx, 0) * -5px), calc(var(--my, 0) * -3px), 0)',
-              color: isThanaric
-                ? 'rgba(255,190,110,0.08)'
-                : isXyntaria
-                  ? 'rgba(52,211,153,0.09)'
-                  : 'rgba(125,211,252,0.08)',
-            }}
+            className="relative h-full w-full flex flex-col justify-between transition-opacity duration-200 ease-out"
+            style={{ opacity: otherHovered ? 0.58 : 1 }}
           >
-            {cast.watermark}
-          </div>
-
-          {/* Upscaled Hero + Flank Leader Portrait Collage — bounded strictly within this column */}
-          <div className="absolute inset-0 pointer-events-none overflow-hidden flex items-start justify-center pt-[12%]">
-            <div className="relative w-full max-w-[440px] h-[60%] mx-auto overflow-hidden">
-              {/* Left Flank */}
+            {/* Leader Portrait Collage — crisp framed cards, zero mask-image overhead */}
+            <div className="pointer-events-none relative h-[250px] sm:h-[290px] md:h-auto md:flex-1 flex items-end justify-center pt-6 md:pt-20 overflow-hidden">
               <div
-                className="absolute top-[16%] left-[2%] w-[34%] aspect-[3/4] overflow-hidden opacity-60 group-hover:opacity-85 transition-opacity duration-300"
+                className="relative w-full max-w-[420px] h-full md:max-h-[460px] mx-auto transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
                 style={{
-                  transform: 'translate3d(calc(var(--mx, 0) * 5px), calc(var(--my, 0) * 3px), 0)',
-                  maskImage: 'radial-gradient(ellipse 50% 52% at 50% 44%, black 34%, transparent 96%)',
-                  WebkitMaskImage: 'radial-gradient(ellipse 50% 52% at 50% 44%, black 34%, transparent 96%)',
+                  transform: isHovered ? 'scale3d(1.035, 1.035, 1)' : 'scale3d(1, 1, 1)',
                 }}
               >
-                <img
-                  src={cast.leftFlank.src}
-                  alt={cast.leftFlank.name}
-                  className="w-full h-full object-cover object-top"
-                  decoding="async"
-                  draggable={false}
-                />
+                {/* Left Flank */}
+                <div className={`absolute top-[14%] left-[4%] w-[32%] aspect-[3/4] overflow-hidden opacity-65 border ${flankBorder} bg-[#06090f] shadow-lg`}>
+                  {renderPortraitImg(cast.leftFlank.src, cast.leftFlank.name, baseBg)}
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background: 'linear-gradient(180deg, rgba(4,7,13,0.18) 0%, transparent 45%, rgba(4,7,13,0.75) 100%)',
+                    }}
+                  />
+                </div>
+
+                {/* Right Flank */}
+                <div className={`absolute top-[14%] right-[4%] w-[32%] aspect-[3/4] overflow-hidden opacity-65 border ${flankBorder} bg-[#06090f] shadow-lg`}>
+                  {renderPortraitImg(cast.rightFlank.src, cast.rightFlank.name, baseBg)}
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background: 'linear-gradient(180deg, rgba(4,7,13,0.18) 0%, transparent 45%, rgba(4,7,13,0.75) 100%)',
+                    }}
+                  />
+                </div>
+
+                {/* Center Primary Portrait */}
+                <div className={`absolute top-[2%] left-1/2 -translate-x-1/2 w-[52%] max-w-[265px] aspect-[3/4] overflow-hidden border ${frameBorder} bg-[#06090f] shadow-2xl`}>
+                  {renderPortraitImg(cast.primary.src, cast.primary.name, baseBg)}
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background: `linear-gradient(180deg, transparent 0%, transparent 56%, rgba(4,7,13,0.72) 100%)`,
+                    }}
+                  />
+                </div>
               </div>
 
-              {/* Right Flank */}
+              {/* Seamless lower scrim into typography */}
               <div
-                className="absolute top-[16%] right-[2%] w-[34%] aspect-[3/4] overflow-hidden opacity-60 group-hover:opacity-85 transition-opacity duration-300"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 md:h-28"
                 style={{
-                  transform: 'translate3d(calc(var(--mx, 0) * 6px), calc(var(--my, 0) * 3px), 0)',
-                  maskImage: 'radial-gradient(ellipse 50% 52% at 50% 44%, black 34%, transparent 96%)',
-                  WebkitMaskImage: 'radial-gradient(ellipse 50% 52% at 50% 44%, black 34%, transparent 96%)',
+                  background: `linear-gradient(180deg, transparent 0%, ${edgeColor} 100%)`,
                 }}
-              >
-                <img
-                  src={cast.rightFlank.src}
-                  alt={cast.rightFlank.name}
-                  className="w-full h-full object-cover object-top"
-                  decoding="async"
-                  draggable={false}
-                />
-              </div>
-
-              {/* Center Upscaled Hero Portrait */}
-              <div
-                className="absolute top-0 left-1/2 w-[56%] max-w-[290px] aspect-[3/4] overflow-hidden"
-                style={{
-                  transform: isHovered
-                    ? 'translate3d(calc(-50% + var(--mx, 0) * 7px), calc(var(--my, 0) * 5px), 0) scale(1.03)'
-                    : 'translate3d(calc(-50% + var(--mx, 0) * 7px), calc(var(--my, 0) * 5px), 0)',
-                  maskImage: 'radial-gradient(ellipse 50% 54% at 50% 42%, black 46%, transparent 98%)',
-                  WebkitMaskImage: 'radial-gradient(ellipse 50% 54% at 50% 42%, black 46%, transparent 98%)',
-                }}
-              >
-                <img
-                  src={cast.primary.src}
-                  alt={cast.primary.name}
-                  className="w-full h-full object-cover object-top"
-                  decoding="async"
-                  draggable={false}
-                />
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background: isThanaric
-                      ? 'linear-gradient(180deg, rgba(245,166,75,0.05) 0%, transparent 50%, rgba(160,32,26,0.42) 100%)'
-                      : isXyntaria
-                        ? 'linear-gradient(180deg, rgba(52,211,153,0.08) 0%, transparent 50%, rgba(20,83,45,0.48) 100%)'
-                        : 'linear-gradient(180deg, rgba(125,211,252,0.08) 0%, transparent 50%, rgba(14,76,122,0.42) 100%)',
-                  }}
-                />
-              </div>
+              />
             </div>
-          </div>
 
-          {/* Bottom Scrim */}
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[58%]"
-            style={{
-              background:
-                'linear-gradient(180deg, transparent 0%, rgba(5,8,15,0.8) 44%, rgba(5,8,15,0.97) 100%)',
-            }}
-          />
-
-          {/* Strictly contained lower billing & CTA */}
-          <div className="absolute inset-x-0 bottom-6 md:bottom-[74px] flex flex-col items-center text-center px-4 z-10 overflow-hidden">
+            {/* Clean Lower Billing & CTA */}
             <div
-              className={`text-[10px] font-mono-hud uppercase tracking-[0.2em] mb-1 max-w-full truncate ${
-                isThanaric ? 'text-amber-300' : isXyntaria ? 'text-emerald-300' : 'text-sky-300'
-              }`}
-            >
-              {cast.eyebrow}
-            </div>
-            <h2
-              className="text-xl sm:text-2xl xl:text-[28px] font-black uppercase tracking-[0.05em] text-slate-50 leading-tight max-w-full truncate"
+              className="relative flex flex-col items-center text-center px-3 lg:px-4 pb-8 md:pb-20 pt-2 z-10"
               style={{
-                textShadow: isThanaric
-                  ? '0 4px 20px rgba(201,59,46,0.5)'
-                  : isXyntaria
-                    ? '0 4px 20px rgba(34,197,94,0.45)'
-                    : '0 4px 20px rgba(56,189,248,0.45)',
+                background: `linear-gradient(180deg, ${edgeColor} 0%, rgba(5,8,15,0.98) 100%)`,
               }}
             >
-              {cast.headline}
-            </h2>
-            <div className="mt-1 text-[11px] font-mono-hud uppercase tracking-[0.12em] text-slate-300/90 max-w-full truncate">
-              {cast.primary.name} · {cast.primary.title}
-            </div>
-            <p className="mt-2 text-xs text-slate-300/90 max-w-xs leading-relaxed line-clamp-2">
-              {cast.subline}
-            </p>
-            <div className="mt-2.5 flex flex-wrap justify-center gap-1.5 text-[10px] font-mono-hud uppercase tracking-wider text-slate-200 max-w-full">
-              {cast.traits.map((t) => (
-                <span
-                  key={t}
-                  className={`px-2 py-0.5 border ${
-                    isThanaric
-                      ? 'border-amber-500/35 bg-red-950/50 text-amber-100'
-                      : isXyntaria
-                        ? 'border-emerald-400/40 bg-emerald-950/55 text-emerald-100'
-                        : 'border-sky-400/35 bg-sky-950/50 text-sky-100'
-                  }`}
-                >
-                  {t}
-                </span>
-              ))}
-            </div>
+              <div
+                className={`text-[10px] lg:text-[11px] font-mono-hud tracking-[0.10em] mb-1 max-w-full truncate ${
+                  isThanaric ? 'text-amber-300' : isXyntaria ? 'text-emerald-300' : isDronos ? 'text-orange-300' : 'text-sky-300'
+                }`}
+              >
+                {cast.eyebrow}
+              </div>
+              <h2 className="text-xl lg:text-2xl font-bold tracking-[0.02em] text-slate-50 leading-tight max-w-full truncate">
+                {cast.headline}
+              </h2>
+              <div className="mt-1 text-[10px] lg:text-[11px] font-mono-hud text-slate-300/85 max-w-full truncate">
+                {cast.primary.name} · {cast.primary.title}
+              </div>
+              <p className="mt-2 text-xs text-slate-300/90 max-w-[260px] leading-relaxed">
+                {cast.subline}
+              </p>
+              <div className="mt-2.5 text-[10px] lg:text-[11px] font-mono-hud text-slate-400 truncate max-w-full">
+                {cast.traits.join(' · ')}
+              </div>
 
-            <div
-              className={`mt-4 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.14em] flex items-center gap-2 transition-transform duration-200 group-hover:scale-105 ${
-                isThanaric
-                  ? 'hud-btn-primary-thanaric'
-                  : isXyntaria
-                    ? 'hud-btn-primary-xyntaria'
-                    : 'hud-btn-primary-vanati'
-              }`}
-            >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              Command {FACTIONS[side].shortName}
-              <ChevronRight className="w-4 h-4" />
+              <div
+                className={`mt-4 px-4 lg:px-5 py-2.5 min-h-[42px] text-[11px] lg:text-xs font-bold uppercase tracking-[0.12em] flex items-center gap-1.5 whitespace-nowrap transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                  isThanaric
+                    ? 'hud-btn-primary-thanaric'
+                    : isXyntaria
+                      ? 'hud-btn-primary-xyntaria'
+                      : isDronos
+                        ? 'hud-btn-primary-dronos'
+                        : 'hud-btn-primary-vanati'
+                }`}
+                style={{
+                  transform: isHovered ? 'translateY(-1px) scale3d(1.03, 1.03, 1)' : 'none',
+                }}
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Command {FACTIONS[side].shortName}
+                <ChevronRight className="w-4 h-4" />
+              </div>
             </div>
           </div>
         </div>
@@ -767,73 +752,44 @@ export function TitleScreen({
     };
 
     return (
-      <div
-        ref={hostRef}
-        className="fixed inset-0 z-30 flex flex-col bg-[#04070d] overflow-hidden"
-        onMouseMove={onMouseMove}
-      >
-        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden hud-scroll pt-16 pb-20 md:pt-0 md:pb-0">
-          {renderPosterSide('thanaric')}
-
-          {/* Divider 1 (Thanaric | Xyntaria) */}
-          <div className="hidden md:block absolute top-0 bottom-0 left-1/3 -translate-x-1/2 w-[2px] pointer-events-none z-20">
-            <div
-              className="w-full h-full"
-              style={{
-                background:
-                  'linear-gradient(180deg, transparent 0%, rgba(228,180,79,0.85) 28%, rgba(255,255,255,0.9) 50%, rgba(52,211,153,0.85) 72%, transparent 100%)',
-                boxShadow: '0 0 16px rgba(228,180,79,0.4), 0 0 16px rgba(52,211,153,0.4)',
-              }}
-            />
-          </div>
-
-          {renderPosterSide('xyntaria')}
-
-          {/* Divider 2 (Xyntaria | Vanati) */}
-          <div className="hidden md:block absolute top-0 bottom-0 left-2/3 -translate-x-1/2 w-[2px] pointer-events-none z-20">
-            <div
-              className="w-full h-full"
-              style={{
-                background:
-                  'linear-gradient(180deg, transparent 0%, rgba(52,211,153,0.85) 28%, rgba(255,255,255,0.9) 50%, rgba(56,189,248,0.85) 72%, transparent 100%)',
-                boxShadow: '0 0 16px rgba(52,211,153,0.4), 0 0 16px rgba(56,189,248,0.4)',
-              }}
-            />
-          </div>
-
-          {renderPosterSide('vanati')}
+      <div className="fixed inset-0 z-30 flex flex-col bg-[#04070d] overflow-hidden">
+        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden hud-scroll pt-16 pb-24 md:pt-0 md:pb-0">
+          {renderPosterSide('thanaric', 0)}
+          {renderPosterSide('xyntaria', 1)}
+          {renderPosterSide('vanati', 2)}
+          {renderPosterSide('dronos', 3)}
         </div>
 
         {/* Top Overlay Header */}
-        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-3 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#04070d]/95 via-[#04070d]/70 to-transparent md:bg-none pointer-events-none">
+        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#04070d]/95 via-[#04070d]/65 to-transparent pointer-events-none">
           <button
             type="button"
             onClick={() => {
               audio.playUiClick();
               setStage('conquest_system');
             }}
-            className="pointer-events-auto hud-btn px-3 sm:px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            className="pointer-events-auto hud-btn min-h-[40px] px-3.5 py-2 text-xs font-medium uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Back
           </button>
 
           <div className="text-center">
-            <div className="text-[10px] font-mono-hud uppercase tracking-[0.24em] sm:tracking-[0.32em] text-slate-300/85">
+            <div className="text-[11px] font-mono-hud tracking-[0.18em] text-slate-400">
               Galactic Conquest
             </div>
-            <div className="text-sm sm:text-lg font-bold uppercase tracking-[0.14em] sm:tracking-[0.18em] text-slate-50 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+            <h1 className="text-sm sm:text-lg font-bold tracking-[0.08em] text-slate-50">
               Choose Your Allegiance
-            </div>
+            </h1>
           </div>
 
-          <div className="w-12 sm:w-[82px]" />
+          <div className="w-16 sm:w-[82px]" />
         </div>
 
         {/* Bottom Difficulty Bar */}
-        <div className="fixed bottom-2 sm:bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-16px)] sm:w-auto z-30 flex flex-wrap items-center justify-center gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#060a14]/95 border border-slate-700/75">
-          <Shield className="w-3.5 h-3.5 text-slate-400 mr-0.5" />
-          <span className="text-[10px] font-mono-hud uppercase tracking-[0.18em] text-slate-400 mr-1">
+        <div className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] sm:w-auto z-30 flex flex-wrap items-center justify-center gap-2 px-3 sm:px-4 py-2 bg-[#060a14]/95 border border-slate-700/75">
+          <Shield className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className="text-[11px] font-mono-hud text-slate-400 mr-1 whitespace-nowrap">
             AI Difficulty
           </span>
           {(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => (
@@ -844,7 +800,7 @@ export function TitleScreen({
                 audio.playUiClick();
                 onDifficultyChange(d);
               }}
-              className={`px-3 py-1 text-[11px] uppercase tracking-wider border cursor-pointer transition-colors ${
+              className={`min-h-[36px] px-3.5 py-1 text-xs capitalize tracking-wide border cursor-pointer transition-colors duration-150 whitespace-nowrap ${
                 difficulty === d
                   ? 'bg-slate-200 text-slate-950 border-white font-semibold'
                   : 'bg-[#0b111c]/80 text-slate-300 border-slate-700 hover:border-slate-400'
@@ -863,7 +819,6 @@ export function TitleScreen({
   // ============================================================================
   return (
     <div
-      ref={hostRef}
       className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-6 md:p-10 overflow-y-auto md:overflow-hidden hud-scroll"
     >
       {/* Clean subtle vignette over live 3D fleet backdrop */}
@@ -907,7 +862,7 @@ export function TitleScreen({
           Erebus Conflict
         </h1>
         <p className="mt-3 text-xs sm:text-sm md:text-base text-slate-300/90 max-w-lg leading-relaxed">
-          Three powers locked in war across forty-seven star sectors. Command the line or launch a custom naval clash.
+          Four powers locked in war across forty-eight star sectors. Command the line or launch a custom naval clash.
         </p>
 
         <div className="mt-7 w-full max-w-md flex flex-col gap-2.5">

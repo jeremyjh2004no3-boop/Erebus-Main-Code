@@ -131,8 +131,9 @@ export class StrategicAI {
     else if (sec.owner !== aiFaction) ownershipScore = personality === 'aggressive' ? 42 : 24;
     else ownershipScore = -50;
 
-    // Urgency if an owned world is under siege
-    const reliefBonus = sec.owner === aiFaction && sec.isBesieged ? 110 : 0;
+    // Urgency if an owned world is being captured by a rival fleet
+    const reliefBonus =
+      sec.owner === aiFaction && sec.capturingFaction && sec.capturingFaction !== aiFaction ? 110 : 0;
 
     // Enemy threat only counts if explored (fair fog of war!)
     let enemyThreat = 0;
@@ -170,7 +171,9 @@ export class StrategicAI {
         ? 'thanaric_prime'
         : aiFaction === 'xyntaria'
           ? 'xyntaria_prime'
-          : 'vanati_prime';
+          : aiFaction === 'dronos'
+            ? 'dronos_prime'
+            : 'vanati_prime';
     const home = state.sectors[homeId];
     if (!home || home.owner !== aiFaction) return;
 
@@ -398,8 +401,12 @@ export class StrategicAI {
     let topTarget: string | null = null;
     let summary = 'Holding territory';
 
-    // Identify any besieged owned sector needing urgent relief
-    const besiegedOwned = ownedSectors.find((s) => state.sectors[s.id]?.isBesieged) ?? null;
+    // Identify any owned sector currently being captured needing urgent interception
+    const besiegedOwned =
+      ownedSectors.find((s) => {
+        const sc = state.sectors[s.id];
+        return sc && sc.capturingFaction && sc.capturingFaction !== aiFaction;
+      }) ?? null;
 
     // Assign roles cleanly — keep leaner home guard so main fleets expand aggressively across 46 worlds
     const sortedByPower = [...allAiFleets].sort((a, b) => fleetPower(b) - fleetPower(a));
@@ -465,7 +472,7 @@ export class StrategicAI {
             continue;
           }
         }
-        summary = curSec.owner === null ? `Capturing ${secDef.name}` : `Besieging ${secDef.name}`;
+        summary = `Capturing ${secDef.name}`;
         continue;
       }
 
@@ -495,7 +502,7 @@ export class StrategicAI {
         if (towardRelief) {
           moveFleetToSector(state, fleet.id, towardRelief);
           topTarget = besiegedOwned.name;
-          summary = `Relieving siege at ${besiegedOwned.name}`;
+          summary = `Contesting capture at ${besiegedOwned.name}`;
           continue;
         }
       }
@@ -609,9 +616,14 @@ export class StrategicAI {
         ? 'thanaric_prime'
         : pf === 'xyntaria'
           ? 'xyntaria_prime'
-          : 'vanati_prime';
+          : pf === 'dronos'
+            ? 'dronos_prime'
+            : 'vanati_prime';
     const besiegedOwned =
-      GALAXY_SECTORS.find((s) => state.sectors[s.id]?.owner === pf && state.sectors[s.id]?.isBesieged) ?? null;
+      GALAXY_SECTORS.find((s) => {
+        const sc = state.sectors[s.id];
+        return sc?.owner === pf && sc.capturingFaction && sc.capturingFaction !== pf;
+      }) ?? null;
 
     for (const fleet of delegatedFleets) {
       if (fleet.movingToSectorId) continue;

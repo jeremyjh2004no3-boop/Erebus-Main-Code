@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ShieldAlert, Swords, RotateCcw } from 'lucide-react';
 import type { CampaignState, FactionId, FleetComposition } from '../data/types';
 import { FACTIONS } from '../data/factions';
@@ -57,12 +58,14 @@ function summarizeShips(ships: FleetComposition[]) {
 function factionBarBg(f: FactionId): string {
   if (f === 'thanaric') return 'bg-red-500';
   if (f === 'xyntaria') return 'bg-emerald-500';
+  if (f === 'dronos') return 'bg-orange-500';
   return 'bg-sky-500';
 }
 
 function factionText(f: FactionId): string {
   if (f === 'thanaric') return 'text-amber-300';
   if (f === 'xyntaria') return 'text-emerald-300';
+  if (f === 'dronos') return 'text-orange-300';
   return 'text-sky-300';
 }
 
@@ -72,6 +75,22 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
   const secDef = SECTOR_BY_ID[sectorId];
   const isDeepSpace = campaign.pendingBattleKind === 'deep_space' && Boolean(campaign.pendingBattleFleetIds);
   const isThreeWay = campaign.pendingBattleKind === 'three_way';
+  const isDefensive = !isDeepSpace && !isThreeWay && sec?.owner === pf;
+  const canWithdraw = !isThreeWay && !isDefensive;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (canWithdraw) {
+        audio.playUiClick(420);
+        onWithdraw();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [canWithdraw, onWithdraw]);
 
   const playerFleet =
     (isDeepSpace && campaign.pendingBattleFleetIds
@@ -259,7 +278,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
             Deploy tanks forward, keep Command Ships &amp; Carriers rear, and commit wings to combat or recon.
           </div>
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {!isThreeWay && (
+            {canWithdraw && (
               <button
                 type="button"
                 data-testid="battle-prep-withdraw-btn"

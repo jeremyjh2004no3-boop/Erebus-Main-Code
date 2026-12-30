@@ -278,7 +278,7 @@ export function ShipModelViewer({ unitId, zoomFactor = 1, className = '' }: Ship
       const ringOuter = plinth.userData.ringOuter as THREE.Mesh | undefined;
       const fac = UNITS[unitId]?.faction;
       if (ringOuter?.material instanceof THREE.MeshBasicMaterial) {
-        ringOuter.material.color.setHex(fac === 'thanaric' ? 0xf59e0b : fac === 'xyntaria' ? 0x34d399 : 0x38bdf8);
+        ringOuter.material.color.setHex(fac === 'thanaric' ? 0xf59e0b : fac === 'xyntaria' ? 0x34d399 : fac === 'dronos' ? 0xea6c24 : 0x38bdf8);
       }
     }
 

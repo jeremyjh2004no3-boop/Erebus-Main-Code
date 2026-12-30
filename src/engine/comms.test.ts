@@ -5,14 +5,19 @@ import path from 'node:path';
 import { PORTRAITS, PORTRAITS_BY_FACTION_ROLE, type PortraitRole } from '../data/portraits';
 import { COMMS_EVENT_SPECS, CommsManager, createCommsMessage } from './comms';
 
-test('all 150 portraits exist on disk and match faction/role structure', () => {
-  assert.equal(PORTRAITS.length, 150);
+test('all 190 portraits exist on disk and match faction/role structure', () => {
+  assert.equal(PORTRAITS.length, 190);
   const roles: PortraitRole[] = ['command', 'pilot', 'soldier', 'admin', 'gov'];
-  for (const faction of ['vanati', 'thanaric', 'xyntaria'] as const) {
+  for (const faction of ['vanati', 'thanaric', 'xyntaria', 'dronos'] as const) {
+    const expectedPerRole = faction === 'dronos' ? 8 : 10;
     for (const role of roles) {
-      assert.equal(PORTRAITS_BY_FACTION_ROLE[faction][role].length, 10);
+      assert.equal(PORTRAITS_BY_FACTION_ROLE[faction][role].length, expectedPerRole);
       for (const p of PORTRAITS_BY_FACTION_ROLE[faction][role]) {
-        assert.match(p.src, new RegExp(`^/assets/portraits/${faction}/${role}_\\d\\.jpg$`));
+        const rx =
+          faction === 'dronos'
+            ? /^\/assets\/portraits\/dronos\/unit_\d{2}\.jpg$/
+            : new RegExp(`^/assets/portraits/${faction}/${role}_\\d\\.jpg$`);
+        assert.match(p.src, rx);
         const diskPath = path.join(process.cwd(), 'public', p.src.replace(/^\//, ''));
         assert.equal(fs.existsSync(diskPath), true, `Missing portrait asset: ${diskPath}`);
       }

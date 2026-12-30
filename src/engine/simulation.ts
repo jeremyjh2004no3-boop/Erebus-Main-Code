@@ -15,6 +15,7 @@ import type {
 import { FACTION_IDS, FACTIONS } from '../data/factions';
 import { UNITS } from '../data/units';
 import { WEAPONS } from '../data/weapons';
+import { getFactionWeaponDamageMult } from '../data/factionBalance';
 import {
   clampLoadout,
   DEFAULT_SKIRMISH_CREDITS,
@@ -49,6 +50,7 @@ function makeFactionRecord<T>(factory: () => T): Record<FactionId, T> {
     thanaric: factory(),
     vanati: factory(),
     xyntaria: factory(),
+    dronos: factory(),
   };
 }
 import {
@@ -2231,7 +2233,7 @@ export class BattleSimulation {
                   y1: s.y,
                   x2: ally.x,
                   y2: ally.y,
-                  color: s.faction === 'thanaric' ? '#ffbe66' : s.faction === 'xyntaria' ? '#4ade80' : '#5eead4',
+                  color: s.faction === 'thanaric' ? '#ffbe66' : s.faction === 'xyntaria' ? '#4ade80' : s.faction === 'dronos' ? '#fb923c' : '#5eead4',
                   width: 2,
                   life: 0.4,
                   maxLife: 0.4,
@@ -2448,6 +2450,7 @@ export class BattleSimulation {
       thanaric: false,
       vanati: false,
       xyntaria: false,
+      dronos: false,
     };
     const supplyAnchors: ShipEntity[] = [];
     const fightersTargetingCount = new Map<number, number>();
@@ -2844,11 +2847,13 @@ export class BattleSimulation {
       thanaric: [],
       vanati: [],
       xyntaria: [],
+      dronos: [],
     };
     const allAliveByFaction: Record<FactionId, ShipEntity[]> = {
       thanaric: [],
       vanati: [],
       xyntaria: [],
+      dronos: [],
     };
     if (anyIdleCmd || anyReconFighter) {
       for (let i = 0; i < this.ships.length; i++) {
@@ -3279,6 +3284,7 @@ export class BattleSimulation {
       moraleFireMult *
       starfighterRofMult;
     const damageBonus =
+      getFactionWeaponDamageMult(s.faction, def.isStarfighter) *
       (1 + this.research[s.faction].weaponDamageBonus) *
       (s.fighterBuffTimer > 0 && def.isStarfighter ? 1.2 : 1) *
       (s.commandStatMult ?? 1) *
@@ -3355,7 +3361,7 @@ export class BattleSimulation {
             y1: wy,
             x2: missile.x,
             y2: missile.y,
-            color: s.faction === 'thanaric' ? '#ffbe66' : s.faction === 'xyntaria' ? '#4ade80' : '#7dd3fc',
+            color: s.faction === 'thanaric' ? '#ffbe66' : s.faction === 'xyntaria' ? '#4ade80' : s.faction === 'dronos' ? '#fb923c' : '#7dd3fc',
             width: 1.4,
             life: 0.08,
             maxLife: 0.08,
@@ -4211,7 +4217,7 @@ export class BattleSimulation {
     const minCount = size === 'large' ? 14 : size === 'medium' ? 7 : 4;
     const count = scaleEmitCount(rawCount, this.dynamicFxLod.particleEmitScale, minCount);
     const maxR = size === 'large' ? 190 : size === 'medium' ? 84 : 32;
-    const coreColor = faction === 'thanaric' ? '#ff9d42' : faction === 'xyntaria' ? '#4ade80' : '#7dd3fc';
+    const coreColor = faction === 'thanaric' ? '#ff9d42' : faction === 'xyntaria' ? '#4ade80' : faction === 'dronos' ? '#ea6c24' : '#7dd3fc';
 
     // Primary incandescent flash ring
     this.rings.push({
@@ -4674,6 +4680,7 @@ export class BattleSimulation {
         thanaric: Math.round(this.damageDealtByFaction.thanaric),
         vanati: Math.round(this.damageDealtByFaction.vanati),
         xyntaria: Math.round(this.damageDealtByFaction.xyntaria),
+        dronos: Math.round(this.damageDealtByFaction.dronos),
       },
       mvpShips,
       casualties,

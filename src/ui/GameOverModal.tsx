@@ -19,12 +19,14 @@ interface GameOverModalProps {
 function factionAccentText(f: FactionId): string {
   if (f === 'thanaric') return 'text-amber-300';
   if (f === 'xyntaria') return 'text-emerald-300';
+  if (f === 'dronos') return 'text-orange-300';
   return 'text-sky-300';
 }
 
 function factionDotBg(f: FactionId): string {
   if (f === 'thanaric') return 'bg-amber-400';
   if (f === 'xyntaria') return 'bg-emerald-400';
+  if (f === 'dronos') return 'bg-orange-400';
   return 'bg-sky-400';
 }
 
@@ -186,10 +188,16 @@ export function GameOverModal({
                 ? 'hud-btn-primary-thanaric'
                 : playerFaction === 'xyntaria'
                   ? 'hud-btn-primary-xyntaria'
-                  : 'hud-btn-primary-vanati'
+                  : playerFaction === 'dronos'
+                    ? 'hud-btn-primary-dronos'
+                    : 'hud-btn-primary-vanati'
             }`}
           >
-            {isCampaignBattle && !isCampaignEnd ? 'Return to Galaxy Map' : 'Play Again'}
+            {isCampaignEnd
+              ? 'New Campaign'
+              : isCampaignBattle
+                ? 'Return to Galaxy Map'
+                : 'Play Again'}
           </button>
           <button
             type="button"

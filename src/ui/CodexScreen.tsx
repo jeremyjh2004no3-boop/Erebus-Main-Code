@@ -28,6 +28,7 @@ import erebusHeroImg from '../assets/images/codex_erebus_core_1798482214388.jpg'
 import thanaricHeroImg from '../assets/images/codex_thanaric_citadel_1798482213641.jpg';
 import xyntariaHeroImg from '../assets/images/codex_xyntaria_bastion_1798482212270.jpg';
 import vanatiHeroImg from '../assets/images/codex_vanati_shipyard_1798482212816.jpg';
+import dronosHeroImg from '../assets/images/codex_dronos_foundry_1798635914874.jpg';
 
 export type CodexViewTab = CodexTabId | 'ships';
 
@@ -36,6 +37,7 @@ const HERO_IMAGES: Record<CodexTabId, string> = {
   thanaric: thanaricHeroImg,
   xyntaria: xyntariaHeroImg,
   vanati: vanatiHeroImg,
+  dronos: dronosHeroImg,
 };
 
 interface CodexScreenProps {
@@ -82,6 +84,13 @@ const ACCENT_STYLES: Record<
     bar: 'bg-sky-400',
     subtleBg: 'bg-[#091624]/70',
     scrimColor: 'rgba(8, 28, 48, 0.78)',
+  },
+  dronos: {
+    text: 'text-orange-300',
+    border: 'border-orange-400',
+    bar: 'bg-orange-400',
+    subtleBg: 'bg-[#1c100a]/75',
+    scrimColor: 'rgba(54, 20, 8, 0.78)',
   },
 };
 
@@ -390,7 +399,7 @@ function FactionDossierView({
             Chronology of {dossier.shortName}
           </h3>
           <p className="text-sm text-slate-400 max-w-[65ch]">
-            Select any historical era below to inspect archival records from the founding age through the Forty-Seven-World War.
+            Select any historical era below to inspect archival records from the founding age through the Forty-Eight-World War.
           </p>
         </div>
         <InteractiveTimeline events={dossier.timeline} tab={dossier.id} />
@@ -688,7 +697,7 @@ function OverviewArchiveView({
       <section id="codex-section-history" className="scroll-mt-8 space-y-4">
         <div className="space-y-1">
           <div className="text-xs font-mono-hud text-slate-500">02 · Galactic Chronology</div>
-          <h3 className="text-2xl font-bold text-slate-50">Path to the Forty-Seven-World War</h3>
+          <h3 className="text-2xl font-bold text-slate-50">Path to the Forty-Eight-World War</h3>
         </div>
         <InteractiveTimeline events={CODEX_OVERVIEW.chronology} tab="overview" />
       </section>
@@ -700,13 +709,14 @@ function OverviewArchiveView({
           <h3 className="text-2xl font-bold text-slate-50">Naval Doctrine Comparison</h3>
         </div>
         <div className="overflow-x-auto border border-slate-800/90 bg-[#0a101b]">
-          <table className="w-full text-left border-collapse min-w-[680px]">
+          <table className="w-full text-left border-collapse min-w-[820px]">
             <thead>
               <tr className="border-b border-slate-800 text-xs font-mono-hud text-slate-400">
-                <th className="py-3.5 px-4 font-medium w-1/4">Doctrine Dimension</th>
-                <th className="py-3.5 px-4 font-medium text-amber-300 w-1/4">Thanaric Navy</th>
-                <th className="py-3.5 px-4 font-medium text-emerald-300 w-1/4">Xyntaria Federation</th>
-                <th className="py-3.5 px-4 font-medium text-sky-300 w-1/4">Vanati Republic</th>
+                <th className="py-3.5 px-4 font-medium w-1/5">Doctrine Dimension</th>
+                <th className="py-3.5 px-4 font-medium text-amber-300 w-1/5">Thanaric Navy</th>
+                <th className="py-3.5 px-4 font-medium text-emerald-300 w-1/5">Xyntaria Federation</th>
+                <th className="py-3.5 px-4 font-medium text-sky-300 w-1/5">Vanati Republic</th>
+                <th className="py-3.5 px-4 font-medium text-orange-300 w-1/5">Dronos Crusaders</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70 text-sm">
@@ -716,6 +726,7 @@ function OverviewArchiveView({
                   <td className="py-3.5 px-4 text-slate-200">{row.thanaric}</td>
                   <td className="py-3.5 px-4 text-slate-200">{row.xyntaria}</td>
                   <td className="py-3.5 px-4 text-slate-200">{row.vanati}</td>
+                  <td className="py-3.5 px-4 text-slate-200">{row.dronos}</td>
                 </tr>
               ))}
             </tbody>
@@ -819,6 +830,7 @@ export function CodexScreen({
     thanaric: CODEX_FACTIONS.thanaric.doctrines[0].id,
     xyntaria: CODEX_FACTIONS.xyntaria.doctrines[0].id,
     vanati: CODEX_FACTIONS.vanati.doctrines[0].id,
+    dronos: CODEX_FACTIONS.dronos.doctrines[0].id,
   });
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -878,6 +890,7 @@ export function CodexScreen({
         thanaric: 'mars',
         xyntaria: 'resolute',
         vanati: 'sovereign',
+        dronos: 'drn_30_monolith',
       };
       setSelectedShipId(defaultByFaction[fac]);
     }
@@ -901,7 +914,8 @@ export function CodexScreen({
       if (e.key === '2') switchTab('thanaric');
       if (e.key === '3') switchTab('xyntaria');
       if (e.key === '4') switchTab('vanati');
-      if (e.key === '5') switchTab('ships');
+      if (e.key === '5') switchTab('dronos');
+      if (e.key === '6') switchTab('ships');
       if (e.key === '/' && activeTab !== 'ships') {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -970,6 +984,7 @@ export function CodexScreen({
               { id: 'thanaric', label: 'Thanaric Navy' },
               { id: 'xyntaria', label: 'Xyntaria Federation' },
               { id: 'vanati', label: 'Vanati Republic' },
+              { id: 'dronos', label: 'Dronos Crusaders' },
               { id: 'ships', label: 'Ship Gallery' },
             ] as { id: CodexViewTab; label: string }[]
           ).map((item) => {
@@ -1055,6 +1070,7 @@ export function CodexScreen({
             { id: 'thanaric', label: 'Thanaric' },
             { id: 'xyntaria', label: 'Xyntaria' },
             { id: 'vanati', label: 'Vanati' },
+            { id: 'dronos', label: 'Dronos' },
             { id: 'ships', label: 'Ship Gallery' },
           ] as { id: CodexViewTab; label: string }[]
         ).map((item) => (
@@ -1195,7 +1211,7 @@ export function CodexScreen({
           )}
 
           <div className="mt-auto pt-4 border-t border-slate-800/80 text-[11px] text-slate-500 leading-relaxed">
-            Shortcuts: Keys 1–5 switch archives &amp; Ship Gallery · Press / to search · Esc returns.
+            Shortcuts: Keys 1–6 switch archives &amp; Ship Gallery · Press / to search · Esc returns.
           </div>
         </aside>
 

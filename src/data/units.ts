@@ -1,7 +1,9 @@
 import type { FactionId, UnitDef } from './types';
 import { CONCEPT_SHIPS } from './conceptShips';
 import { XYNTARIA_SHIPS } from './xyntariaShips';
+import { DRONOS_SHIPS } from './dronosShips';
 import { COMMAND_SHIPS } from './commandShips';
+import { FACTION_BALANCE } from './factionBalance';
 
 export const UNITS: Record<string, UnitDef> = {
   // =========================================================================
@@ -1392,6 +1394,9 @@ export const UNITS: Record<string, UnitDef> = {
   // United Federation of Xyntaria (18 warships + Starbase + Defense Station)
   ...XYNTARIA_SHIPS,
 
+  // Dronos Crusaders (30 asymmetrical industrial warships + Foundry-01 Base + Defense Station)
+  ...DRONOS_SHIPS,
+
   // Faction Admiral Command Ships (Total War-style General units, 0 supply, 0 upkeep)
   ...COMMAND_SHIPS,
 };
@@ -1409,7 +1414,10 @@ export function getUnitScaleFactor(unit: Pick<UnitDef, 'isStarfighter' | 'shipCl
 }
 
 for (const u of Object.values(UNITS)) {
-  const s = getUnitScaleFactor(u);
+  const fb = FACTION_BALANCE[u.faction];
+  const isBaseOrStruct = u.shipClass === 'base' || u.shipClass === 'structure';
+  const sizeMult = u.isStarfighter || isBaseOrStruct ? 1.0 : fb.sizeMult;
+  const s = getUnitScaleFactor(u) * sizeMult;
   if (s !== 1.0) {
     u.length = Math.round(u.length * s * 10) / 10;
     u.width = Math.round(u.width * s * 10) / 10;
@@ -1420,14 +1428,43 @@ for (const u of Object.values(UNITS)) {
       y: Math.round(hp.y * s * 10) / 10,
     }));
   }
+  // Economy, speed, and supply doctrine balance (leave bases/structures/command ships at cost 0 where applicable)
+  if (!isBaseOrStruct && !u.isCommandShip) {
+    u.cost = Math.max(10, Math.round(u.cost * fb.costMult));
+    u.buildTime = Math.max(2, Math.round(u.buildTime * fb.buildTimeMult));
+    if (u.fleetSupply > 0) {
+      u.fleetSupply = Math.max(1, Math.round(u.fleetSupply * fb.supplyMult));
+    }
+  }
+  if (u.speed > 0) {
+    const spdScale = u.isStarfighter ? 1 + (fb.speedMult - 1) * 0.25 : fb.speedMult;
+    const turnScale = u.isStarfighter ? 1 + (fb.turnRateMult - 1) * 0.25 : fb.turnRateMult;
+    u.speed = Math.max(12, Math.round(u.speed * spdScale));
+    u.turnRate = Math.round(u.turnRate * turnScale * 100) / 100;
+  }
   // Global durability rebalance: -50% shields, -50% armor, -70% hull
   // Carrier-type ships receive an additional durability reduction since they hang back and launch wings
-  const isCarrierHull = u.hangars.length > 0 && u.shipClass !== 'base' && u.shipClass !== 'structure';
+  const isCarrierHull = u.hangars.length > 0 && !isBaseOrStruct;
   const carrierMult = isCarrierHull ? 0.72 : 1.0;
-  u.maxShield = Math.round(u.maxShield * 0.5 * carrierMult);
-  u.shieldRegenRate = Math.round(u.shieldRegenRate * 0.5 * carrierMult * 10) / 10;
-  u.maxArmor = Math.round(u.maxArmor * 0.5 * carrierMult);
-  u.maxHull = Math.max(1, Math.round(u.maxHull * 0.3 * carrierMult));
+  const shieldScale = isBaseOrStruct ? 1.0 : fb.shieldMult;
+  const armorScale = isBaseOrStruct ? 1.0 : fb.armorMult;
+  const hullScale = isBaseOrStruct ? 1.0 : fb.hullMult;
+  u.maxShield = Math.round(u.maxShield * 0.5 * carrierMult * shieldScale);
+  u.shieldRegenRate = Math.round(u.shieldRegenRate * 0.5 * carrierMult * shieldScale * 10) / 10;
+  u.maxArmor = Math.round(u.maxArmor * 0.5 * carrierMult * armorScale);
+  u.maxHull = Math.max(1, Math.round(u.maxHull * 0.3 * carrierMult * hullScale));
+  // Carrier wing & swarm doctrine tuning (Vanati carriers field bigger swarms & rebuild much faster)
+  if (u.hangars.length > 0) {
+    u.hangars = u.hangars.map((h) => ({
+      ...h,
+      squadronSize:
+        !isBaseOrStruct && fb.hangarSquadronBonus > 0 && h.squadronSize >= 3
+          ? h.squadronSize + fb.hangarSquadronBonus
+          : h.squadronSize,
+      rebuildTime: Math.max(3, Math.round(h.rebuildTime * fb.hangarRebuildTimeMult)),
+      rebuildCost: Math.max(8, Math.round(h.rebuildCost * fb.hangarRebuildCostMult)),
+    }));
+  }
 }
 
 export const PLAYABLE_UNIT_IDS: string[] = Object.keys(UNITS).filter(

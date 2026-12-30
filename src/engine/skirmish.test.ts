@@ -14,8 +14,8 @@ import {
 import { BattleSimulation } from './simulation';
 import { UNITS } from '../data/units';
 
-test('skirmish roster includes only non-base playable faction ships across all 3 factions', () => {
-  for (const faction of ['thanaric', 'vanati', 'xyntaria'] as const) {
+test('skirmish roster includes only non-base playable faction ships across all 4 factions', () => {
+  for (const faction of ['thanaric', 'vanati', 'xyntaria', 'dronos'] as const) {
     const roster = getSkirmishRoster(faction);
     assert.ok(roster.length >= 10, `${faction} skirmish roster must have >= 10 ships`);
     for (const u of roster) {
@@ -26,7 +26,7 @@ test('skirmish roster includes only non-base playable faction ships across all 3
   }
 });
 
-test('skirmish presets produce valid fleets and totals for all 3 factions', () => {
+test('skirmish presets produce valid fleets and totals for all 4 factions', () => {
   const capDuel = buildSkirmishPreset('thanaric', 'capital_duel');
   const capTotals = computeSkirmishFleetTotals(capDuel);
   assert.ok(capTotals.capitalShips >= 2);
@@ -41,14 +41,14 @@ test('skirmish presets produce valid fleets and totals for all 3 factions', () =
   assert.ok(xynTotals.totalShips >= 4);
   assert.ok(xynBalanced.every((e) => UNITS[e.unitId]?.faction === 'xyntaria'));
 
-  for (const faction of ['thanaric', 'vanati', 'xyntaria'] as const) {
+  for (const faction of ['thanaric', 'vanati', 'xyntaria', 'dronos'] as const) {
     const siege = buildSkirmishPreset(faction, 'artillery');
     const specOps = buildSkirmishPreset(faction, 'spec_ops');
     assert.ok(siege.length >= 3 && siege.every((e) => UNITS[e.unitId]?.faction === faction));
     assert.ok(specOps.length >= 3 && specOps.every((e) => UNITS[e.unitId]?.faction === faction));
   }
 
-  const defaultCosts = (['thanaric', 'vanati', 'xyntaria'] as const).map(
+  const defaultCosts = (['thanaric', 'vanati', 'xyntaria', 'dronos'] as const).map(
     (f) => computeSkirmishFleetTotals(getDefaultSkirmishFleet(f)).totalCost,
   );
   assert.ok(Math.max(...defaultCosts) - Math.min(...defaultCosts) <= 120, `default skirmish cost spread too wide: ${defaultCosts.join(', ')}`);
@@ -57,6 +57,7 @@ test('skirmish presets produce valid fleets and totals for all 3 factions', () =
   assert.equal(clampFleetCount(99), 10);
   assert.equal(clampFleetCount(-5), 0);
   assert.notEqual(getDefaultOpponentFaction('xyntaria'), 'xyntaria');
+  assert.notEqual(getDefaultOpponentFaction('dronos'), 'dronos');
 });
 
 test('sanitizeSkirmishFleet strips wrong-faction units and bases', () => {

@@ -91,6 +91,8 @@ export function buildFallbackFleetList(faction: FactionId, count: number): Array
       ? { cap: 'mars', cap2: 'imperator', cru: 'legatus', frig: 'vindicator', corv: 'sentinel', ftr: 'piercer' }
       : faction === 'xyntaria'
       ? { cap: 'sovereign', cap2: 'resolute', cru: 'concord', frig: 'concrete', corv: 'sentry', ftr: 'talon' }
+      : faction === 'dronos'
+      ? { cap: 'drn_29_colossus', cap2: 'car_28_forge', cru: 'crs_16_broadside', frig: 'frg_05_lance', corv: 'crv_03_sentry', ftr: 'ftr_01_scythe' }
       : { cap: 'defiler', cap2: 'alpha', cru: 'falk', frig: 'bastion', corv: 'wasp', ftr: 'lynx' };
 
   const out: Array<{ unitId: string }> = [];

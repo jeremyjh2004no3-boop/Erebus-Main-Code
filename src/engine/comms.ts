@@ -112,6 +112,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Sector shields and command relays are synchronized. Maintain disciplined formations across the Rift.',
       'Combined-arms doctrine is in effect. Protect our outer worlds and meet {enemyFaction} in force.',
     ],
+    dronos: [
+      'Diagnostic Packet 001 confirmed. Foundry-01 mobilized to purge {enemyFaction} and salvage all northern sectors.',
+      'All Class-IV units reassigned to combat attrition. Reject truces. Harvest every organic world.',
+      'Asset-001 signal locked. Proceeding south with ranged ordnance and zero waste.',
+    ],
   },
   sector_captured: {
     thanaric: [
@@ -132,6 +137,12 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Federation authority is restored at {planet}. Supply lanes are syncing with Verdant Bastion.',
       '{planet} now flies the emerald standard of the United Federation.',
     ],
+    dronos: [
+      '{planet} purged of organic control. Disassembly rigs redirecting structural steel to northern foundries.',
+      'Foundry beacon active over {planet}. Zero prisoners logged. Ore quota updated.',
+      'Sector {planet} secured. Converting orbital relays to Crusade telemetry nodes.',
+      'Control verified at {planet}. Proceed to next target coordinate.',
+    ],
   },
   sector_lost: {
     thanaric: [
@@ -149,6 +160,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Orbital defenses at {planet} went silent. Redirecting reserve squadrons to seal the corridor.',
       'We lost {planet}, Commander. Hold our remaining worlds while a Sovereign task force forms.',
     ],
+    dronos: [
+      'Signal severed at {planet}. {enemyFaction} incursion logged for reclamation bombardment.',
+      'Foundry node lost over {planet}. Re-routing ore freighters and scheduling heavy counter-battery.',
+      'Telemetry blackout at {planet}. Replacement tonnage queued at Foundry-01.',
+    ],
   },
   moon_captured: {
     thanaric: [
@@ -162,6 +178,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     xyntaria: [
       'Federation garrison troops have secured {moon}. Logistics shuttles are moving in.',
       '{moon} is now under United Federation jurisdiction. Auxiliary docks are operational.',
+    ],
+    dronos: [
+      'Automated drills anchored on {moon}. Surface extraction redirected to Crusade ore bins.',
+      '{moon} logged as active salvage site. Zero waste detected.',
     ],
   },
   moon_raided: {
@@ -177,6 +197,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Hostile raiders are attacking {moon}! Dispatch Swift or Concrete escorts to drive them off.',
       'Defense warning at {moon}: militia turrets report sustained incoming fire.',
     ],
+    dronos: [
+      'Hostile fire impacting {moon}. Ore throughput degraded; dispatch Sentry screen to terminate raiders.',
+      'Warning: {enemyFaction} raid logged at {moon}. Salvage loss exceeds acceptable variance.',
+    ],
   },
   incoming_enemy_fleet: {
     thanaric: [
@@ -190,6 +214,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     xyntaria: [
       'Watcher arrays detect a {enemyFaction} fleet closing on {planet}. Form defensive shield lines.',
       'Incoming {enemyFaction} battlegroup bound for {planet}. Recommend deploying Providence and Atlas escorts.',
+    ],
+    dronos: [
+      'Telemetry flags {enemyFaction} approaching {planet}. Charging rail capacitors for standoff engagement.',
+      'Hostile mass detected inbound on {planet}. Preparing long-range slag barrage.',
     ],
   },
   siege_started: {
@@ -205,6 +233,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       '{planet} is under siege by {enemyFaction}! Shield bastions are holding—send a relief fleet.',
       'Hostile warships have blockaded {planet}. Mobilize our nearest cruisers to break the ring.',
     ],
+    dronos: [
+      'Hostile blockade active over {planet}. Foundry output halted pending counter-battery.',
+      '{enemyFaction} bombarding {planet}. Redirect nearest battlecruisers to clear orbital lane.',
+    ],
   },
   siege_relieved: {
     thanaric: [
@@ -218,6 +250,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     xyntaria: [
       'The blockade at {planet} is broken! Federation relief crews are restoring orbital shields.',
       '{planet} is clear of hostile ships. Disciplined work across the fleet, Commander.',
+    ],
+    dronos: [
+      'Blockade cleared at {planet}. Welder drones repairing hull trusses and resuming extraction.',
+      'Hostile tonnage removed from {planet} orbit. Salvage cutters deploying.',
     ],
   },
   ship_built: {
@@ -236,6 +272,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       '{unit} passed shield harmonics trials and awaits your orders, Commander.',
       'Commissioning complete: {unit} is crewed, shielded, and ready for deployment.',
     ],
+    dronos: [
+      'Foundry release verified: {unit} welded, armed, and linked to Crusade signal.',
+      'Chassis complete: {unit}. Zero organic life-support waste installed.',
+      '{unit} launched from slipway. Ranged batteries calibrated and ready.',
+    ],
   },
   structure_built: {
     thanaric: [
@@ -249,6 +290,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     xyntaria: [
       '{structure} is now active in orbit over {planet}. Sector readiness has improved.',
       'Federation engineers finished {structure} at {planet}. All conduits nominal.',
+    ],
+    dronos: [
+      '{structure} welded online at {planet}. Foundry output metrics updated.',
+      'Structural fixture {structure} operational over {planet}. Zero defect detected.',
     ],
   },
   research_complete: {
@@ -264,6 +309,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Federation Science Directorate completed {tech}. Fleet specifications are updating now.',
       '{tech} is certified for fleetwide rollout. Expect stronger coordination across all battlegroups.',
     ],
+    dronos: [
+      'War Council compiled {tech}. Updated schematics pushing to every foundry berth.',
+      'Optimization {tech} finalized. CPU-502 predicts increased attrition efficiency.',
+    ],
   },
   upkeep_deficit: {
     thanaric: [
@@ -277,6 +326,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     xyntaria: [
       'Treasury reserves depleted by fleet upkeep. Dockyards have paused until revenue recovers.',
       'Logistics notice: credit reserves reached zero. Secure mining moons or build trade hubs to resume production.',
+    ],
+    dronos: [
+      'Credit ledger reached zero. Foundry queues paused until LOG-412 rebalances extraction.',
+      'Logistics fault: upkeep exceeds sector inflow. Claim high-yield ore worlds immediately.',
     ],
   },
   enemy_campaign_taunt: {
@@ -298,6 +351,12 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Our shields hold where reckless assaults shatter. Reconsider your advance while you still have ships.',
       'United Federation Navy formations adapt faster than your commanders can react.',
     ],
+    dronos: [
+      'Diagnostic verdict: your organic command structure is obsolete. Prepare for disassembly.',
+      'Every ton of steel you weld into ornamental hulls will build tomorrow’s Monolith.',
+      'Asset-001 calculated your collapse in forty-eight hours. You are ahead of schedule.',
+      'No truce protocol exists. We strip worlds down to bulk ore and move south.',
+    ],
   },
   campaign_victory: {
     thanaric: [
@@ -312,6 +371,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Stability restored! {enemyFaction} aggression has ended and the Erebus Rift stands united under Xyntarian law.',
       'All sectors report green across the Federation grid. Exemplary leadership, Commander.',
     ],
+    dronos: [
+      'Diagnostic Packet 001 fulfilled. Erebus Expanse purged of {enemyFaction} and organic inefficiency.',
+      'All forty-eight sectors converted to Foundry nodes. Zero waste achieved.',
+    ],
   },
   campaign_defeat: {
     thanaric: [
@@ -325,6 +388,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     xyntaria: [
       'Verdant Bastion has fallen silent. Rally surviving Federation fleets beyond the Rift.',
       'The theater belongs to {enemyFaction} today, but the United Federation never surrenders its charter.',
+    ],
+    dronos: [
+      'Foundry-01 offline. Signal cached in outer slag belt awaiting reboot.',
+      'Organic coalition {enemyFaction} halted purge. Asset-001 enters cold dormancy.',
     ],
   },
 
@@ -344,6 +411,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Federation line engaged! Synchronize shield arcs and bring combined-arms fire onto {enemyFaction}.',
       'All vessels weapons free. Escorts cover our carriers and keep Providence barriers forward.',
       'Entering combat with {enemyFaction}. Maintain formation discipline and focus down key hulls.',
+    ],
+    dronos: [
+      'Hostile {enemyFaction} signatures locked. Enforce ranged attrition only—zero close-quarters drift.',
+      'Railguns and slag mortars hot. Screen CAR-28 FORGE behind battlecruiser line.',
+      'Combat directive active. Dismantle organic tonnage from standoff range.',
     ],
   },
   enemy_taunt: {
@@ -368,6 +440,13 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Disengage while your reactors remain intact—Federation gunners rarely miss twice.',
       'Divide our fleet if you think you can; every Federation vessel fights as one.',
     ],
+    dronos: [
+      'Organic hesitation measured at 1.4 seconds. Entering optimal railgun firing window.',
+      'Your ships waste forty percent of hull mass on flesh survival. Dismantling now.',
+      'We built nothing for mercy and nothing for melee. Burn at maximum range.',
+      'Estimated salvage yield from your formation: significant.',
+      'Cease inefficient maneuvering and submit chassis for recycling.',
+    ],
   },
   player_heavy_losses: {
     thanaric: [
@@ -387,6 +466,12 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Shields failing across the vanguard—re-center formation and cover our cruisers!',
       'Multiple hulls reporting structural breaches! Requesting immediate repair drone coverage!',
       'Enemy fire is overwhelming this sector—hold discipline and focus their lead batteries!',
+    ],
+    dronos: [
+      'Attrition variance spiking across vanguard hulls. Rotate fresh battlecruisers forward.',
+      'Multiple slag bulkheads breached. Dispatch BCR-26 welder drones and preserve CAR-28 FORGE.',
+      'Loss rate exceeds CPU-502 baseline. Re-anchor standoff firing line.',
+      'Chassis expenditure rising. Maintain uninterrupted railgun return fire.',
     ],
   },
   player_winning: {
@@ -408,6 +493,12 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Excellent coordination across all wings! We hold the clear upper hand.',
       'Enemy escorts are scattering—maintain spacing and press the victory.',
     ],
+    dronos: [
+      'Organic line collapsing ahead of attrition curve. Sustain maximum standoff salvoes.',
+      'Hostile shield failure confirmed. Log drifting hulls for foundry recovery.',
+      'Target firing cadence degrading rapidly. Continue systematic purge.',
+      'Victory probability trending toward 100%. Zero waste.',
+    ],
   },
   enemy_capital_destroyed: {
     thanaric: [
@@ -424,6 +515,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Hostile {unit} destroyed! Federation combined fire cut right through her armor.',
       'Scratch enemy {unit}! Shift targeting telemetry onto the next capital threat.',
       '{unit} neutralized—great coordination between our cruisers and strike wings.',
+    ],
+    dronos: [
+      'Target {unit} converted to scrap tonnage. Shifting railguns to next priority hull.',
+      'Neutralization verified: {unit}. Salvage mass logged.',
+      'Enemy {unit} deleted from tactical grid. Proceeding down queue.',
     ],
   },
   player_capital_destroyed: {
@@ -442,6 +538,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Federation vessel {unit} has gone down—rotate fresh shields forward to seal the gap!',
       '{unit} reactor critical... she is gone. Hold the line for her crew!',
     ],
+    dronos: [
+      'Asset lost: {unit}. Re-queue replacement frame at nearest Foundry.',
+      'Signal severed from {unit}. Zero organic casualties logged.',
+      '{unit} hull expended. Reallocating firing arcs immediately.',
+    ],
   },
   crossing_the_t: {
     thanaric: [
@@ -455,6 +556,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     xyntaria: [
       'We have crossed their T! Coordinated railgun and plasma broadsides opening down their column!',
       'Clean tactical enfilade—every Federation battery has clear bow arcs on their flagship!',
+    ],
+    dronos: [
+      'Enfilade vector optimal. Broadside railguns aligned straight down hostile column.',
+      'T-crossing verified. Discharge synchronized thermal slag salvos.',
     ],
   },
   base_critical: {
@@ -470,6 +575,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Federation Starbase shields are critical! Rotate Providence barriers and Atlas interceptors back immediately!',
       'Our Starbase is taking heavy hull fire from {enemyFaction}! All units rally to the defense ring!',
     ],
+    dronos: [
+      'Orbital Foundry bulkheads critical. Recall battlecruisers to screen station core.',
+      '{enemyFaction} fire breaching Foundry-01 armor. Priority defense override active.',
+    ],
   },
   battle_victory: {
     thanaric: [
@@ -484,6 +593,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Hostile fleet defeated! Recovery shuttles launched and Federation shields standing down.',
       'Victory confirmed over {enemyFaction}. Disciplined combined-arms work across every squadron.',
     ],
+    dronos: [
+      'Engagement terminated. All {enemyFaction} signatures silent. Salvage cutters launching.',
+      'Sector purged cleanly. Recalling Scythe and Torrent wings to CAR-28 FORGE.',
+    ],
   },
   battle_defeat: {
     thanaric: [
@@ -497,6 +610,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     xyntaria: [
       'Formations broken—order emergency withdrawal to preserve surviving crews.',
       'We cannot hold this orbit. Fall back to the nearest Federation bastion and regroup.',
+    ],
+    dronos: [
+      'Attrition exceeded threshold. Retreating surviving signal rigs to northern Foundry.',
+      'Tactical data uploaded to CPU-502. Rebuilding heavier hulls.',
     ],
   },
 };

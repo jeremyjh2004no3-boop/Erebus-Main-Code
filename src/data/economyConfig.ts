@@ -1,4 +1,5 @@
 import type { FactionId, ShipClass, UnitDef } from './types';
+import { FACTION_BALANCE } from './factionBalance';
 
 /**
  * SINGLE SOURCE OF TRUTH FOR ALL EREBUS CONFLICT ECONOMY NUMBERS.
@@ -113,6 +114,17 @@ export const ECONOMY_CONFIG = {
     sovereign: 295,
     vanguard: 215,
     atlas: 180,
+    // Dronos Crusaders capitals & sole carrier
+    bcr_21_canoneer: 225,
+    bcr_22_furnace: 235,
+    bcr_23_sniper: 245,
+    bcr_24_blaster: 255,
+    bcr_25_launcher: 270,
+    bcr_26_foundry: 285,
+    drn_27_swarm: 300,
+    car_28_forge: 315,
+    drn_29_colossus: 335,
+    drn_30_monolith: 360,
   } as Record<string, number>,
 
   /** Per-second credit upkeep by ship class. */
@@ -134,7 +146,7 @@ export const ECONOMY_CONFIG = {
   maxConcurrentCapitalsPerFacility: 1,
 
   /** Unit IDs subject to +25% escalating cost per extra unit owned/queued. */
-  escalatingUnitIds: ['aurelius', 'imperator', 'alpha', 'revered', 'meridian', 'voran', 'zephyr', 'tarkan', 'resolute', 'sovereign'] as readonly string[],
+  escalatingUnitIds: ['aurelius', 'imperator', 'alpha', 'revered', 'meridian', 'voran', 'zephyr', 'tarkan', 'resolute', 'sovereign', 'car_28_forge', 'drn_29_colossus', 'drn_30_monolith'] as readonly string[],
   escalatingStepMultiplier: 0.25,
 
   /** Fleet supply overrides to ensure capital ships consume substantially more cap. */
@@ -170,6 +182,17 @@ export const ECONOMY_CONFIG = {
     sovereign: 13,
     vanguard: 10,
     atlas: 8,
+    // Dronos Crusaders capitals & sole carrier
+    bcr_21_canoneer: 10,
+    bcr_22_furnace: 10,
+    bcr_23_sniper: 11,
+    bcr_24_blaster: 11,
+    bcr_25_launcher: 12,
+    bcr_26_foundry: 12,
+    drn_27_swarm: 13,
+    car_28_forge: 13,
+    drn_29_colossus: 14,
+    drn_30_monolith: 15,
   } as Record<string, number>,
 
   /** Capturable Moon rules (Mount & Blade village-fief model). */
@@ -229,13 +252,21 @@ export function isEscalatingUnit(unitId: string): boolean {
 }
 
 export function getUnitFleetSupply(unit: UnitDef): number {
-  return ECONOMY_CONFIG.supplyOverrides[unit.id] ?? unit.fleetSupply;
+  const raw = ECONOMY_CONFIG.supplyOverrides[unit.id] ?? unit.fleetSupply;
+  if (raw <= 0) return 0;
+  // supplyOverrides are unscaled raw capital values; scale them by faction supplyMult.
+  if (ECONOMY_CONFIG.supplyOverrides[unit.id] !== undefined) {
+    return Math.max(1, Math.round(raw * FACTION_BALANCE[unit.faction].supplyMult));
+  }
+  // unit.fleetSupply is already scaled once in units.ts.
+  return raw;
 }
 
 export function getUnitUpkeep(unit: UnitDef): number {
   const base = ECONOMY_CONFIG.upkeepPerSecond[unit.shipClass] ?? 0;
-  if (unit.id === 'imperator' || unit.id === 'alpha') return Number((base * 1.25).toFixed(2));
-  return base;
+  if (base <= 0) return 0;
+  const flagshipMult = unit.id === 'imperator' || unit.id === 'alpha' || unit.id === 'voran' || unit.id === 'meridian' ? 1.25 : 1;
+  return Number((base * flagshipMult * FACTION_BALANCE[unit.faction].upkeepMult).toFixed(2));
 }
 
 /**
@@ -252,8 +283,8 @@ export function getUnitEffectiveCost(
     ? 1 + Math.max(0, existingOwnedAndQueuedCount) * ECONOMY_CONFIG.escalatingStepMultiplier
     : 1;
   const credits = Math.round(unit.cost * classMult * escalationMult);
-  const baseAlloys = ECONOMY_CONFIG.alloyCostOverrides[unit.id] ?? ECONOMY_CONFIG.alloyCostByClass[unit.shipClass] ?? 0;
-  const alloys = Math.round(baseAlloys * escalationMult);
+  const rawAlloys = ECONOMY_CONFIG.alloyCostOverrides[unit.id] ?? ECONOMY_CONFIG.alloyCostByClass[unit.shipClass] ?? 0;
+  const alloys = Math.round(rawAlloys * FACTION_BALANCE[unit.faction].alloyMult * escalationMult);
   return { credits, alloys, escalationMult };
 }
 
@@ -337,5 +368,6 @@ export function computeTravelDurationFromDistance(worldDistance: number): number
 export function getFactionLabelShort(faction: FactionId): string {
   if (faction === 'thanaric') return 'Thanaric';
   if (faction === 'xyntaria') return 'Xyntaria';
+  if (faction === 'dronos') return 'Dronos';
   return 'Vanati';
 }

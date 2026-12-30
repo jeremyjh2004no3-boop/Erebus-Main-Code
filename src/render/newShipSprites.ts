@@ -81,7 +81,8 @@ function drawFactionRoundel(
     ctx.translate(x, yy);
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fillStyle = faction === 'thanaric' ? '#3a110e' : faction === 'xyntaria' ? '#082c1a' : '#1b2838';
+    ctx.fillStyle =
+      faction === 'thanaric' ? '#3a110e' : faction === 'xyntaria' ? '#082c1a' : faction === 'dronos' ? '#1e2228' : '#1b2838';
     ctx.fill();
     ctx.strokeStyle = p.trim;
     ctx.lineWidth = Math.max(0.7, r * 0.16);
@@ -109,6 +110,15 @@ function drawFactionRoundel(
       }
       ctx.closePath();
       ctx.fillStyle = p.accent;
+      ctx.fill();
+    } else if (faction === 'dronos') {
+      // Industrial gear-crossbar stencil
+      ctx.fillStyle = p.trim;
+      ctx.fillRect(-r * 0.58, -r * 0.16, r * 1.16, r * 0.32);
+      ctx.fillRect(-r * 0.16, -r * 0.58, r * 0.32, r * 1.16);
+      ctx.fillStyle = '#1e2228';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
       ctx.fill();
     } else {
       // Vanati Republic twin chevron
@@ -427,6 +437,45 @@ export function paintNewOrCommandShip(
     ctx.fillStyle = p.bridgeGlass;
     ctx.fill();
     ctx.restore();
+    return true;
+  }
+
+  if (k === 'dronos_command_ship') {
+    h.drawThrusters(
+      ctx,
+      [
+        [-L * 0.88, -W * 0.30, 4.0],
+        [-L * 0.90, W * 0.16, 4.2],
+        [-L * 0.84, W * 0.62, 3.2],
+      ],
+      p.engine,
+      p.hullDark,
+    );
+    // Asymmetrical industrial slab barge hull
+    ctx.beginPath();
+    ctx.moveTo(L * 0.94, -W * 0.36);
+    ctx.lineTo(L * 0.96, W * 0.18);
+    ctx.lineTo(L * 0.48, W * 0.44);
+    ctx.lineTo(L * 0.34, W * 0.82);
+    ctx.lineTo(-L * 0.82, W * 0.78);
+    ctx.lineTo(-L * 0.92, -W * 0.48);
+    ctx.lineTo(-L * 0.18, -W * 0.62);
+    ctx.lineTo(L * 0.42, -W * 0.46);
+    ctx.closePath();
+    ctx.fillStyle = h.makeHullGrad(ctx, W, p);
+    ctx.fill();
+    h.applyMetallicShade(ctx, L, W, p);
+    h.strokeCrispEdge(ctx, p, 1.15);
+    drawHullStripe(ctx, L * 0.82, -W * 0.08, -L * 0.78, -W * 0.08, 3.2, p.trim, false);
+    drawHullStripe(ctx, L * 0.24, W * 0.60, -L * 0.72, W * 0.60, 2.2, p.accent, false);
+    drawFactionRoundel(ctx, L * 0.22, -W * 0.18, Math.min(6.4, W * 0.2), p, 'dronos', false);
+    drawHullStamp(ctx, 'SIG-01', -L * 0.42, -W * 0.18, W * 0.14, p.window);
+    // Offset signal mast & gantry housing
+    ctx.fillStyle = p.hullDark;
+    ctx.fillRect(-L * 0.34, W * 0.14, L * 0.44, W * 0.34);
+    ctx.strokeStyle = p.trim;
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(-L * 0.34, W * 0.14, L * 0.44, W * 0.34);
     return true;
   }
 

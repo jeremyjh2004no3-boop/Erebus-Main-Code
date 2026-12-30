@@ -21,6 +21,7 @@ import {
 } from './galaxyFleetFormation';
 import { CONCEPT_SHIP_BUILDERS, getConceptShipTurretDeckY, type HeroBuilderKit } from './conceptShipModels';
 import { XYNTARIA_SHIP_BUILDERS, getXyntariaShipTurretDeckY } from './xyntariaShipModels';
+import { DRONOS_SHIP_BUILDERS, getDronosShipTurretDeckY } from './dronosShipModels';
 import { COMMAND_SHIP_BUILDERS, getCommandShipTurretDeckY } from './commandShipModels';
 
 export interface ShipTurretRig {
@@ -86,52 +87,53 @@ function getFactionMaterials(faction: FactionId): FactionMaterialPack {
 
   const isThanaric = faction === 'thanaric';
   const isXyntaria = faction === 'xyntaria';
+  const isDronos = faction === 'dronos';
   const hull = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x626b78 : isXyntaria ? 0x26543a : 0xcad3de,
+    color: isThanaric ? 0x626b78 : isXyntaria ? 0x26543a : isDronos ? 0x525a63 : 0xcad3de,
     map: hullMaps.albedoMap,
     bumpMap: hullMaps.bumpMap,
-    bumpScale: 0.46,
+    bumpScale: isDronos ? 0.56 : 0.46,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: isThanaric ? 0.90 : isXyntaria ? 0.86 : 0.86,
-    metalness: isThanaric ? 0.48 : isXyntaria ? 0.34 : 0.28,
+    roughness: isThanaric ? 0.90 : isXyntaria ? 0.86 : isDronos ? 0.94 : 0.86,
+    metalness: isThanaric ? 0.48 : isXyntaria ? 0.34 : isDronos ? 0.56 : 0.28,
   });
   hull.userData.shared = true;
 
   const hullDark = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x2b313c : isXyntaria ? 0x162b20 : 0x3b4757,
+    color: isThanaric ? 0x2b313c : isXyntaria ? 0x162b20 : isDronos ? 0x272c33 : 0x3b4757,
     map: hullMaps.albedoMap,
     bumpMap: hullMaps.bumpMap,
-    bumpScale: 0.36,
+    bumpScale: isDronos ? 0.44 : 0.36,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: 0.88,
-    metalness: 0.52,
+    roughness: isDronos ? 0.92 : 0.88,
+    metalness: isDronos ? 0.62 : 0.52,
   });
   hullDark.userData.shared = true;
 
   const accent = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x992b24 : isXyntaria ? 0x166534 : 0x244263,
+    color: isThanaric ? 0x992b24 : isXyntaria ? 0x166534 : isDronos ? 0xea6c24 : 0x244263,
     bumpMap: hullMaps.bumpMap,
     bumpScale: 0.28,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: 0.82,
-    metalness: 0.32,
+    roughness: isDronos ? 0.78 : 0.82,
+    metalness: isDronos ? 0.24 : 0.32,
   });
   accent.userData.shared = true;
 
   const trim = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0xd4a84f : isXyntaria ? 0x34d399 : 0x72c2e8,
+    color: isThanaric ? 0xd4a84f : isXyntaria ? 0x34d399 : isDronos ? 0x7c858e : 0x72c2e8,
     bumpMap: hullMaps.bumpMap,
     bumpScale: 0.16,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: 0.62,
-    metalness: isThanaric ? 0.68 : isXyntaria ? 0.54 : 0.48,
-    emissive: isThanaric ? 0x2a1803 : isXyntaria ? 0x064e3b : 0x082a3d,
+    roughness: isDronos ? 0.76 : 0.62,
+    metalness: isThanaric ? 0.68 : isXyntaria ? 0.54 : isDronos ? 0.64 : 0.48,
+    emissive: isThanaric ? 0x2a1803 : isXyntaria ? 0x064e3b : isDronos ? 0x291103 : 0x082a3d,
     emissiveIntensity: 0.18,
   });
   trim.userData.shared = true;
 
   const deck = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x171b22 : isXyntaria ? 0x12221a : 0x1c2531,
+    color: isThanaric ? 0x171b22 : isXyntaria ? 0x12221a : isDronos ? 0x1d2126 : 0x1c2531,
     bumpMap: hullMaps.bumpMap,
     bumpScale: 0.22,
     roughnessMap: hullMaps.roughnessMap,
@@ -142,19 +144,19 @@ function getFactionMaterials(faction: FactionId): FactionMaterialPack {
 
   // Selective HDR emissives (> 1.05 threshold triggers tight bloom strictly on glows, zero muddy fog)
   const windowGlow = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(isThanaric ? 0xf2be6e : isXyntaria ? 0x86efac : 0x82d4f5).multiplyScalar(1.25),
+    color: new THREE.Color(isThanaric ? 0xf2be6e : isXyntaria ? 0x86efac : isDronos ? 0xff9a3c : 0x82d4f5).multiplyScalar(1.25),
     toneMapped: false,
   });
   windowGlow.userData.shared = true;
 
   const engineGlow = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(isThanaric ? 0xff822e : isXyntaria ? 0x4ade80 : 0x3eb8ff).multiplyScalar(1.65),
+    color: new THREE.Color(isThanaric ? 0xff822e : isXyntaria ? 0x4ade80 : isDronos ? 0xff7b1c : 0x3eb8ff).multiplyScalar(1.65),
     toneMapped: false,
   });
   engineGlow.userData.shared = true;
 
   const energyAccent = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(isThanaric ? 0xeb9834 : isXyntaria ? 0x34d399 : 0x3cb4eb).multiplyScalar(1.38),
+    color: new THREE.Color(isThanaric ? 0xeb9834 : isXyntaria ? 0x34d399 : isDronos ? 0xfb923c : 0x3cb4eb).multiplyScalar(1.38),
     toneMapped: false,
   });
   energyAccent.userData.shared = true;
@@ -165,26 +167,26 @@ function getFactionMaterials(faction: FactionId): FactionMaterialPack {
   });
   empGlow.userData.shared = true;
 
-  const shieldColor = isThanaric ? 0xf5a847 : isXyntaria ? 0x6ee7b7 : 0x38bdf8;
+  const shieldColor = isThanaric ? 0xf5a847 : isXyntaria ? 0x6ee7b7 : isDronos ? 0xf59e42 : 0x38bdf8;
 
   const cockpit = new THREE.MeshPhysicalMaterial({
-    color: isThanaric ? 0x1d1614 : isXyntaria ? 0x0e2a1f : 0x10273b,
+    color: isThanaric ? 0x1d1614 : isXyntaria ? 0x0e2a1f : isDronos ? 0x21140d : 0x10273b,
     roughness: 0.22,
     metalness: 0.28,
     clearcoat: 0.55,
     clearcoatRoughness: 0.24,
-    emissive: isThanaric ? 0x421a06 : isXyntaria ? 0x065f46 : 0x0a486b,
+    emissive: isThanaric ? 0x421a06 : isXyntaria ? 0x065f46 : isDronos ? 0x6e2b04 : 0x0a486b,
     emissiveIntensity: 0.34,
   });
   cockpit.userData.shared = true;
 
   const turretMetal = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x4e5764 : isXyntaria ? 0x355e48 : 0x7a8a9c,
+    color: isThanaric ? 0x4e5764 : isXyntaria ? 0x355e48 : isDronos ? 0x3d434a : 0x7a8a9c,
     bumpMap: hullMaps.bumpMap,
     bumpScale: 0.22,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: 0.78,
-    metalness: 0.54,
+    roughness: isDronos ? 0.84 : 0.78,
+    metalness: isDronos ? 0.62 : 0.54,
   });
   turretMetal.userData.shared = true;
 
@@ -226,11 +228,14 @@ function getPlumeConeGeo(): THREE.BufferGeometry {
 function createAfterburnerMaterial(faction: FactionId, isCore: boolean): THREE.ShaderMaterial {
   const isThanaric = faction === 'thanaric';
   const isXyntaria = faction === 'xyntaria';
-  const coreHex = isCore ? 0xffffff : isThanaric ? 0xffd27a : isXyntaria ? 0xbbf7d0 : 0xccf4ff;
+  const isDronos = faction === 'dronos';
+  const coreHex = isCore ? 0xffffff : isThanaric ? 0xffd27a : isXyntaria ? 0xbbf7d0 : isDronos ? 0xffd49a : 0xccf4ff;
   const plumeHex = isThanaric
     ? (isCore ? 0xffaa38 : 0xff4c18)
     : isXyntaria
     ? (isCore ? 0x4ade80 : 0x16a34a)
+    : isDronos
+    ? (isCore ? 0xfb923c : 0xc2410c)
     : (isCore ? 0x62d8ff : 0x0c78ff);
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -3797,7 +3802,7 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
   else if (unitId === 'hornet') buildHornetCorvette(rawUnit, body, mats, engineGlows);
   else if (unitId === 'ghost') buildGhostCorvette(rawUnit, body, mats, engineGlows);
   else if (unitId === 'mantis') buildMantisCorvette(rawUnit, body, mats, engineGlows);
-  else if (XYNTARIA_SHIP_BUILDERS[unitId] || COMMAND_SHIP_BUILDERS[unitId] || CONCEPT_SHIP_BUILDERS[unitId]) {
+  else if (DRONOS_SHIP_BUILDERS[unitId] || XYNTARIA_SHIP_BUILDERS[unitId] || COMMAND_SHIP_BUILDERS[unitId] || CONCEPT_SHIP_BUILDERS[unitId]) {
     const decalFac: DecalFaction = faction;
     const heroKit: HeroBuilderKit = {
       addEngine: (parent, x, y, z, r, len) => addEngineNozzle(parent, x, y, z, r, len, mats, engineGlows),
@@ -3822,7 +3827,9 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       getHullId: (code, sublabel) => getHullNumberTexture(code, decalFac, sublabel),
       getRunwayTex: (bayCode = '01') => getCarrierRunwayTexture(decalFac, bayCode),
     };
-    if (XYNTARIA_SHIP_BUILDERS[unitId]) {
+    if (DRONOS_SHIP_BUILDERS[unitId]) {
+      DRONOS_SHIP_BUILDERS[unitId](rawUnit, body, mats, engineGlows, heroKit);
+    } else if (XYNTARIA_SHIP_BUILDERS[unitId]) {
       XYNTARIA_SHIP_BUILDERS[unitId](rawUnit, body, mats, engineGlows, heroKit);
     } else if (COMMAND_SHIP_BUILDERS[unitId]) {
       COMMAND_SHIP_BUILDERS[unitId](rawUnit, body, mats, heroKit);
@@ -3835,6 +3842,7 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
   // Mount real rotating 3D turrets matching unit.hardpoints (in body's unscaled local space)
   const conceptTurretY =
     getCommandShipTurretDeckY(unitId) ??
+    getDronosShipTurretDeckY(unitId) ??
     getXyntariaShipTurretDeckY(unitId) ??
     getConceptShipTurretDeckY(unitId);
   const baseTurretY =
@@ -3951,7 +3959,8 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       unitId === 'revered' ||
       Boolean(COMMAND_SHIP_BUILDERS[unitId]) ||
       Boolean(CONCEPT_SHIP_BUILDERS[unitId]) ||
-      faction === 'xyntaria';
+      faction === 'xyntaria' ||
+      faction === 'dronos';
     if (!heroWithDecals && unit.shipClass !== 'base' && unit.shipClass !== 'structure') {
       const dFac: DecalFaction = faction;
       const roleCrest = getShipRoleEmblemTexture(getHullRole(unitId), dFac);
@@ -4301,7 +4310,7 @@ export function getMergedFighterGeometry(unitId: string): {
     color: 0xffffff,
     vertexColors: true,
     roughness: 0.68,
-    metalness: unit.faction === 'thanaric' ? 0.36 : unit.faction === 'xyntaria' ? 0.28 : 0.22,
+    metalness: unit.faction === 'thanaric' ? 0.36 : unit.faction === 'xyntaria' ? 0.28 : unit.faction === 'dronos' ? 0.56 : 0.22,
   });
   const entry = { hullGeo: merged, mat };
   mergedFighterCache.set(unitId, entry);
@@ -4531,7 +4540,7 @@ export function buildGalaxyFleetCluster(
   // Subtle faction-colored tactical command base ring under larger fleets (4+ ships)
   if (layout.totalCount >= 4) {
     const ringCol =
-      faction === 'thanaric' ? 0xd9aa4a : faction === 'xyntaria' ? 0x34d399 : 0x38bdf8;
+      faction === 'thanaric' ? 0xd9aa4a : faction === 'xyntaria' ? 0x34d399 : faction === 'dronos' ? 0xea6c24 : 0x38bdf8;
     const ringOuter = Math.max(3.2, layout.formationRadius * 1.02);
     const ringInner = Math.max(2.9, ringOuter - Math.min(0.45, 0.22 + layout.formationRadius * 0.015));
     const ringGeo = new THREE.RingGeometry(ringInner, ringOuter, 48);

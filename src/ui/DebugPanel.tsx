@@ -48,11 +48,11 @@ export function DebugPanel({
         )}
       </div>
 
-      <div className="grid grid-cols-3 border-b border-slate-800">
+      <div className="grid grid-cols-4 border-b border-slate-800">
         <button
           type="button"
           onClick={() => setFaction('thanaric')}
-          className={`py-1.5 text-[11px] uppercase tracking-wider cursor-pointer ${
+          className={`py-1.5 text-[10px] uppercase tracking-wider cursor-pointer ${
             faction === 'thanaric' ? 'bg-red-900/60 text-amber-200 font-semibold' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
@@ -61,7 +61,7 @@ export function DebugPanel({
         <button
           type="button"
           onClick={() => setFaction('xyntaria')}
-          className={`py-1.5 text-[11px] uppercase tracking-wider cursor-pointer ${
+          className={`py-1.5 text-[10px] uppercase tracking-wider cursor-pointer ${
             faction === 'xyntaria' ? 'bg-emerald-900/60 text-emerald-200 font-semibold' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
@@ -70,11 +70,20 @@ export function DebugPanel({
         <button
           type="button"
           onClick={() => setFaction('vanati')}
-          className={`py-1.5 text-[11px] uppercase tracking-wider cursor-pointer ${
+          className={`py-1.5 text-[10px] uppercase tracking-wider cursor-pointer ${
             faction === 'vanati' ? 'bg-sky-900/60 text-sky-200 font-semibold' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           Vanati
+        </button>
+        <button
+          type="button"
+          onClick={() => setFaction('dronos')}
+          className={`py-1.5 text-[10px] uppercase tracking-wider cursor-pointer ${
+            faction === 'dronos' ? 'bg-orange-900/60 text-orange-200 font-semibold' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Dronos
         </button>
       </div>
 
@@ -84,7 +93,9 @@ export function DebugPanel({
             key={u.id}
             type="button"
             onClick={() => {
-              audio.playUiClick(faction === 'thanaric' ? 520 : faction === 'xyntaria' ? 600 : 680);
+              audio.playUiClick(
+                faction === 'thanaric' ? 520 : faction === 'xyntaria' ? 600 : faction === 'dronos' ? 460 : 680,
+              );
               onSpawnUnit(u.id, faction);
             }}
             className="w-full text-left px-2 py-1.5 hover:bg-slate-800/80 border border-transparent hover:border-slate-600/60 flex items-center justify-between cursor-pointer"

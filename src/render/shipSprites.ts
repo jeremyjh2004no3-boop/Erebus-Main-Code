@@ -272,6 +272,22 @@ function getPalette(faction: FactionId): Palette {
       bridgeGlass: '#6ee7b7',
     };
   }
+  if (faction === 'dronos') {
+    return {
+      hullLight: '#6b737d',
+      hullMid: '#4f565e',
+      hullDark: '#272c33',
+      plateLight: '#ea6c24',
+      plateDark: '#9a3412',
+      trim: '#ea6c24',
+      accent: '#fb923c',
+      window: '#fed7aa',
+      engine: '#ff8c2b',
+      rim: 'rgba(253, 186, 116, 0.36)',
+      seam: 'rgba(14, 16, 19, 0.82)',
+      bridgeGlass: '#ff923b',
+    };
+  }
   return {
     hullLight: '#eef3f8',
     hullMid: '#bac8d8',
@@ -516,9 +532,55 @@ function paintUnit(ctx: CanvasRenderingContext2D, def: UnitDef): void {
     return;
   }
 
-  if (k === 'defense_station_thanaric' || k === 'defense_station_vanati' || k === 'defense_station_xyntaria') {
+  if (k === 'dronos_base') {
     const grad = makeHullGrad(ctx, W, p);
-    const arms = k === 'defense_station_thanaric' ? 4 : 6;
+    // Asymmetrical industrial foundry ring with welded barge docks
+    for (let i = 0; i < 5; i++) {
+      ctx.save();
+      ctx.rotate((i * Math.PI * 2) / 5 + 0.18);
+      const ext = i % 2 === 0 ? 0.94 : 0.76;
+      ctx.fillStyle = grad;
+      ctx.fillRect(14, -13, L * ext - 14, 26);
+      ctx.strokeStyle = p.seam;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(14, -13, L * ext - 14, 26);
+      ctx.fillStyle = p.trim;
+      ctx.fillRect(L * (ext - 0.18), -13, 8, 26);
+      drawDeckTurretDot(ctx, L * 0.48, 0, 3.2, p, false);
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, L * 0.62, 0, Math.PI * 2);
+    ctx.strokeStyle = p.hullDark;
+    ctx.lineWidth = 12;
+    ctx.stroke();
+    ctx.strokeStyle = p.trim;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = p.hullDark;
+    ctx.fillRect(-L * 0.34, -L * 0.28, L * 0.68, L * 0.56);
+    ctx.strokeStyle = p.trim;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(-L * 0.34, -L * 0.28, L * 0.68, L * 0.56);
+    const dg = ctx.createRadialGradient(0, 0, 2, 0, 0, L * 0.18);
+    dg.addColorStop(0, '#fff7ed');
+    dg.addColorStop(0.5, '#ea6c24');
+    dg.addColorStop(1, '#431407');
+    ctx.fillStyle = dg;
+    ctx.beginPath();
+    ctx.arc(0, 0, L * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (
+    k === 'defense_station_thanaric' ||
+    k === 'defense_station_vanati' ||
+    k === 'defense_station_xyntaria' ||
+    k === 'defense_station_dronos'
+  ) {
+    const grad = makeHullGrad(ctx, W, p);
+    const arms = k === 'defense_station_thanaric' ? 4 : k === 'defense_station_dronos' ? 5 : 6;
     for (let i = 0; i < arms; i++) {
       ctx.save();
       ctx.rotate((i * Math.PI * 2) / arms);
@@ -547,6 +609,61 @@ function paintUnit(ctx: CanvasRenderingContext2D, def: UnitDef): void {
     ctx.arc(0, 0, L * 0.19, 0, Math.PI * 2);
     ctx.fillStyle = p.engine;
     ctx.fill();
+    return;
+  }
+
+  if (def.faction === 'dronos' && k !== 'dronos_command_ship') {
+    const grad = makeHullGrad(ctx, W, p);
+    // Asymmetrical industrial hull generator for all 30 Dronos combat vessels
+    if (k === 'car_28_forge') {
+      drawThrusters(ctx, [[-L * 0.90, -W * 0.32, 3.8], [-L * 0.90, W * 0.18, 4.2]], p.engine, p.hullDark);
+      ctx.fillStyle = grad;
+      ctx.fillRect(-L * 0.88, -W * 0.62, L * 1.78, W * 1.24);
+      ctx.fillStyle = '#23272c';
+      ctx.fillRect(-L * 0.84, -W * 0.44, L * 1.66, W * 0.68);
+      ctx.fillStyle = p.trim;
+      ctx.fillRect(-L * 0.84, -W * 0.46, L * 1.66, 3);
+      ctx.fillRect(-L * 0.84, W * 0.22, L * 1.66, 3);
+      for (let x = -L * 0.68; x < L * 0.68; x += 12) {
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillRect(x, -W * 0.12, 6, 2);
+      }
+      // Offset starboard foundry island
+      ctx.fillStyle = p.hullDark;
+      ctx.fillRect(-L * 0.32, W * 0.28, L * 0.56, W * 0.32);
+      ctx.strokeStyle = p.trim;
+      ctx.strokeRect(-L * 0.32, W * 0.28, L * 0.56, W * 0.32);
+      return;
+    }
+    const thCount = def.isStarfighter ? 1 : def.shipClass === 'capital' ? 4 : def.shipClass === 'cruiser' ? 3 : 2;
+    const ths: [number, number, number][] = [];
+    for (let i = 0; i < thCount; i++) {
+      const f = thCount === 1 ? 0 : (i / (thCount - 1)) * 1.1 - 0.55;
+      ths.push([-L * 0.86, W * f * 0.72, def.isStarfighter ? 2.0 : 3.2]);
+    }
+    drawThrusters(ctx, ths, p.engine, p.hullDark);
+    ctx.beginPath();
+    ctx.moveTo(L * 0.94, -W * 0.38);
+    ctx.lineTo(L * 0.96, W * 0.16);
+    ctx.lineTo(L * 0.46, W * 0.48);
+    ctx.lineTo(L * 0.28, W * 0.84);
+    ctx.lineTo(-L * 0.84, W * 0.74);
+    ctx.lineTo(-L * 0.92, -W * 0.52);
+    ctx.lineTo(-L * 0.22, -W * 0.68);
+    ctx.lineTo(L * 0.40, -W * 0.50);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    applyMetallicShade(ctx, L, W, p);
+    strokeCrispEdge(ctx, p, 1.0);
+    // Hazard safety-orange industrial collar bands
+    ctx.fillStyle = p.trim;
+    ctx.fillRect(L * 0.28, -W * 0.44, L * 0.22, W * 0.64);
+    ctx.fillRect(-L * 0.58, -W * 0.48, L * 0.16, W * 1.12);
+    if (!def.isStarfighter) {
+      drawDeckTurretDot(ctx, L * 0.10, -W * 0.14, 2.8, p, false);
+      drawWindowStrip(ctx, [[-L * 0.14, W * 0.34, 8, 1.4]], p.window, false);
+    }
     return;
   }
 
@@ -1796,6 +1913,9 @@ export function renderShipPreview(
     bg.addColorStop(1, 'rgba(6, 9, 15, 0)');
   } else if (def.faction === 'xyntaria') {
     bg.addColorStop(0, 'rgba(34, 197, 94, 0.22)');
+    bg.addColorStop(1, 'rgba(6, 9, 15, 0)');
+  } else if (def.faction === 'dronos') {
+    bg.addColorStop(0, 'rgba(234, 108, 36, 0.24)');
     bg.addColorStop(1, 'rgba(6, 9, 15, 0)');
   } else {
     bg.addColorStop(0, 'rgba(56, 189, 248, 0.2)');

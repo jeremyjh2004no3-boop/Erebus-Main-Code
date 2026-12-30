@@ -30,6 +30,7 @@ function makeFactionRecord<T>(factory: () => T): Record<FactionId, T> {
     thanaric: factory(),
     vanati: factory(),
     xyntaria: factory(),
+    dronos: factory(),
   };
 }
 import {
@@ -40,9 +41,7 @@ import {
   canMoveFleetAlongLane,
   canonicalLaneKey,
   checkCampaignWinner,
-  computeFleetSiegeSpeedMult,
   computeSectorVisibility,
-  computeSiegeDurationSec,
   countOwnedAndQueuedUnit,
   getBlockadedLanes,
   isEnemyFleetVisible,
@@ -153,13 +152,16 @@ export function createInitialCampaign(
     const isThanaricHome = s.id === 'thanaric_prime';
     const isVanatiHome = s.id === 'vanati_prime';
     const isXyntariaHome = s.id === 'xyntaria_prime';
+    const isDronosHome = s.id === 'dronos_prime';
     const owner: FactionId | null = isThanaricHome
       ? 'thanaric'
       : isVanatiHome
         ? 'vanati'
         : isXyntariaHome
           ? 'xyntaria'
-          : null;
+          : isDronosHome
+            ? 'dronos'
+            : null;
     sectors[s.id] = {
       id: s.id,
       owner,
@@ -167,18 +169,21 @@ export function createInitialCampaign(
         thanaric: isThanaricHome || SECTOR_BY_ID['thanaric_prime'].neighbors.includes(s.id),
         vanati: isVanatiHome || SECTOR_BY_ID['vanati_prime'].neighbors.includes(s.id),
         xyntaria: isXyntariaHome || (SECTOR_BY_ID['xyntaria_prime']?.neighbors.includes(s.id) ?? false),
+        dronos: isDronosHome || (SECTOR_BY_ID['dronos_prime']?.neighbors.includes(s.id) ?? false),
       },
-      structures: isThanaricHome || isVanatiHome || isXyntariaHome ? ['mining_station'] : [],
+      structures: isThanaricHome || isVanatiHome || isXyntariaHome || isDronosHome ? ['mining_station'] : [],
       captureProgress: 0,
       capturingFaction: null,
-      hasBase: isThanaricHome || isVanatiHome || isXyntariaHome,
+      hasBase: isThanaricHome || isVanatiHome || isXyntariaHome || isDronosHome,
       baseUnitId: isThanaricHome
         ? 'thanaric_base'
         : isVanatiHome
           ? 'vanati_base'
           : isXyntariaHome
             ? 'xyntaria_base'
-            : null,
+            : isDronosHome
+              ? 'dronos_base'
+              : null,
       baseHpRatio: 1,
     };
   }
@@ -209,6 +214,7 @@ export function createInitialCampaign(
   const defT = getDefaultAdmiralId('thanaric', 0);
   const defV = getDefaultAdmiralId('vanati', 0);
   const defX = getDefaultAdmiralId('xyntaria', 0);
+  const defD = getDefaultAdmiralId('dronos', 0);
 
   const fleets: StrategicFleet[] = [
     {
@@ -250,6 +256,19 @@ export function createInitialCampaign(
       admiralId: defX,
       admiralIds: [defX],
     },
+    {
+      id: uid('flt_d'),
+      faction: 'dronos',
+      sectorId: 'dronos_prime',
+      ships: buildFleetShips('dronos', defD),
+      originSectorId: null,
+      movingToSectorId: null,
+      travelProgress: 0,
+      travelDuration: 6.0,
+      patrolMoonId: null,
+      admiralId: defD,
+      admiralIds: [defD],
+    },
   ];
 
   const homeSectorId =
@@ -257,7 +276,9 @@ export function createInitialCampaign(
       ? 'thanaric_prime'
       : playerFaction === 'xyntaria'
         ? 'xyntaria_prime'
-        : 'vanati_prime';
+        : playerFaction === 'dronos'
+          ? 'dronos_prime'
+          : 'vanati_prime';
 
   return {
     difficulty,
@@ -292,6 +313,7 @@ export function createInitialCampaign(
       thanaric: [defT],
       vanati: [defV],
       xyntaria: [defX],
+      dronos: [defD],
     },
   };
 }
@@ -327,10 +349,11 @@ export function loadCampaignFromStorage(): CampaignState | null {
         const exploredByT = s.neighbors.some((nb) => parsed.sectors[nb]?.owner === 'thanaric');
         const exploredByV = s.neighbors.some((nb) => parsed.sectors[nb]?.owner === 'vanati');
         const exploredByX = s.neighbors.some((nb) => parsed.sectors[nb]?.owner === 'xyntaria');
+        const exploredByD = s.neighbors.some((nb) => parsed.sectors[nb]?.owner === 'dronos');
         parsed.sectors[s.id] = {
           id: s.id,
           owner: null,
-          exploredBy: { thanaric: exploredByT, vanati: exploredByV, xyntaria: exploredByX },
+          exploredBy: { thanaric: exploredByT, vanati: exploredByV, xyntaria: exploredByX, dronos: exploredByD },
           structures: [],
           captureProgress: 0,
           capturingFaction: null,
@@ -340,9 +363,14 @@ export function loadCampaignFromStorage(): CampaignState | null {
         };
       } else {
         if (!parsed.sectors[s.id].exploredBy) {
-          parsed.sectors[s.id].exploredBy = { thanaric: false, vanati: false, xyntaria: false };
-        } else if (parsed.sectors[s.id].exploredBy.xyntaria === undefined) {
-          parsed.sectors[s.id].exploredBy.xyntaria = false;
+          parsed.sectors[s.id].exploredBy = { thanaric: false, vanati: false, xyntaria: false, dronos: false };
+        } else {
+          if (parsed.sectors[s.id].exploredBy.xyntaria === undefined) {
+            parsed.sectors[s.id].exploredBy.xyntaria = false;
+          }
+          if (parsed.sectors[s.id].exploredBy.dronos === undefined) {
+            parsed.sectors[s.id].exploredBy.dronos = false;
+          }
         }
       }
     }
@@ -701,7 +729,9 @@ export function queueResearch(state: CampaignState, faction: FactionId, research
       ? 'thanaric_prime'
       : faction === 'xyntaria'
         ? 'xyntaria_prime'
-        : 'vanati_prime';
+        : faction === 'dronos'
+          ? 'dronos_prime'
+          : 'vanati_prime';
   state.credits[faction] -= node.creditCost;
   state.alloys[faction] = (state.alloys[faction] ?? 0) - node.alloyCost;
   state.buildQueues[faction].push({
@@ -838,7 +868,7 @@ export function buildAlloyCorvette(
   }
   const cost = ECONOMY_CONFIG.alloyActions.corvetteFabricateCost;
   if ((state.alloys?.[faction] ?? 0) < cost) return `Need ${cost} Al.`;
-  const unitId = faction === 'thanaric' ? 'sentinel' : faction === 'xyntaria' ? 'swift' : 'wasp';
+  const unitId = faction === 'thanaric' ? 'sentinel' : faction === 'xyntaria' ? 'swift' : faction === 'dronos' ? 'crv_03_sentry' : 'wasp';
   const def = UNITS[unitId];
   if (!def) return 'Corvette blueprint unavailable.';
   const supply = ECONOMY_CONFIG.supplyOverrides[unitId] ?? def.fleetSupply;
@@ -1286,12 +1316,8 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
     const remaining = [];
     for (const item of q) {
       const isCapUnit = item.kind === 'unit' && UNITS[item.targetId] && isCapitalShip(UNITS[item.targetId]);
-      const itemSec = item.sectorId ? state.sectors[item.sectorId] : null;
-      const blockedBySiege = Boolean(itemSec?.isBesieged && (item.kind === 'unit' || item.kind === 'structure'));
       const slotKey = isCapUnit ? `cap:${item.sectorId}` : item.kind;
-      const canTick =
-        !blockedBySiege &&
-        (isCapUnit ? !activeCapFacilities.has(slotKey) : !activeKinds.has(item.kind));
+      const canTick = isCapUnit ? !activeCapFacilities.has(slotKey) : !activeKinds.has(item.kind);
 
       if (canTick) {
         if (isCapUnit) activeCapFacilities.add(slotKey);
@@ -1453,6 +1479,7 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
         const powB = Math.max(10, Math.round(fleetPowerCalc(fleetB)));
         const nameA = SECTOR_BY_ID[aOrig]?.name ?? aOrig;
         const nameB = SECTOR_BY_ID[aDest]?.name ?? aDest;
+        const powTot = Math.max(1, powA + powB);
         const battle: ActiveAiBattle = {
           id: uid('aib'),
           kind: 'deep_space',
@@ -1468,8 +1495,8 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
           initialPowerB: powB,
           currentPowerA: powA,
           currentPowerB: powB,
-          progress: 0,
-          durationSec: 22,
+          progress: Math.round((Math.max(powA, powB) / powTot) * 100),
+          durationSec: 30,
           elapsedSec: 0,
           hasPlayerSide: fleetA.faction === state.playerFaction,
         };
@@ -1577,6 +1604,7 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
       thanaric: state.fleets.find((f) => f.faction === 'thanaric' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
       vanati: state.fleets.find((f) => f.faction === 'vanati' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
       xyntaria: state.fleets.find((f) => f.faction === 'xyntaria' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
+      dronos: state.fleets.find((f) => f.faction === 'dronos' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
     };
 
     const presentFactions = FACTION_IDS.filter((f) => {
@@ -1585,12 +1613,20 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
     });
 
     if (presentFactions.length >= 2) {
+      const existingBattle = state.activeAiBattles?.find(
+        (b) => b.kind === 'sector' && b.sectorId === secDef.id
+      );
       const pFleetHere = fleetByFaction[state.playerFaction];
       const manualPlayerInvolved =
         presentFactions.includes(state.playerFaction) &&
         (!pFleetHere || !pFleetHere.delegated || sec.owner === state.playerFaction);
 
       if (manualPlayerInvolved) {
+        // Player fleet physically arrived at an ongoing AI vs AI battle -> intervene cleanly!
+        if (existingBattle && pFleetHere && !pFleetHere.delegated) {
+          joinAiBattle(state, existingBattle.id);
+          return { autoSaved: false };
+        }
         const enemyFac =
           presentFactions.find((f) => f !== state.playerFaction && Boolean(fleetByFaction[f])) ??
           presentFactions.find((f) => f !== state.playerFaction)!;
@@ -1602,9 +1638,6 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
       }
 
       // Skip if an active live AI battle is already running in this sector
-      const existingBattle = state.activeAiBattles?.find(
-        (b) => b.kind === 'sector' && b.sectorId === secDef.id
-      );
       if (existingBattle) {
         continue;
       }
@@ -1626,6 +1659,7 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
       const facB = presentFactions.find((f) => f !== facA)!;
       const powA = powerForSide(facA);
       const powB = powerForSide(facB);
+      const tot = Math.max(1, powA + powB);
       const battle: ActiveAiBattle = {
         id: uid('aib'),
         kind: 'sector',
@@ -1639,8 +1673,8 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
         initialPowerB: powB,
         currentPowerA: powA,
         currentPowerB: powB,
-        progress: 0,
-        durationSec: 26,
+        progress: Math.round((Math.max(powA, powB) / tot) * 100),
+        durationSec: 30,
         elapsedSec: 0,
         hasPlayerSide: facA === state.playerFaction,
       };
@@ -1656,17 +1690,18 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
     }
 
     const solo: FactionId | null = FACTION_IDS.find((f) => Boolean(fleetByFaction[f])) ?? null;
-    const soloFleet = solo ? fleetByFaction[solo] : undefined;
 
-    // NEUTRAL PLANETS: brief hold capture, NO siege
-    if (sec.owner === null) {
-      sec.isBesieged = false;
-      sec.siegeProgress = 0;
-      sec.siegeFaction = null;
+    // Unified planet capture (neutral & undefended enemy planets capture the exact same way:
+    // hover a fleet in orbit; enemy fleets arriving trigger battle to challenge capture)
+    sec.isBesieged = false;
+    sec.siegeProgress = 0;
+    sec.siegeFaction = null;
+    if (solo && solo !== sec.owner) {
+      const prevOwner = sec.owner;
       const cap = stepSectorCapture(
         sec.captureProgress,
         sec.capturingFaction,
-        sec.owner,
+        null,
         solo,
         dt * (12 / Math.max(8, BATTLE_CONFIG.siege.neutralCaptureTime))
       );
@@ -1675,73 +1710,29 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
       if (cap.captured && cap.owner) {
         sec.owner = cap.owner;
         sec.structures = [];
+        sec.hasBase = false;
+        sec.baseUnitId = null;
+        sec.captureProgress = 0;
+        sec.capturingFaction = null;
         sec.exploredBy[cap.owner] = true;
         for (const nb of secDef.neighbors) state.sectors[nb].exploredBy[cap.owner] = true;
         transferPlanetMoons(state, secDef.id, cap.owner);
+        if (prevOwner !== null) {
+          pushAlert(
+            state,
+            'info',
+            `${FACTIONS[cap.owner].shortName} captured ${secDef.name} from ${FACTIONS[prevOwner].shortName}!`,
+            { sectorId: secDef.id, ttl: 10 }
+          );
+        }
       }
-      continue;
-    }
-
-    // HOSTILE PLANETS: require a planetary siege (2-6 min map time; heavy warships speed it up)
-    if (solo && solo !== sec.owner && soloFleet) {
-      const wasBesieged = Boolean(sec.isBesieged);
-      sec.isBesieged = true;
-      sec.siegeFaction = solo;
-      sec.siegeDurationSec = computeSiegeDurationSec(sec);
-      if (!wasBesieged && sec.owner === state.playerFaction) {
-        pushAlert(state, 'siege_started', `${secDef.name} is under planetary siege!`, {
-          sectorId: secDef.id,
-          ttl: 18,
-        });
-        audio.playSiegeAlarm();
-      }
-      const speedMult = computeFleetSiegeSpeedMult(soloFleet.ships);
-      const rate = (100 / Math.max(60, sec.siegeDurationSec)) * speedMult;
-      sec.siegeProgress = Math.min(100, (sec.siegeProgress ?? 0) + rate * dt);
-      sec.captureProgress = sec.siegeProgress;
-      sec.capturingFaction = solo;
-
-      if (sec.siegeProgress >= 100) {
-        const oldOwner = sec.owner;
-        sec.owner = solo;
-        sec.structures = [];
-        sec.hasBase = false;
-        sec.baseUnitId = null;
-        sec.isBesieged = false;
-        sec.siegeProgress = 0;
-        sec.siegeFaction = null;
-        sec.captureProgress = 0;
+    } else if (sec.captureProgress > 0) {
+      sec.captureProgress = Math.max(0, sec.captureProgress - BATTLE_CONFIG.siege.recoveryRatePerSec * 2 * dt);
+      if (sec.captureProgress <= 0) {
         sec.capturingFaction = null;
-        sec.exploredBy[solo] = true;
-        for (const nb of secDef.neighbors) state.sectors[nb].exploredBy[solo] = true;
-        transferPlanetMoons(state, secDef.id, solo);
-        pushAlert(
-          state,
-          'info',
-          `${secDef.name} fell to siege (${oldOwner === state.playerFaction ? 'Lost' : 'Captured'})!`,
-          { sectorId: secDef.id, ttl: 12 }
-        );
       }
     } else {
-      // Attacker left or defeated — siege slowly recovers
-      if (sec.isBesieged && sec.owner === state.playerFaction) {
-        pushAlert(state, 'siege_relieved', `Siege of ${secDef.name} broken!`, {
-          sectorId: secDef.id,
-          ttl: 10,
-        });
-      }
-      sec.isBesieged = false;
-      if ((sec.siegeProgress ?? 0) > 0) {
-        sec.siegeProgress = Math.max(0, (sec.siegeProgress ?? 0) - BATTLE_CONFIG.siege.recoveryRatePerSec * dt);
-        sec.captureProgress = sec.siegeProgress;
-        if (sec.siegeProgress <= 0) {
-          sec.siegeFaction = null;
-          sec.capturingFaction = null;
-        }
-      } else {
-        sec.captureProgress = 0;
-        sec.capturingFaction = null;
-      }
+      sec.capturingFaction = null;
     }
   }
 
@@ -1916,7 +1907,9 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
           ? 'defense_station_thanaric'
           : faction === 'xyntaria'
             ? 'defense_station_xyntaria'
-            : 'defense_station_vanati';
+            : faction === 'dronos'
+              ? 'defense_station_dronos'
+              : 'defense_station_vanati';
       for (let i = 0; i < defCount; i++) {
         sim.spawnShip(
           stationUnitId,
@@ -2030,7 +2023,9 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
           ? ['vigil', 'bastion', 'halberd', 'centurion', 'vindicator']
           : fac === 'xyntaria'
             ? ['swift', 'sentry', 'watcher', 'concrete', 'concord']
-            : ['vector', 'eclipse', 'crescendo', 'aegis', 'alpha'];
+            : fac === 'dronos'
+              ? ['crv_03_sentry', 'crv_04_striker', 'frg_05_lance', 'frg_06_gunship', 'frg_09_volley']
+              : ['vector', 'eclipse', 'crescendo', 'aegis', 'alpha'];
       const neighborShipCount = Math.round(
         friendlyNeighbors.length * BATTLE_CONFIG.reinforcements.bonusPerFriendlyNeighbor +
           localMoons.length * BATTLE_CONFIG.reinforcements.bonusPerMoon
@@ -2175,33 +2170,48 @@ export function buildDeepSpaceBattle(
 }
 
 /**
- * Steps all ongoing Mount & Blade-style AI vs AI battles on the Galaxy Map,
- * gradually updating their power balance bars and finalizing outcomes once complete.
+ * Steps all ongoing Mount & Blade-style AI vs AI battles on the Galaxy Map.
+ * Both sides deal real Lanchester-weighted attrition according to their live balance of power;
+ * once one side's power drops to 0 (the dominant power balance % hits 100%), the battle ends.
  */
-function stepActiveAiBattles(state: CampaignState, dt: number): void {
+export function stepActiveAiBattles(state: CampaignState, dt: number): void {
   if (!state.activeAiBattles || state.activeAiBattles.length === 0) return;
   const remaining: ActiveAiBattle[] = [];
   for (const b of state.activeAiBattles) {
     b.elapsedSec += dt;
-    b.progress = Math.min(100, (b.elapsedSec / Math.max(4, b.durationSec)) * 100);
 
-    const totalInit = Math.max(1, b.initialPowerA + b.initialPowerB);
-    const ratioA = b.initialPowerA / totalInit;
-    const ratioB = b.initialPowerB / totalInit;
-    const jitter = Math.sin(b.elapsedSec * 2.1 + b.initialPowerA * 0.03) * 0.035;
-    const dpsA = b.currentPowerA * (0.048 + ratioA * 0.045 + jitter);
-    const dpsB = b.currentPowerB * (0.048 + ratioB * 0.045 - jitter);
+    const totalNow = Math.max(1, b.currentPowerA + b.currentPowerB);
+    const shareA = b.currentPowerA / totalNow;
+    const shareB = b.currentPowerB / totalNow;
+    const swing = Math.sin(b.elapsedSec * 1.45 + b.initialPowerA * 0.17) * 0.018;
+    const effA = Math.max(0.03, shareA + swing);
+    const effB = Math.max(0.03, shareB - swing);
 
-    b.currentPowerA = Math.max(0, b.currentPowerA - dpsB * dt);
-    b.currentPowerB = Math.max(0, b.currentPowerB - dpsA * dt);
+    // Lanchester-weighted attrition: stronger force steadily snowballs the power balance to 100%
+    const rate = 0.085;
+    const lossB = b.currentPowerA * rate * (0.65 + effA * 2.1) * dt;
+    const lossA = b.currentPowerB * rate * (0.65 + effB * 2.1) * dt;
+    b.currentPowerA = Math.max(0, b.currentPowerA - lossA);
+    b.currentPowerB = Math.max(0, b.currentPowerB - lossB);
 
-    if (b.progress >= 100 || b.currentPowerA <= 1 || b.currentPowerB <= 1) {
+    const nextTotal = b.currentPowerA + b.currentPowerB;
+    const domShare = nextTotal > 0 ? Math.max(b.currentPowerA, b.currentPowerB) / nextTotal : 1;
+    b.progress = Math.max(0, Math.min(100, Math.round(domShare * 100)));
+
+    if (b.progress >= 100 || b.currentPowerA <= 0.5 || b.currentPowerB <= 0.5) {
       const aWon = b.currentPowerA >= b.currentPowerB;
+      if (aWon) {
+        b.currentPowerB = 0;
+        b.progress = 100;
+      } else {
+        b.currentPowerA = 0;
+        b.progress = 100;
+      }
       const winFac = aWon ? b.factionA : b.factionB;
       const loseFac = aWon ? b.factionB : b.factionA;
       const winInit = Math.max(1, aWon ? b.initialPowerA : b.initialPowerB);
-      const loseInit = Math.max(1, aWon ? b.initialPowerB : b.initialPowerA);
-      const lossFrac = Math.min(0.72, (loseInit / winInit) * 0.56);
+      const winRem = Math.max(0, aWon ? b.currentPowerA : b.currentPowerB);
+      const lossFrac = Math.max(0, Math.min(0.82, 1 - winRem / winInit));
 
       const winFleet = state.fleets.find((f) => f.id === (aWon ? b.fleetIdA : b.fleetIdB));
       const loseFleet = state.fleets.find((f) => f.id === (aWon ? b.fleetIdB : b.fleetIdA));
@@ -2209,8 +2219,8 @@ function stepActiveAiBattles(state: CampaignState, dt: number): void {
         const keep = Math.max(1, Math.round(winFleet.ships.length * (1 - lossFrac)));
         winFleet.ships = winFleet.ships.slice(0, keep).map((s) => ({
           ...s,
-          hullRatio: Math.max(0.28, s.hullRatio * (1 - lossFrac * 0.45)),
-          armorRatio: Math.max(0.18, s.armorRatio * (1 - lossFrac * 0.55)),
+          hullRatio: Math.max(0.24, s.hullRatio * (1 - lossFrac * 0.45)),
+          armorRatio: Math.max(0.15, s.armorRatio * (1 - lossFrac * 0.55)),
         }));
       }
       if (loseFleet) {
@@ -2222,17 +2232,13 @@ function stepActiveAiBattles(state: CampaignState, dt: number): void {
         if (sec && sec.owner === loseFac) {
           sec.structures = sec.structures.filter((st) => st !== 'defense_station');
           if (sec.hasBase) {
-            sec.baseHpRatio = Math.max(0, sec.baseHpRatio - 0.35);
+            sec.baseHpRatio = Math.max(0, sec.baseHpRatio - 0.5);
             if (sec.baseHpRatio <= 0.05) {
               sec.hasBase = false;
               sec.baseUnitId = null;
-              sec.owner = winFac;
-              transferPlanetMoons(state, b.sectorId, winFac);
             }
-          } else {
-            sec.owner = winFac;
-            transferPlanetMoons(state, b.sectorId, winFac);
           }
+          // After clearing defenders, surviving winner can hover to capture the sector normally
         }
       }
 
@@ -2250,13 +2256,112 @@ function stepActiveAiBattles(state: CampaignState, dt: number): void {
 }
 
 /**
- * Lets the player intervene in an ongoing Mount & Blade AI vs AI battle.
- * - If a delegated friendly Admiral fleet is involved, joins that battle directly.
- * - If two enemy AI factions are fighting, launches a 1v1v1 THREE-WAY battle on an expanded map!
+ * Finds the next hyperlane hop from `fromSectorId` toward `toSectorId` using BFS.
+ */
+export function findNextHopToSector(
+  state: CampaignState,
+  faction: FactionId,
+  fromSectorId: string,
+  toSectorId: string
+): string | null {
+  if (fromSectorId === toSectorId) return null;
+  const visited = new Set<string>([fromSectorId]);
+  const queue: { id: string; firstHop: string }[] = [];
+  const startDef = SECTOR_BY_ID[fromSectorId];
+  if (!startDef) return null;
+
+  for (const nb of startDef.neighbors) {
+    if (!canMoveFleetAlongLane(state, faction, fromSectorId, nb).allowed) continue;
+    if (nb === toSectorId) return nb;
+    visited.add(nb);
+    queue.push({ id: nb, firstHop: nb });
+  }
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const curDef = SECTOR_BY_ID[cur.id];
+    if (!curDef) continue;
+    for (const nb of curDef.neighbors) {
+      if (visited.has(nb)) continue;
+      if (nb === toSectorId) return cur.firstHop;
+      if (state.sectors[nb]?.owner === faction || state.sectors[nb]?.exploredBy?.[faction]) {
+        visited.add(nb);
+        queue.push({ id: nb, firstHop: cur.firstHop });
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Dispatches a player fleet along the hyperlane network toward an ongoing AI vs AI battle
+ * so the player genuinely intervenes by reinforcing the sector (no teleporting).
+ */
+export function dispatchFleetToAiBattle(
+  state: CampaignState,
+  battleId: string,
+  preferredFleetId?: string | null
+): { error: string | null; fleetId?: string; nextHopName?: string; arrived?: boolean } {
+  const b = (state.activeAiBattles ?? []).find((x) => x.id === battleId);
+  if (!b) return { error: 'That battle has already ended.' };
+
+  const pf = state.playerFaction;
+  const targetSectorId = b.sectorId;
+  const eligible = state.fleets.filter(
+    (f) => f.faction === pf && !f.delegated && !f.movingToSectorId && f.ships.length > 0
+  );
+  if (eligible.length === 0) {
+    return { error: 'No available manual fleet to send.' };
+  }
+
+  // If a manual player fleet is already at the battle sector, join immediately!
+  const onSite =
+    (preferredFleetId ? eligible.find((f) => f.id === preferredFleetId && f.sectorId === targetSectorId) : null) ??
+    eligible.find((f) => f.sectorId === targetSectorId);
+  if (onSite) {
+    state.selectedFleetId = onSite.id;
+    const err = joinAiBattle(state, battleId);
+    return { error: err, fleetId: onSite.id, arrived: true };
+  }
+
+  // Otherwise choose preferred fleet if valid, else closest eligible fleet
+  const preferred = preferredFleetId ? eligible.find((f) => f.id === preferredFleetId) : null;
+  const chosen =
+    preferred ??
+    [...eligible].sort(
+      (a, bF) =>
+        getSectorDistance(a.sectorId, targetSectorId) - getSectorDistance(bF.sectorId, targetSectorId)
+    )[0];
+
+  const nextHop = findNextHopToSector(state, pf, chosen.sectorId, targetSectorId);
+  if (!nextHop) {
+    return { error: 'No open hyperlane route to that battle from your available fleets.' };
+  }
+  const err = moveFleetToSector(state, chosen.id, nextHop);
+  if (err) return { error: err };
+  state.selectedFleetId = chosen.id;
+  return {
+    error: null,
+    fleetId: chosen.id,
+    nextHopName: SECTOR_BY_ID[nextHop]?.name ?? nextHop,
+    arrived: false,
+  };
+}
+
+/**
+ * Lets the player intervene in an ongoing Mount & Blade AI vs AI battle
+ * ONLY once a manual player fleet is actually present in the battle sector.
  */
 export function joinAiBattle(state: CampaignState, battleId: string): string | null {
   const b = (state.activeAiBattles ?? []).find((x) => x.id === battleId);
   if (!b) return 'That battle has already ended.';
+
+  const hasFleetOnSite = state.fleets.some(
+    (f) => f.faction === state.playerFaction && f.sectorId === b.sectorId && !f.movingToSectorId && f.ships.length > 0 && !f.delegated
+  );
+  if (!hasFleetOnSite) {
+    return `Send a fleet to ${b.label} first to intervene.`;
+  }
 
   state.pendingBattleAiBattleId = b.id;
   if (b.hasPlayerSide) {
@@ -2275,7 +2380,7 @@ export function joinAiBattle(state: CampaignState, battleId: string): string | n
     return null;
   }
 
-  // Enemy AI vs Enemy AI -> Player crashes the party for a 1v1v1 battle on a bigger map!
+  // Enemy AI vs Enemy AI -> Player reinforces into a 1v1v1 battle on a bigger map!
   state.pendingBattleKind = 'three_way';
   state.pendingBattleSectorId = b.sectorId;
   state.pendingBattleEnemyFaction = b.factionA;

@@ -79,8 +79,17 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
   const totalDone = allNodes.filter((n) => completed.includes(n.id)).length;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2 sm:p-3" role="dialog" aria-modal="true" aria-label="Tech Tree">
-      <div className="w-full max-w-[1180px] max-h-[92dvh] flex flex-col border border-slate-700 bg-[#090f19] text-slate-100 shadow-2xl rounded-lg overflow-hidden">
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2 sm:p-3"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tech Tree"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[1180px] max-h-[92dvh] flex flex-col border border-slate-700 bg-[#090f19] text-slate-100 shadow-2xl rounded-lg overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-3 border-b border-slate-800 shrink-0 bg-[#0c1422]">
           <div>
@@ -90,7 +99,9 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
                   ? 'text-amber-300'
                   : pf === 'xyntaria'
                     ? 'text-emerald-300'
-                    : 'text-sky-300'
+                    : pf === 'dronos'
+                      ? 'text-orange-300'
+                      : 'text-sky-300'
               }`}
             >
               {FACTIONS[pf].shortName} Doctrine &amp; Tech Tree

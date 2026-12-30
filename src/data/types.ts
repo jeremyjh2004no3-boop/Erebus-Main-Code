@@ -1,4 +1,4 @@
-export type FactionId = 'thanaric' | 'vanati' | 'xyntaria';
+export type FactionId = 'thanaric' | 'vanati' | 'xyntaria' | 'dronos';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 

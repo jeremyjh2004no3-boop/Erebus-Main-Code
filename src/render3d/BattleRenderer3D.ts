@@ -138,13 +138,15 @@ function getFactionIconTexture(faction: FactionId, isCapital: boolean): THREE.Ca
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const ctx = c.getContext('2d')!;
-  const col = faction === 'thanaric' ? '#f59e0b' : faction === 'xyntaria' ? '#34d399' : '#38bdf8';
+  const col = faction === 'thanaric' ? '#f59e0b' : faction === 'xyntaria' ? '#34d399' : faction === 'dronos' ? '#ea6c24' : '#38bdf8';
   ctx.strokeStyle = col;
   ctx.fillStyle =
     faction === 'thanaric'
       ? 'rgba(180,45,35,0.88)'
       : faction === 'xyntaria'
       ? 'rgba(22,101,52,0.88)'
+      : faction === 'dronos'
+      ? 'rgba(82,90,99,0.9)'
       : 'rgba(12,115,175,0.88)';
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -1021,7 +1023,7 @@ export class BattleRenderer3D {
       let hasStorm = true;
       if (sid === 'thanaric_prime' || sid === 'scarlet_bastion') { archetype = 'fortified_world'; hasRing = false; dualRing = false; hasStorm = false; }
       else if (sid === 'xyntaria_prime') { archetype = 'verdant_world'; hasRing = false; dualRing = false; hasStorm = false; }
-      else if (sid === 'vanati_prime' || sid === 'valerion_forge' || sid === 'rust_haven' || sid === 'kepler_ridge') { archetype = 'industrial_world'; hasRing = false; dualRing = false; hasStorm = false; }
+      else if (sid === 'vanati_prime' || sid === 'dronos_prime' || sid === 'valerion_forge' || sid === 'rust_haven' || sid === 'kepler_ridge') { archetype = 'industrial_world'; hasRing = false; dualRing = false; hasStorm = false; }
       else if (sid === 'obsidian_maw' || sid === 'cinder_spire' || sid === 'marrow_vault' || sid === 'orion_trench' || sid === 'ember_cradle' || sid === 'abyssal_shelf') { archetype = 'broken_planet'; hasRing = false; dualRing = false; hasStorm = false; }
       else if (sid === 'kestrel_belt' || sid === 'talon_drift' || sid === 'stygian_belt' || sid === 'quartz_chain') { archetype = 'asteroid_belt'; hasRing = false; dualRing = false; hasStorm = false; }
       else if (sid === 'voss_relay') { archetype = 'ice_world'; hasRing = true; dualRing = true; hasStorm = false; }
@@ -1602,7 +1604,7 @@ export class BattleRenderer3D {
       if (!entry) {
         const model = buildShipModel(s.unitId, s.faction);
         const selMat = new THREE.MeshBasicMaterial({
-          color: s.faction === 'thanaric' ? 0xf59e0b : s.faction === 'xyntaria' ? 0x22c55e : 0x38bdf8,
+          color: s.faction === 'thanaric' ? 0xf59e0b : s.faction === 'xyntaria' ? 0x22c55e : s.faction === 'dronos' ? 0xea6c24 : 0x38bdf8,
           transparent: true,
           opacity: 0.92,
           side: THREE.DoubleSide,
@@ -2028,9 +2030,10 @@ export class BattleRenderer3D {
 
       const isThan = s.faction === 'thanaric';
       const isXyn = s.faction === 'xyntaria';
-      const rCol = isThan ? 1.38 : isXyn ? 0.26 : 0.36;
-      const gCol = isThan ? 0.68 : isXyn ? 1.38 : 1.05;
-      const bCol = isThan ? 0.22 : isXyn ? 0.62 : 1.55;
+      const isDro = s.faction === 'dronos';
+      const rCol = isThan ? 1.38 : isXyn ? 0.26 : isDro ? 1.48 : 0.36;
+      const gCol = isThan ? 0.68 : isXyn ? 1.38 : isDro ? 0.56 : 1.05;
+      const bCol = isThan ? 0.22 : isXyn ? 0.62 : isDro ? 0.14 : 1.55;
       const boost = Math.min(1.25, 0.35 + (speedMag / Math.max(10, def.speed)) * 0.9);
 
       const lod = this.lodProfile;
@@ -2825,7 +2828,7 @@ export class BattleRenderer3D {
       ctx.fillRect(bx - 1, by - 1, bw + 2, barH + 1);
       let yy = by;
       if (s.maxShield > 0) {
-        ctx.fillStyle = s.faction === 'thanaric' ? '#f59e0b' : s.faction === 'xyntaria' ? '#34d399' : '#38bdf8';
+        ctx.fillStyle = s.faction === 'thanaric' ? '#f59e0b' : s.faction === 'xyntaria' ? '#34d399' : s.faction === 'dronos' ? '#ea6c24' : '#38bdf8';
         ctx.fillRect(bx, yy, bw * Math.max(0, s.shield / s.maxShield), 2.5);
         yy += 3;
       }

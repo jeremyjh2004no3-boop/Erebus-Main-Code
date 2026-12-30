@@ -499,7 +499,14 @@ export class BattleRenderer {
     // Selection ring
     if (s.selected) {
       ctx.save();
-      ctx.strokeStyle = s.faction === 'thanaric' ? '#f5c45e' : s.faction === 'xyntaria' ? '#22c55e' : '#38bdf8';
+      ctx.strokeStyle =
+        s.faction === 'thanaric'
+          ? '#f5c45e'
+          : s.faction === 'xyntaria'
+            ? '#22c55e'
+            : s.faction === 'dronos'
+              ? '#ea6c24'
+              : '#38bdf8';
       ctx.lineWidth = 1.6 / Math.max(0.55, zoom);
       ctx.beginPath();
       ctx.arc(s.x, s.y, def.radius + 7, 0, Math.PI * 2);
@@ -589,7 +596,14 @@ export class BattleRenderer {
       ctx.rotate(t.angle - s.angle);
       const sz = w.turretSize;
       // Turret housing
-      ctx.fillStyle = s.faction === 'thanaric' ? '#4a505c' : s.faction === 'xyntaria' ? '#1e3a2f' : '#cbd5e1';
+      ctx.fillStyle =
+        s.faction === 'thanaric'
+          ? '#4a505c'
+          : s.faction === 'xyntaria'
+            ? '#1e3a2f'
+            : s.faction === 'dronos'
+              ? '#525a63'
+              : '#cbd5e1';
       ctx.beginPath();
       ctx.arc(0, 0, sz * 0.72, 0, Math.PI * 2);
       ctx.fill();
@@ -598,7 +612,14 @@ export class BattleRenderer {
       ctx.stroke();
       // Twin barrels with recoil
       const rx = -t.recoil * 0.6;
-      ctx.fillStyle = s.faction === 'thanaric' ? '#d9aa4a' : s.faction === 'xyntaria' ? '#34d399' : '#38bdf8';
+      ctx.fillStyle =
+        s.faction === 'thanaric'
+          ? '#d9aa4a'
+          : s.faction === 'xyntaria'
+            ? '#34d399'
+            : s.faction === 'dronos'
+              ? '#ea6c24'
+              : '#38bdf8';
       if (sz >= 5) {
         ctx.fillRect(rx, -sz * 0.34, sz * 1.45, sz * 0.24);
         ctx.fillRect(rx, sz * 0.1, sz * 1.45, sz * 0.24);
@@ -755,6 +776,8 @@ export class BattleRenderer {
         ? '#ef4444'
         : s.faction === 'xyntaria'
         ? '#22c55e'
+        : s.faction === 'dronos'
+        ? '#ea6c24'
         : '#38bdf8';
       const r = def.shipClass === 'base' ? 4.5 : def.shipClass === 'capital' ? 3 : def.isStarfighter ? 1.1 : 2;
       ctx.fillRect(s.x * sx - r / 2, s.y * sy - r / 2, r, r);

@@ -44,6 +44,7 @@ import {
   buyAlloysWithCredits,
   captureMoonOrder,
   combineFleetsInSector,
+  dispatchFleetToAiBattle,
   findAvailableAdmiralFleet,
   fortifySectorWithAlloys,
   getFacilityCapitalSlotCount,
@@ -70,7 +71,6 @@ import {
   calculateFactionIncomeBreakdown,
   calculateFactionStorageCaps,
   canMoveFleetAlongLane,
-  computeFleetSiegeSpeedMult,
   computeSectorVisibility,
   countOwnedAndQueuedUnit,
   getBlockadedLanes,
@@ -101,6 +101,7 @@ import type { CommsMessage } from '../engine/comms';
 interface GalaxyViewProps {
   campaign: CampaignState;
   paused: boolean;
+  battlePrepOpen?: boolean;
   commsMessage: CommsMessage | null;
   commsEnabled: boolean;
   sensorsEnabled: boolean;
@@ -119,6 +120,7 @@ type RoleFilter = 'all' | 'capital' | 'cruiser' | 'frigate' | 'corvette';
 export function GalaxyView({
   campaign,
   paused,
+  battlePrepOpen = false,
   commsMessage,
   commsEnabled,
   sensorsEnabled,
@@ -184,7 +186,9 @@ export function GalaxyView({
       ? 'thanaric_prime'
       : pf === 'xyntaria'
         ? 'xyntaria_prime'
-        : 'vanati_prime';
+        : pf === 'dronos'
+          ? 'dronos_prime'
+          : 'vanati_prime';
   const selectedSecDef =
     (campaign.selectedSectorId ? SECTOR_BY_ID[campaign.selectedSectorId] : null) ??
     SECTOR_BY_ID[fallbackSectorId];
@@ -210,7 +214,6 @@ export function GalaxyView({
     selectedSec.owner === pf && (selectedSec.hasBase || selectedSec.structures.includes('orbital_shipyard'));
   const canRecruitAdmiralsHere =
     selectedSec.owner === pf &&
-    !selectedSec.isBesieged &&
     (selectedSec.hasBase || selectedSec.structures.includes('military_academy'));
   const capSlots = canBuildShipsHere
     ? getFacilityCapitalSlotCount(campaign, pf, selectedSecDef.id)
@@ -391,26 +394,55 @@ export function GalaxyView({
   // Escape closes modals, cancels targeting, deselects fleet/planet, or falls through to Pause Menu
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (showTechTree) {
-          e.stopPropagation();
-          setShowTechTree(false);
-        } else if (targetingFleetIdRef.current) {
-          e.stopPropagation();
-          setTargetingFleetId(null);
-          setPreviewDestId(null);
-          notify('Move order cancelled.');
-        } else if (campaign.selectedFleetId || planetPanelOpen) {
-          e.stopPropagation();
-          campaign.selectedFleetId = null;
-          setPlanetPanelOpen(false);
-          onCampaignChange();
-        }
+      if (e.key !== 'Escape') return;
+      if (battlePrepOpen) return;
+      if (showAlloyMarket) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowAlloyMarket(false);
+      } else if (showRecruitModal) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowRecruitModal(false);
+      } else if (showTechTree) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowTechTree(false);
+      } else if (openAiBattleId) {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpenAiBattleId(null);
+      } else if (targetingFleetIdRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        setTargetingFleetId(null);
+        setPreviewDestId(null);
+        notify('Move order cancelled.');
+      } else if (showSplitList) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowSplitList(false);
+      } else if (campaign.selectedFleetId || planetPanelOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        campaign.selectedFleetId = null;
+        setPlanetPanelOpen(false);
+        onCampaignChange();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [showTechTree, planetPanelOpen, campaign, onCampaignChange]);
+  }, [
+    battlePrepOpen,
+    showAlloyMarket,
+    showRecruitModal,
+    showTechTree,
+    openAiBattleId,
+    showSplitList,
+    planetPanelOpen,
+    campaign,
+    onCampaignChange,
+  ]);
 
   // Mount Three.js 3D Galaxy Map once per view lifetime
   useEffect(() => {
@@ -421,7 +453,7 @@ export function GalaxyView({
       for (const l of labels) {
         const node = labelElsRef.current[l.id];
         if (!node) continue;
-        const hasBadge = l.playerShips > 0 || l.enemyShips > 0 || l.hasRaidedMoon || l.incomingEnemy || l.isBesieged;
+        const hasBadge = l.playerShips > 0 || l.enemyShips > 0 || l.hasRaidedMoon || l.incomingEnemy;
         if (!l.visible || (!l.showName && !hasBadge)) {
           node.style.opacity = '0';
           node.style.pointerEvents = 'none';
@@ -463,10 +495,6 @@ export function GalaxyView({
             if (l.blockedReason) {
               metaEl.textContent = `Blocked: ${l.blockedReason}`;
               metaEl.style.color = '#fca5a5';
-            } else if (l.isBesieged) {
-              const sEta = l.siegeEtaSec !== null ? `${Math.floor(l.siegeEtaSec / 60)}:${Math.floor(l.siegeEtaSec % 60).toString().padStart(2, '0')}` : '—';
-              metaEl.textContent = `SIEGE ${Math.round(l.siegeProgress)}% (${sEta})`;
-              metaEl.style.color = '#fdba74';
             } else {
               metaEl.style.color = '';
               metaEl.textContent = l.explored
@@ -489,9 +517,9 @@ export function GalaxyView({
         }
         const warnEl = node.querySelector('[data-lbl-warn]') as HTMLElement | null;
         if (warnEl) {
-          const showWarn = l.hasRaidedMoon || l.incomingEnemy || l.isBesieged;
+          const showWarn = l.hasRaidedMoon || l.incomingEnemy;
           warnEl.style.display = showWarn ? 'inline-block' : 'none';
-          warnEl.textContent = l.isBesieged ? 'SIEGE' : l.incomingEnemy ? '!' : 'R';
+          warnEl.textContent = l.incomingEnemy ? '!' : 'R';
         }
       }
     };
@@ -635,7 +663,9 @@ export function GalaxyView({
       ? 'hud-scan-thanaric'
       : pf === 'xyntaria'
         ? 'hud-scan-xyntaria'
-        : 'hud-scan-vanati';
+        : pf === 'dronos'
+          ? 'hud-scan-dronos'
+          : 'hud-scan-vanati';
   const commsAnim = useAnimatedPresence(commsEnabled ? commsMessage : null, 220);
   const fleetAnim = useAnimatedPresence(selectedFleet, 220);
   const feedbackAnim = useAnimatedPresence(feedback, 220);
@@ -820,7 +850,9 @@ export function GalaxyView({
                         ? 'bg-[#b8322a]'
                         : pf === 'xyntaria'
                           ? 'bg-[#166534]'
-                          : 'bg-[#0284c7]'
+                          : pf === 'dronos'
+                            ? 'bg-[#c2410c]'
+                            : 'bg-[#0284c7]'
                     }`}
                   />
                   <span
@@ -853,12 +885,21 @@ export function GalaxyView({
 
             {/* Mount & Blade-style floating live AI vs AI battle power bars */}
             {(campaign.activeAiBattles ?? []).map((b) => {
-              const colA = b.factionA === 'thanaric' ? '#dc2626' : b.factionA === 'xyntaria' ? '#16a34a' : '#0284c7';
-              const colB = b.factionB === 'thanaric' ? '#dc2626' : b.factionB === 'xyntaria' ? '#16a34a' : '#0284c7';
-              const tot = Math.max(1, b.currentPowerA + b.currentPowerB);
-              const pctA = Math.max(1, Math.min(99, Math.round((b.currentPowerA / tot) * 100)));
+              const colA =
+                b.factionA === 'thanaric' ? '#dc2626' : b.factionA === 'xyntaria' ? '#16a34a' : b.factionA === 'dronos' ? '#ea6c24' : '#0284c7';
+              const colB =
+                b.factionB === 'thanaric' ? '#dc2626' : b.factionB === 'xyntaria' ? '#16a34a' : b.factionB === 'dronos' ? '#ea6c24' : '#0284c7';
+              const tot = Math.max(0.001, b.currentPowerA + b.currentPowerB);
+              const pctA = Math.max(0, Math.min(100, Math.round((b.currentPowerA / tot) * 100)));
               const pctB = 100 - pctA;
+              const domPct = Math.max(pctA, pctB);
               const isOpen = openAiBattleId === b.id;
+              const hasFleetOnSite = campaign.fleets.some(
+                (f) => f.faction === pf && f.sectorId === b.sectorId && !f.movingToSectorId && f.ships.length > 0 && !f.delegated
+              );
+              const enRouteFleet = campaign.fleets.find(
+                (f) => f.faction === pf && f.movingToSectorId === b.sectorId && f.ships.length > 0
+              );
               return (
                 <div
                   key={b.id}
@@ -872,7 +913,7 @@ export function GalaxyView({
                   {isOpen && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="mb-1.5 w-[212px] border border-amber-400/70 bg-[#060c18]/95 px-2.5 py-2 shadow-2xl text-[10px] space-y-1.5"
+                      className="mb-1.5 w-[228px] border border-amber-400/70 bg-[#060c18]/95 px-2.5 py-2 shadow-2xl text-[10px] space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span className="font-bold uppercase tracking-wider text-amber-300 truncate">
@@ -892,28 +933,58 @@ export function GalaxyView({
                         <span>{FACTIONS[b.factionA].shortName} {pctA}%</span>
                         <span>{FACTIONS[b.factionB].shortName} {pctB}%</span>
                       </div>
+                      <div className="text-[9px] text-slate-400 leading-snug">
+                        {hasFleetOnSite
+                          ? 'Your fleet is in the sector and ready to reinforce.'
+                          : enRouteFleet
+                            ? 'A friendly fleet is en route to intervene.'
+                            : 'Battle ends when power balance hits 100%. Send a fleet to support.'}
+                      </div>
                       <div className="flex items-center gap-1.5 pt-0.5">
                         <button
                           type="button"
                           data-testid={`intervene-ai-battle-${b.id}`}
+                          disabled={Boolean(enRouteFleet && !hasFleetOnSite)}
                           onClick={() => {
                             audio.playOrderConfirm();
-                            const err = joinAiBattle(campaign, b.id);
-                            if (err) {
-                              notify(err);
+                            if (hasFleetOnSite) {
+                              const err = joinAiBattle(campaign, b.id);
+                              if (err) {
+                                notify(err);
+                              } else {
+                                setOpenAiBattleId(null);
+                                saveCampaignToStorage(campaign);
+                                onCampaignChange();
+                                if (campaign.pendingBattleSectorId && onLaunchBattle) {
+                                  onLaunchBattle(campaign.pendingBattleSectorId);
+                                }
+                              }
                             } else {
-                              setOpenAiBattleId(null);
-                              saveCampaignToStorage(campaign);
-                              onCampaignChange();
-                              if (campaign.pendingBattleSectorId && onLaunchBattle) {
-                                onLaunchBattle(campaign.pendingBattleSectorId);
+                              const res = dispatchFleetToAiBattle(campaign, b.id, campaign.selectedFleetId);
+                              if (res.error) {
+                                notify(res.error);
+                              } else {
+                                setOpenAiBattleId(null);
+                                saveCampaignToStorage(campaign);
+                                onCampaignChange();
+                                if (res.arrived && campaign.pendingBattleSectorId && onLaunchBattle) {
+                                  onLaunchBattle(campaign.pendingBattleSectorId);
+                                } else {
+                                  notify(`Fleet dispatched toward ${res.nextHopName ?? b.label} to intervene.`);
+                                }
                               }
                             }
                           }}
-                          className="flex-1 py-1 px-2 text-[10px] font-bold uppercase tracking-wider bg-amber-500/25 border border-amber-400 text-amber-100 hover:bg-amber-500/40 cursor-pointer flex items-center justify-center gap-1"
+                          className="flex-1 py-1 px-2 text-[10px] font-bold uppercase tracking-wider bg-amber-500/25 border border-amber-400 text-amber-100 hover:bg-amber-500/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1"
                         >
                           <Swords className="w-3 h-3" />
-                          {b.hasPlayerSide ? 'Intervene' : 'Join 1v1v1'}
+                          {hasFleetOnSite
+                            ? b.hasPlayerSide
+                              ? 'Join Battle'
+                              : 'Join 1v1v1'
+                            : enRouteFleet
+                              ? 'Fleet En Route'
+                              : 'Send Fleet'}
                         </button>
                         <button
                           type="button"
@@ -924,7 +995,7 @@ export function GalaxyView({
                           }}
                           className="py-1 px-2 text-[10px] uppercase tracking-wider border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 cursor-pointer"
                         >
-                          Leave
+                          Close
                         </button>
                       </div>
                     </div>
@@ -937,13 +1008,13 @@ export function GalaxyView({
                       audio.playUiClick(640);
                       setOpenAiBattleId((prev) => (prev === b.id ? null : b.id));
                     }}
-                    className="group cursor-pointer flex flex-col items-center bg-[#060b16]/90 border border-amber-400/75 hover:border-white px-2 py-1 shadow-lg min-w-[116px]"
+                    className="group cursor-pointer flex flex-col items-center bg-[#060b16]/90 border border-amber-400/75 hover:border-white px-2 py-1 shadow-lg min-w-[120px]"
                   >
                     <div className="w-full flex items-center justify-between gap-1.5 text-[8px] font-mono-hud font-bold uppercase leading-none mb-1">
                       <span data-btl-pct-a="" style={{ color: colA }}>{pctA}%</span>
                       <span className="inline-flex items-center gap-0.5 text-amber-200">
                         <Swords className="w-2.5 h-2.5" />
-                        <span data-btl-prog="">{Math.round((b.elapsedSec / Math.max(1, b.durationSec)) * 100)}%</span>
+                        <span data-btl-prog="">{domPct}%</span>
                       </span>
                       <span data-btl-pct-b="" style={{ color: colB }}>{pctB}%</span>
                     </div>
@@ -952,7 +1023,7 @@ export function GalaxyView({
                       <div data-btl-bar-b="" style={{ width: `${pctB}%`, backgroundColor: colB }} className="h-full transition-all duration-150" />
                     </div>
                     <div className="text-[7px] font-mono-hud uppercase tracking-wider text-slate-300 group-hover:text-amber-200 mt-0.5">
-                      {b.hasPlayerSide ? 'Intervene' : '1v1v1 Join'}
+                      {hasFleetOnSite ? 'Ready to Join' : enRouteFleet ? 'En Route' : 'Send Fleet'}
                     </div>
                   </button>
                 </div>
@@ -1138,7 +1209,6 @@ export function GalaxyView({
               !isDelegated &&
               !selectedFleet.movingToSectorId &&
               fleetSec?.owner === pf &&
-              !fleetSec?.isBesieged &&
               (fleetSec?.hasBase || fleetSec?.structures.includes('military_academy'));
 
             return (
@@ -1167,7 +1237,9 @@ export function GalaxyView({
                             ? 'border-orange-400/80 bg-orange-950/75 text-orange-200'
                             : pf === 'xyntaria'
                               ? 'border-lime-400/80 bg-lime-950/75 text-lime-200'
-                              : 'border-teal-400/80 bg-teal-950/75 text-teal-200'
+                              : pf === 'dronos'
+                                ? 'border-amber-400/80 bg-amber-950/75 text-amber-200'
+                                : 'border-teal-400/80 bg-teal-950/75 text-teal-200'
                         }`}
                       >
                         AUTO AI
@@ -1247,7 +1319,9 @@ export function GalaxyView({
                               ? 'border-orange-400 bg-orange-950/75 hover:bg-orange-900/80 text-orange-100'
                               : pf === 'xyntaria'
                                 ? 'border-lime-400 bg-lime-950/75 hover:bg-lime-900/80 text-lime-100'
-                                : 'border-teal-400 bg-teal-950/75 hover:bg-teal-900/80 text-teal-100'
+                                : pf === 'dronos'
+                                  ? 'border-amber-400 bg-amber-950/75 hover:bg-amber-900/80 text-amber-100'
+                                  : 'border-teal-400 bg-teal-950/75 hover:bg-teal-900/80 text-teal-100'
                           }`}
                         >
                           AI Active (Take Manual)
@@ -1692,7 +1766,9 @@ export function GalaxyView({
                                   ? 'bg-amber-400'
                                   : pf === 'xyntaria'
                                     ? 'bg-emerald-400'
-                                    : 'bg-sky-400'
+                                    : pf === 'dronos'
+                                      ? 'bg-orange-400'
+                                      : 'bg-sky-400'
                             }`}
                             style={{ width: `${pct}%` }}
                           />
@@ -1777,32 +1853,23 @@ export function GalaxyView({
               </div>
             )}
 
-            {/* Planetary Siege Progress Bar */}
-            {(selectedSec.isBesieged || (selectedSec.siegeProgress ?? 0) > 0) && (
-              <div className="mt-2.5 border border-orange-500/60 bg-orange-950/35 p-2 space-y-1">
-                <div className="flex items-center justify-between text-[10px] font-mono-hud uppercase tracking-wider text-orange-200">
-                  <span className="font-bold">{selectedSec.isBesieged ? 'Planetary Siege' : 'Siege Recovering'}</span>
-                  <span>{Math.round(selectedSec.siegeProgress ?? 0)}%</span>
+            {/* Unified Planet Capture Progress Bar (neutral & undefended enemy planets) */}
+            {selectedSec.captureProgress > 0 && selectedSec.capturingFaction && (
+              <div className="mt-2.5 border border-sky-500/60 bg-sky-950/30 p-2 space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono-hud uppercase tracking-wider text-sky-200">
+                  <span className="font-bold">
+                    {FACTIONS[selectedSec.capturingFaction].shortName} Capturing
+                  </span>
+                  <span>{Math.round(selectedSec.captureProgress)}%</span>
                 </div>
-                <div className="h-1.5 w-full bg-slate-900 border border-orange-900 overflow-hidden">
+                <div className="h-1.5 w-full bg-slate-900 border border-sky-900 overflow-hidden">
                   <div
-                    className="h-full bg-orange-400"
-                    style={{ width: `${Math.max(0, Math.min(100, selectedSec.siegeProgress ?? 0))}%` }}
+                    className="h-full bg-sky-400"
+                    style={{ width: `${Math.max(0, Math.min(100, selectedSec.captureProgress))}%` }}
                   />
                 </div>
-                <div className="text-[10px] text-orange-200/80 flex justify-between">
-                  <span>{selectedSec.isBesieged ? 'Income & production halted' : 'Defender clearing damage'}</span>
-                  {selectedSec.isBesieged && selectedSec.siegeDurationSec && (() => {
-                    const attacker = campaign.fleets.find(
-                      (f) => f.faction === selectedSec.siegeFaction && f.sectorId === selectedSecDef.id && !f.movingToSectorId && f.ships.length > 0
-                    );
-                    const mult = attacker ? computeFleetSiegeSpeedMult(attacker.ships) : 1;
-                    const rate = (100 / Math.max(60, selectedSec.siegeDurationSec)) * mult;
-                    const rem = Math.max(0, (100 - (selectedSec.siegeProgress ?? 0)) / Math.max(0.01, rate));
-                    const mm = Math.floor(rem / 60);
-                    const ss = Math.floor(rem % 60).toString().padStart(2, '0');
-                    return <span className="font-mono-hud">{mm}:{ss} left</span>;
-                  })()}
+                <div className="text-[10px] text-sky-200/80">
+                  Hold fleet in orbit to claim — enemy fleets can contest.
                 </div>
               </div>
             )}
@@ -2179,7 +2246,6 @@ export function GalaxyView({
                         type="button"
                         data-testid="alloy-build-corvette-btn"
                         disabled={
-                          selectedSec.isBesieged ||
                           (!selectedSec.hasBase && !selectedSec.structures.includes('orbital_shipyard')) ||
                           alloys < ECONOMY_CONFIG.alloyActions.corvetteFabricateCost
                         }
@@ -2202,8 +2268,7 @@ export function GalaxyView({
                         data-testid="alloy-fortify-base-btn"
                         disabled={
                           alloys < ECONOMY_CONFIG.alloyActions.fortifyBaseCost ||
-                          (!(selectedSec.hasBase && (selectedSec.baseHpRatio ?? 1) < 0.99) &&
-                            !(selectedSec.isBesieged && (selectedSec.siegeProgress ?? 0) > 0))
+                          !(selectedSec.hasBase && (selectedSec.baseHpRatio ?? 1) < 0.99)
                         }
                         onClick={() => {
                           const err = fortifySectorWithAlloys(campaign, pf, selectedSecDef.id);
@@ -2450,14 +2515,19 @@ export function GalaxyView({
       </AnimatedPanel>
 
       <AnimatedPanel open={showRecruitModal} direction="modal" exitMs={200} className="fixed inset-0 z-40 pointer-events-none">
-        <div className="fixed inset-0 flex items-center justify-center bg-black/75 p-4 pointer-events-auto" role="dialog" aria-modal="true" aria-label="Recruit Admiral">
+        <div
+          className="fixed inset-0 flex items-center justify-center bg-black/75 p-4 pointer-events-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Recruit Admiral"
+          onClick={() => setShowRecruitModal(false)}
+        >
           {(() => {
             const recruitSectorId = canRecruitAdmiralsHere
               ? selectedSecDef.id
               : selectedFleet &&
                   !selectedFleet.movingToSectorId &&
                   campaign.sectors[selectedFleet.sectorId]?.owner === pf &&
-                  !campaign.sectors[selectedFleet.sectorId]?.isBesieged &&
                   (campaign.sectors[selectedFleet.sectorId]?.hasBase ||
                     campaign.sectors[selectedFleet.sectorId]?.structures.includes('military_academy'))
                 ? selectedFleet.sectorId
@@ -2467,7 +2537,6 @@ export function GalaxyView({
             const sectorValid =
               Boolean(recruitSec) &&
               recruitSec.owner === pf &&
-              !recruitSec.isBesieged &&
               (recruitSec.hasBase || recruitSec.structures.includes('military_academy'));
             const hiredSet = new Set(campaign.hiredAdmirals?.[pf] ?? []);
             const allFactionAdms = getFactionAdmirals(pf);
@@ -2477,7 +2546,11 @@ export function GalaxyView({
             const rankOfficers = allFactionAdms.filter((a) => a.role === admiralRoleFilter);
 
             return (
-              <div className="w-full max-w-4xl max-h-[90dvh] flex flex-col border border-slate-700 bg-[#090f19] text-slate-100 shadow-2xl rounded-lg overflow-hidden" data-testid="recruit-admiral-modal">
+              <div
+                className="w-full max-w-4xl max-h-[90dvh] flex flex-col border border-slate-700 bg-[#090f19] text-slate-100 shadow-2xl rounded-lg overflow-hidden"
+                data-testid="recruit-admiral-modal"
+                onClick={(e) => e.stopPropagation()}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-5 py-3 border-b border-slate-800 bg-[#0c1422]">
                   <div>
                     <h2 className="text-sm font-bold uppercase tracking-[0.16em] text-amber-300">
@@ -2576,7 +2649,7 @@ export function GalaxyView({
 
                 {!sectorValid && (
                   <div className="mx-3.5 sm:mx-5 mt-3 p-2.5 border border-red-500/50 bg-red-950/35 text-xs text-red-200">
-                    Select an unbesieged Home Base or Military Academy planet to commission Admirals.
+                    Select a Home Base or Military Academy planet to commission Admirals.
                   </div>
                 )}
 
@@ -2654,8 +2727,12 @@ export function GalaxyView({
         <div
           data-testid="alloy-market-modal"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/76 p-3 sm:p-4"
+          onClick={() => setShowAlloyMarket(false)}
         >
-          <div className="w-full max-w-[440px] max-h-[90dvh] overflow-y-auto hud-scroll bg-[#080f1c] border border-cyan-400/60 shadow-2xl">
+          <div
+            className="w-full max-w-[440px] max-h-[90dvh] overflow-y-auto hud-scroll bg-[#080f1c] border border-cyan-400/60 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="px-4 py-3 border-b border-slate-800 bg-[#0c1626] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ArrowLeftRight className="w-4 h-4 text-cyan-300" />

@@ -19,7 +19,7 @@ export const ROLE_LABELS: Record<PortraitRole, string> = {
   gov: 'High Council',
 };
 
-const PORTRAIT_ROSTER: Record<FactionId, Record<PortraitRole, Array<[string, string]>>> = {
+const PORTRAIT_ROSTER: Record<FactionId, Record<PortraitRole, Array<[string, string] | [string, string, string]>>> = {
   // Vanati Republic — personnel & leaders
   vanati: {
     command: [
@@ -208,29 +208,84 @@ const PORTRAIT_ROSTER: Record<FactionId, Record<PortraitRole, Array<[string, str
       ['Envoy Tarova', 'Federation Diplomat'],
     ],
   },
+  // Dronos Crusaders — 40 unique cropped industrial unit artworks.
+  // SOLE HOODED UNIT: PROPHET PR-1-M3 (Asset-001) at gov[0] -> unit_01.jpg.
+  dronos: {
+    gov: [
+      ['PROPHET PR-1-M3', 'Asset-001 · Signal-Bearer', '/assets/portraits/dronos/unit_01.jpg'],
+      ['PRC-901', 'Labor Compliance Arbiter', '/assets/portraits/dronos/unit_10.jpg'],
+      ['OVR-099', 'Sector Purge Overseer', '/assets/portraits/dronos/unit_50.jpg'],
+      ['QRT-912', 'Quarry Tribunal Node', '/assets/portraits/dronos/unit_49.jpg'],
+      ['FRG-007', 'Foundry Directive Core', '/assets/portraits/dronos/unit_30.jpg'],
+      ['HPR-012', 'High-Pressure Arbiter', '/assets/portraits/dronos/unit_40.jpg'],
+      ['DCK-996', 'Dry-Dock Mandate Unit', '/assets/portraits/dronos/unit_29.jpg'],
+      ['STN-885', 'Station Control Node', '/assets/portraits/dronos/unit_28.jpg'],
+    ],
+    command: [
+      ['EWR-876', 'Dry-Dock Overseer', '/assets/portraits/dronos/unit_02.jpg'],
+      ['CLI-89', 'Quarry Excavator Lead', '/assets/portraits/dronos/unit_03.jpg'],
+      ['CPU-502', 'Grand Tactician Processor', '/assets/portraits/dronos/unit_05.jpg'],
+      ['BRC-771', 'Deep-Core Tunneler', '/assets/portraits/dronos/unit_06.jpg'],
+      ['SGE-314', 'Smelter Siege Marshal', '/assets/portraits/dronos/unit_07.jpg'],
+      ['DYN-356', 'Dynamo Fleet Coordinator', '/assets/portraits/dronos/unit_43.jpg'],
+      ['RLY-578', 'Relay Matrix Commander', '/assets/portraits/dronos/unit_45.jpg'],
+      ['SPL-909', 'Splice-Line Director', '/assets/portraits/dronos/unit_39.jpg'],
+    ],
+    admin: [
+      ['LOG-412', 'Ore Freight Dispatch', '/assets/portraits/dronos/unit_04.jpg'],
+      ['CPT-022', 'Harbor Tug-Master', '/assets/portraits/dronos/unit_08.jpg'],
+      ['PRS-229', 'Press-Bay Quartermaster', '/assets/portraits/dronos/unit_22.jpg'],
+      ['CND-663', 'Conduit Allocation Unit', '/assets/portraits/dronos/unit_26.jpg'],
+      ['CHN-454', 'Chain-Hoist Logistics', '/assets/portraits/dronos/unit_34.jpg'],
+      ['PLT-565', 'Plate-Yard Foreman', '/assets/portraits/dronos/unit_35.jpg'],
+      ['CMP-245', 'Compactor Supply Node', '/assets/portraits/dronos/unit_42.jpg'],
+      ['SGN-467', 'Signal Freight Clerk', '/assets/portraits/dronos/unit_44.jpg'],
+    ],
+    pilot: [
+      ['RCK-343', 'Scythe Strike Vector', '/assets/portraits/dronos/unit_33.jpg'],
+      ['NZZ-898', 'Nozzle-Thruster Lead', '/assets/portraits/dronos/unit_38.jpg'],
+      ['ZNR-801', 'Zenith Telemetry Rig', '/assets/portraits/dronos/unit_48.jpg'],
+      ['XCV-790', 'Excavator Wing Sensor', '/assets/portraits/dronos/unit_47.jpg'],
+      ['LTH-330', 'Lathe Interceptor Frame', '/assets/portraits/dronos/unit_23.jpg'],
+      ['GRD-552', 'Grid Guidance Chassis', '/assets/portraits/dronos/unit_25.jpg'],
+      ['MTR-118', 'Motor-Drive Flight Unit', '/assets/portraits/dronos/unit_21.jpg'],
+      ['TRB-134', 'Turbine Vector Drone', '/assets/portraits/dronos/unit_41.jpg'],
+    ],
+    soldier: [
+      ['WDN-605', 'Blast Guard Unit', '/assets/portraits/dronos/unit_09.jpg'],
+      ['WLD-441', 'Hull Welder Vanguard', '/assets/portraits/dronos/unit_24.jpg'],
+      ['VLV-774', 'Valve-Breach Chassis', '/assets/portraits/dronos/unit_27.jpg'],
+      ['SLG-121', 'Slag-Pit Line Drone', '/assets/portraits/dronos/unit_31.jpg'],
+      ['TGB-232', 'Tug-Ram Escort Unit', '/assets/portraits/dronos/unit_32.jpg'],
+      ['BRM-676', 'Bore-Rim Heavy Drone', '/assets/portraits/dronos/unit_36.jpg'],
+      ['JCK-787', 'Jack-Drive Security', '/assets/portraits/dronos/unit_37.jpg'],
+      ['BFR-689', 'Blast-Furnace Warden', '/assets/portraits/dronos/unit_46.jpg'],
+    ],
+  },
 };
 
 const ROLES: PortraitRole[] = ['command', 'pilot', 'soldier', 'admin', 'gov'];
-const FACTIONS: FactionId[] = ['vanati', 'thanaric', 'xyntaria'];
+const FACTIONS: FactionId[] = ['vanati', 'thanaric', 'xyntaria', 'dronos'];
 
 export const PORTRAITS: PortraitEntry[] = [];
 export const PORTRAITS_BY_FACTION_ROLE: Record<FactionId, Record<PortraitRole, PortraitEntry[]>> = {
   vanati: { command: [], pilot: [], soldier: [], admin: [], gov: [] },
   thanaric: { command: [], pilot: [], soldier: [], admin: [], gov: [] },
   xyntaria: { command: [], pilot: [], soldier: [], admin: [], gov: [] },
+  dronos: { command: [], pilot: [], soldier: [], admin: [], gov: [] },
 };
 
 for (const faction of FACTIONS) {
   for (const role of ROLES) {
     const entries = PORTRAIT_ROSTER[faction][role];
-    entries.forEach(([name, title], idx) => {
+    entries.forEach(([name, title, srcOverride], idx) => {
       const entry: PortraitEntry = {
         id: `${faction}_${role}_${idx}`,
         faction,
         role,
         name,
         title,
-        src: `/assets/portraits/${faction}/${role}_${idx}.jpg`,
+        src: srcOverride ?? `/assets/portraits/${faction}/${role}_${idx}.jpg`,
       };
       PORTRAITS.push(entry);
       PORTRAITS_BY_FACTION_ROLE[faction][role].push(entry);
@@ -256,9 +311,13 @@ export function getRoleDisplayLabel(faction: FactionId, role: PortraitRole, isHo
       ? 'IMPERIAL'
       : faction === 'xyntaria'
         ? 'FEDERATION'
-        : 'VANATI'
+        : faction === 'dronos'
+          ? 'CRUSADE'
+          : 'VANATI'
     : role === 'gov'
-      ? 'COUNCIL'
+      ? faction === 'dronos'
+        ? 'SIGNAL CORE'
+        : 'COUNCIL'
       : role === 'admin'
         ? 'LOGISTICS'
         : role === 'pilot'
@@ -272,7 +331,9 @@ export function getRoleDisplayLabel(faction: FactionId, role: PortraitRole, isHo
         ? 'Imperial State'
         : faction === 'xyntaria'
           ? 'Federation Senate'
-          : 'Republic Council'
+          : faction === 'dronos'
+            ? 'War Council'
+            : 'Republic Council'
       : ROLE_LABELS[role];
   return isHostile ? `HOSTILE · ${prefix} ${roleLabel.toUpperCase()}` : `COMMS · ${roleLabel.toUpperCase()}`;
 }

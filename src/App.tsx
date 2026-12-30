@@ -42,6 +42,7 @@ import {
   buildBattleForSector,
   buildDeepSpaceBattle,
   buildThreeWayBattle,
+  clearCampaignSave,
   createInitialCampaign,
   loadCampaignFromStorage,
   saveCampaignToStorage,
@@ -100,7 +101,7 @@ const EMPTY_HUD: BattleHUDSnapshot = {
   crossingTActive: false,
   targetPriority: 'balanced',
   killFeed: [],
-  damageDealtByFaction: { thanaric: 0, vanati: 0, xyntaria: 0 },
+  damageDealtByFaction: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0 },
   enemyFaction: 'vanati',
   playerAdmiralId: null,
   playerAdmiralIds: [],
@@ -197,6 +198,7 @@ export default function App() {
   const tacticalAIRef = useRef<TacticalAI>(new TacticalAI());
   const strategicAIRef = useRef<StrategicAI>(new StrategicAI());
   const strategicAI2Ref = useRef<StrategicAI>(new StrategicAI());
+  const strategicAI3Ref = useRef<StrategicAI>(new StrategicAI());
   const campaignRef = useRef<CampaignState | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
   const dragRef = useRef<{ active: boolean; x1: number; y1: number; x2: number; y2: number } | null>(null);
@@ -234,7 +236,9 @@ export default function App() {
   const activeOrderModeRef = useRef<OrderType | null>(null);
   const campaignPausedRef = useRef<boolean>(false);
   const battlePrepSectorIdRef = useRef<string | null>(null);
+  const campaignBattleContextRef = useRef<{ sectorId: string } | null>(null);
   const pauseMenuOpenRef = useRef<boolean>(false);
+  const titleSubmenuOpenRef = useRef<boolean>(false);
   const devModeEnabledRef = useRef<boolean>(false);
   const dirtyRef = useRef<boolean>(true);
   const qualityRef = useRef<GraphicsQuality>(quality);
@@ -611,18 +615,21 @@ export default function App() {
   }, []);
 
   const initDemoBattle = useCallback((f: FactionId) => {
+    campaignBattleContextRef.current = null;
     const sim = new BattleSimulation({
       playerFaction: f,
       enemyFaction: getDefaultOpponentFaction(f),
       difficulty: 'normal',
       isDemo: true,
-      planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : 202,
+      planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 28 : 202,
       nebulaTint:
         f === 'thanaric'
           ? 'rgba(182, 56, 38, 0.16)'
           : f === 'xyntaria'
             ? 'rgba(22, 163, 74, 0.16)'
-            : 'rgba(56, 152, 212, 0.16)',
+            : f === 'dronos'
+              ? 'rgba(234, 108, 36, 0.16)'
+              : 'rgba(56, 152, 212, 0.16)',
     });
     sim.setupSkirmish();
     // Bring ships closer so live title skirmish looks cinematic immediately
@@ -667,6 +674,7 @@ export default function App() {
     ) => {
       const cfg = config ?? createDefaultMultiSkirmishConfig(f, 1);
       lastSkirmishConfigRef.current = cfg;
+      campaignBattleContextRef.current = null;
       const enemyFaction: FactionId =
         cfg.enemies[0]?.faction && cfg.enemies[0].faction !== f
           ? cfg.enemies[0].faction
@@ -678,7 +686,9 @@ export default function App() {
           ? 'thanaric_command_0'
           : fac === 'xyntaria'
             ? 'xyntaria_command_0'
-            : 'vanati_command_2';
+            : fac === 'dronos'
+              ? 'dronos_command_0'
+              : 'vanati_command_2';
       skirmishAvatarsRef.current = {
         [f]: cfg.allies[0]?.avatarId ?? defaultAvatar(f),
         [enemyFaction]: cfg.enemies[0]?.avatarId ?? defaultAvatar(enemyFaction),
@@ -696,13 +706,15 @@ export default function App() {
           isDeepSpace: true,
           playerAdmiralIds: cfg.allies.filter((a) => a.faction === f).map((a) => a.avatarId),
           enemyAdmiralIds: cfg.enemies.filter((e) => e.faction === enemyFaction).map((e) => e.avatarId),
-          planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : 204,
+          planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 28 : 204,
           nebulaTint:
             f === 'thanaric'
               ? 'rgba(182, 56, 38, 0.16)'
               : f === 'xyntaria'
                 ? 'rgba(22, 163, 74, 0.16)'
-                : 'rgba(56, 138, 198, 0.16)',
+                : f === 'dronos'
+                  ? 'rgba(234, 108, 36, 0.16)'
+                  : 'rgba(56, 138, 198, 0.16)',
         });
         sim.setupMultiSkirmish(cfg);
         sim.speed = gameSettingsRef.current.defaultBattleSpeed;
@@ -766,6 +778,7 @@ export default function App() {
     setBattlePrepSectorId(null);
     const c = campaignRef.current;
     if (!c) return;
+    campaignBattleContextRef.current = { sectorId };
     const isThreeWay = c.pendingBattleKind === 'three_way' && Boolean(c.pendingBattleAiBattleId);
     const threeWayBattle = isThreeWay
       ? c.activeAiBattles?.find((b) => b.id === c.pendingBattleAiBattleId) ?? null
@@ -1014,6 +1027,7 @@ export default function App() {
         const rivals = FACTION_IDS.filter((fid) => fid !== c.playerFaction);
         if (rivals[0]) strategicAIRef.current.update(c, scaledDt, rivals[0]);
         if (rivals[1]) strategicAI2Ref.current.update(c, scaledDt, rivals[1]);
+        if (rivals[2]) strategicAI3Ref.current.update(c, scaledDt, rivals[2]);
         strategicAIRef.current.updateDelegatedFriendlyFleets(c, scaledDt);
         const res = stepCampaign(c, scaledDt);
         if (c.pendingBattleSectorId) {
@@ -1129,7 +1143,8 @@ export default function App() {
       // Battlefield / Title demo 3D simulation
       const sim = simRef.current;
       const r3d = renderer3dRef.current;
-      if (sim && r3d && (curScreen === 'title' || curScreen === 'battle')) {
+      const shouldRunTitle3d = curScreen === 'title' && !titleSubmenuOpenRef.current;
+      if (sim && r3d && (shouldRunTitle3d || curScreen === 'battle')) {
         // Camera keyboard pan & optional edge scrolling in active battle
         let cameraMoved = false;
         if (curScreen === 'battle' && !pauseMenuOpenRef.current) {
@@ -1358,25 +1373,21 @@ export default function App() {
 
       if (e.code === 'Escape') {
         if (pauseMenuOpenRef.current) {
-          e.preventDefault();
-          setPauseMenuOpen(false);
+          // PauseMenuModal capture listener handles SoundtrackIntensityModal -> EconomyDebugPanel -> onClose
           return;
         }
         if (screenRef.current === 'galaxy') {
-          // GalaxyView capture listener handles Tech Tree, targeting, and Planet/Fleet deselection first.
+          if (battlePrepSectorIdRef.current || campaignRef.current?.winner) {
+            // BattlePrepModal or Campaign GameOverModal owns the screen — do not stack Pause Menu.
+            return;
+          }
+          // GalaxyView capture listener handles modals, targeting, and Planet/Fleet deselection first.
           // If Escape reached here, nothing was open to dismiss — open Pause Menu.
           e.preventDefault();
           setPauseMenuTab('menu');
           setPauseMenuOpen(true);
           return;
         }
-      }
-
-      if (screenRef.current === 'title' && !pauseMenuOpenRef.current && (e.code === 'Enter' || e.code === 'Space')) {
-        e.preventDefault();
-        audio.unlock();
-        startCampaign();
-        return;
       }
 
       if (screenRef.current !== 'battle') return;
@@ -1419,6 +1430,7 @@ export default function App() {
         dirtyRef.current = true;
         pushHudSnapshot(sim);
       } else if (e.code === 'Escape') {
+        if (sim.winner) return;
         if (formationMenuOpenRef.current) {
           setFormationMenuOpen(false);
           return;
@@ -1831,14 +1843,19 @@ export default function App() {
   const handleExitBattle = () => {
     const sim = simRef.current;
     const c = campaignRef.current;
+    const campaignSectorId = campaignBattleContextRef.current?.sectorId ?? sim?.sectorId ?? null;
+    campaignBattleContextRef.current = null;
+    setBattlePrepSectorId(null);
     setPauseMenuOpen(false);
-    if (sim?.sectorId && c) {
+    if (campaignSectorId && c) {
       // Retreating mid-battle returns to exact galaxy map & camera state
       c.pendingBattleSectorId = null;
       c.pendingBattleKind = null;
       c.pendingBattleFleetIds = null;
+      c.pendingBattleEnemyFaction = null;
       c.pendingBattleName = null;
       c.pendingBattleAiBattleId = null;
+      saveCampaignToStorage(c);
       runSceneTransition('Erebus Star System', 'galaxy', () => {
         syncBodyState('galaxy', false, false);
         setCampaignTick((t) => t + 1);
@@ -1854,25 +1871,30 @@ export default function App() {
   const handleBattleEndPrimary = () => {
     const sim = simRef.current;
     const c = campaignRef.current;
-    if (sim?.sectorId && c) {
+    const campaignSectorId = campaignBattleContextRef.current?.sectorId ?? sim?.sectorId ?? null;
+    if (campaignSectorId && c && sim) {
       const summary = sim.getSummary();
       if (summary) {
-        applyBattleResultToCampaign(c, sim.sectorId, summary);
+        applyBattleResultToCampaign(c, campaignSectorId, summary);
       }
+      campaignBattleContextRef.current = null;
+      setBattlePrepSectorId(null);
       setBattleOver(false);
       setHasSave(true);
-      setScreen('galaxy');
-      syncBodyState('galaxy', false, Boolean(c.winner));
       setCampaignWinner(c.winner);
-      setCampaignTick((t) => t + 1);
-      if (summary && summary.winner === c.playerFaction) {
-        emitComms('sector_captured', c.playerFaction, {
-          planet: SECTOR_BY_ID[sim.sectorId]?.name ?? sim.sectorName,
-        });
-      } else if (summary) {
-        emitComms('enemy_campaign_taunt', c.playerFaction, undefined, sim.enemyFaction);
-      }
+      runSceneTransition('Erebus Star System', 'galaxy', () => {
+        syncBodyState('galaxy', false, Boolean(c.winner));
+        setCampaignTick((t) => t + 1);
+        if (summary && summary.winner === c.playerFaction) {
+          emitComms('sector_captured', c.playerFaction, {
+            planet: SECTOR_BY_ID[campaignSectorId]?.name ?? sim.sectorName,
+          });
+        } else if (summary) {
+          emitComms('enemy_campaign_taunt', c.playerFaction, undefined, sim.enemyFaction);
+        }
+      });
     } else {
+      campaignBattleContextRef.current = null;
       startSkirmish(faction, difficulty, lastSkirmishConfigRef.current ?? undefined);
     }
   };
@@ -1905,9 +1927,15 @@ export default function App() {
           faction={faction}
           difficulty={difficulty}
           hasSave={hasSave}
+          settingsOpen={pauseMenuOpen}
+          onSubmenuActiveChange={(active) => {
+            titleSubmenuOpenRef.current = active;
+          }}
           onFactionChange={(f) => {
             setFaction(f);
-            initDemoBattle(f);
+            if (!titleSubmenuOpenRef.current) {
+              initDemoBattle(f);
+            }
           }}
           onDifficultyChange={setDifficulty}
           onStartSkirmish={(f, d, config) => startSkirmish(f, d, config)}
@@ -1952,6 +1980,7 @@ export default function App() {
         <GalaxyView
           campaign={campaignRef.current}
           paused={campaignPaused}
+          battlePrepOpen={Boolean(battlePrepSectorId)}
           commsMessage={commsMessage}
           commsEnabled={commsEnabled}
           sensorsEnabled={sensorsEnabled}
@@ -2017,11 +2046,11 @@ export default function App() {
                 }
               }
               c.pendingBattleSectorId = null;
-              c.pendingBattleKind = undefined;
-              c.pendingBattleFleetIds = undefined;
-              c.pendingBattleEnemyFaction = undefined;
-              c.pendingBattleName = undefined;
-              c.pendingBattleAiBattleId = undefined;
+              c.pendingBattleKind = null;
+              c.pendingBattleFleetIds = null;
+              c.pendingBattleEnemyFaction = null;
+              c.pendingBattleName = null;
+              c.pendingBattleAiBattleId = null;
               saveCampaignToStorage(c);
             }
             setBattlePrepSectorId(null);
@@ -2203,7 +2232,13 @@ export default function App() {
             runSceneTransition(
               prevScreenBeforeCodex === 'galaxy' ? 'Erebus Star System' : 'Main Menu',
               prevScreenBeforeCodex,
-              () => {}
+              () => {
+                syncBodyState(
+                  prevScreenBeforeCodex,
+                  prevScreenBeforeCodex === 'battle' ? Boolean(simRef.current?.paused) : false,
+                  false,
+                );
+              },
             )
           }
         />
@@ -2236,6 +2271,11 @@ export default function App() {
         context={screen === 'battle' ? 'battle' : screen === 'galaxy' ? 'galaxy' : 'title'}
         initialTab={pauseMenuTab}
         onClose={() => setPauseMenuOpen(false)}
+        returnLabel={
+          screen === 'battle' && (campaignBattleContextRef.current || simRef.current?.sectorId)
+            ? 'Retreat to Galaxy Map'
+            : undefined
+        }
         onReturnToTitle={
           screen === 'battle'
             ? handleExitBattle
@@ -2366,9 +2406,25 @@ export default function App() {
           destroyed={simSummary.shipsDestroyed[faction]}
           lost={simSummary.shipsLost[faction]}
           summary={simSummary}
-          isCampaignBattle={Boolean(simRef.current?.sectorId)}
+          isCampaignBattle={Boolean(campaignBattleContextRef.current || simRef.current?.sectorId)}
           onPrimaryAction={handleBattleEndPrimary}
           onReturnTitle={() => {
+            const sim = simRef.current;
+            const c = campaignRef.current;
+            const campaignSectorId = campaignBattleContextRef.current?.sectorId ?? sim?.sectorId ?? null;
+            if (campaignSectorId && c && sim) {
+              const summary = sim.getSummary();
+              if (summary) {
+                applyBattleResultToCampaign(c, campaignSectorId, summary);
+              }
+              setHasSave(!c.winner);
+              if (c.winner) {
+                clearCampaignSave();
+              }
+              setCampaignWinner(c.winner);
+            }
+            campaignBattleContextRef.current = null;
+            setBattlePrepSectorId(null);
             setBattleOver(false);
             setScreen('title');
             syncBodyState('title', false, false);
@@ -2388,6 +2444,10 @@ export default function App() {
           isCampaignEnd={true}
           onPrimaryAction={() => startCampaign()}
           onReturnTitle={() => {
+            clearCampaignSave();
+            setHasSave(false);
+            campaignBattleContextRef.current = null;
+            setBattlePrepSectorId(null);
             setCampaignWinner(null);
             setScreen('title');
             syncBodyState('title', false, false);

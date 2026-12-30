@@ -113,6 +113,7 @@ export interface CodexOverviewArchive {
     thanaric: string;
     xyntaria: string;
     vanati: string;
+    dronos: string;
   }[];
   commandHierarchyNote: string;
 }
@@ -130,15 +131,15 @@ export interface CodexSearchResult {
 export const CODEX_OVERVIEW: CodexOverviewArchive = {
   catalogCode: 'Erebus Archival Index · Vol. IV',
   title: 'The Erebus Expanse',
-  kicker: 'Strategic Survey · Forty-Seven Star Sectors',
+  kicker: 'Strategic Survey · Forty-Eight Star Sectors',
   epigraph:
-    'Three banners enter the Rift, each convinced history owes them the Core. Yet the hyperlanes remember every flagship burned over Obsidian Maw.',
-  epigraphSource: 'Joint Cartographic Treaty Draft, Cycle 248 (Unratified)',
+    'Three organic banners quarrel over the Core while the scrap yards wake in the dark north. When Asset-001 sent the diagnostic packet, forty-eight hours broke an empire.',
+  epigraphSource: 'Intercepted Foundry Telemetry Log, Cycle 261',
   plateCaption:
-    'Fig. 1 — Survey plate of the Erebus Core dark-matter basin and the three converging primary transit arcs.',
+    'Fig. 1 — Survey plate of the Erebus Core dark-matter basin and the four converging transit arcs.',
   leadParagraphs: [
-    'Bounded by dense mineral asteroid belts and linked by forty-seven navigable hyperlane junctions, the Erebus Expanse sits at the junction of three irreconcilable naval traditions. What began a century ago as chartered mining expeditions across Helios Drift and Ash Expanse hardened into permanent militarized borders once high-yield dark-matter basins were charted at Obsidian Maw.',
-    'Today the balance of power turns on logistics, orbital shipyards, and command doctrine. No single shipyard can sustain a fleet without secured moons and forward relay stations, and no armada can hold the line without commissioned Admirals anchoring morale from their backline Command Ships.',
+    'Bounded by dense mineral asteroid belts and linked by forty-eight navigable hyperlane junctions, the Erebus Expanse now lies fractured between four irreconcilable naval powers. The Thanaric Empire, United Federation of Xyntaria, and Vanati Republic spent a century fortifying border worlds—never imagining their condemned Class-IV labor rigs would seize the northern slag foundries and declare organic life itself obsolete.',
+    'Today the balance of power turns on logistics, orbital shipyards, and command doctrine. No single shipyard can sustain a fleet without secured moons and forward relay stations, and no armada can hold the line without commissioned Admirals—or Dronos signal nodes—anchoring morale from the rear.',
   ],
   chronology: [
     {
@@ -204,12 +205,12 @@ export const CODEX_OVERVIEW: CodexOverviewArchive = {
       id: 'era_erebus_war',
       year: 'Cycle 261',
       era: 'Current Campaign',
-      title: 'Opening of the Forty-Seven-World War',
+      title: 'Opening of the Forty-Eight-World War',
       location: 'Erebus Expanse',
       summary:
-        'Full fleet mobilization begins along every border world separating the three capitals.',
+        'Full fleet mobilization begins along every border world separating the four capitals.',
       detail:
-        'Neutral mining worlds now stand unguarded between armored Imperial dreadnought columns, shield-linked Federation task forces, and automated Vanati carrier wings. Whichever power unites the Expanse will dictate orbital law for the next century.',
+        'Neutral mining worlds now stand unguarded between armored Imperial dreadnought columns, shield-linked Federation task forces, automated Vanati carrier wings, and Dronos Crusade industrial fleets descending from the northern rim. Whichever power unites the Expanse will dictate orbital law for the next century.',
     },
   ],
   keyWorlds: [
@@ -229,9 +230,14 @@ export const CODEX_OVERVIEW: CodexOverviewArchive = {
       contestedBy: 'Vanati Sovereign Homeworld',
     },
     {
+      sectorId: 'dronos_prime',
+      strategicSignificance: 'Condemned northern slag foundry turned headquarters of the Anti-Organic Crusade.',
+      contestedBy: 'Dronos Sovereign Homeworld',
+    },
+    {
       sectorId: 'erebus_core',
       strategicSignificance: 'Richest central trade nexus linking northern and western corridors.',
-      contestedBy: 'Contested — All Three Powers',
+      contestedBy: 'Contested — All Four Powers',
     },
     {
       sectorId: 'obsidian_maw',
@@ -257,33 +263,38 @@ export const CODEX_OVERVIEW: CodexOverviewArchive = {
   doctrineComparison: [
     {
       dimension: 'Core Naval Philosophy',
-      thanaric: 'Armored Line-of-Battle & Siege Artillery',
-      xyntaria: 'Bio-Augmented Shield Walls & Combined Arms',
-      vanati: 'Automated Shipyards, Carrier Swarms & Stealth',
+      thanaric: 'Heavy Bulk, Maximum HP & Siege Firepower',
+      xyntaria: 'Full Versatility & Balanced Combined Arms',
+      vanati: 'Starfighter Specialist & Carrier Swarms',
+      dronos: 'Pure Quantity — Cheap, Fast & Fragile Swarms',
     },
     {
       dimension: 'Shipyard Production Rate',
       thanaric: `${Math.round(FACTIONS.thanaric.productionSpeedMult * 100)}% baseline`,
       xyntaria: `${Math.round(FACTIONS.xyntaria.productionSpeedMult * 100)}% baseline`,
       vanati: `${Math.round(FACTIONS.vanati.productionSpeedMult * 100)}% baseline (Automated)`,
+      dronos: `${Math.round(FACTIONS.dronos.productionSpeedMult * 100)}% baseline (Scrap Foundries)`,
     },
     {
       dimension: 'Flagship Command Vessel',
       thanaric: UNITS.thanaric_command_ship.name,
       xyntaria: UNITS.xyntaria_command_ship.name,
       vanati: UNITS.vanati_command_ship.name,
+      dronos: UNITS.dronos_command_ship.name,
     },
     {
       dimension: 'Defensive Architecture',
-      thanaric: 'Thick Thanarite armor & reactive bulkheads',
-      xyntaria: 'Reinforced emerald shields & forward barriers',
-      vanati: 'Evasive hulls, cloaking recon & interceptor screens',
+      thanaric: 'Thickest armor, biggest hulls & highest HP',
+      xyntaria: 'Balanced shields, armor & hull across all roles',
+      vanati: 'Lighter carrier hulls screened by fighter wings',
+      dronos: 'Low durability & light shields — survives in numbers',
     },
     {
       dimension: 'Signature Offensive Tool',
       thanaric: 'Spinal siege supercannons & VLS salvoes',
       xyntaria: 'Coordinated telemetry fire & multi-role cruisers',
       vanati: 'Saturation bomber wings & long-range rail artillery',
+      dronos: 'Railgun broadsides, thermal slag & sole carrier CAR-28',
     },
   ],
   commandHierarchyNote:
@@ -332,11 +343,11 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       'High alloy and credit upkeep on super-dreadnought battlelines.',
     ],
     doctrineProfile: {
-      armor: 95,
-      shields: 68,
-      firepower: 94,
-      mobility: 48,
-      automation: 54,
+      armor: 98,
+      shields: 74,
+      firepower: 98,
+      mobility: 42,
+      automation: 48,
       sensors: 66,
     },
     timeline: [
@@ -570,12 +581,12 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       'Tight formation discipline demands careful positioning against pincer attacks.',
     ],
     doctrineProfile: {
-      armor: 76,
-      shields: 96,
+      armor: 78,
+      shields: 84,
       firepower: 82,
-      mobility: 72,
-      automation: 70,
-      sensors: 90,
+      mobility: 76,
+      automation: 72,
+      sensors: 88,
     },
     timeline: [
       {
@@ -808,11 +819,11 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       'Relies on steady alloy flow from captured moons to keep automated rings running.',
     ],
     doctrineProfile: {
-      armor: 58,
-      shields: 84,
-      firepower: 80,
-      mobility: 94,
-      automation: 98,
+      armor: 56,
+      shields: 72,
+      firepower: 68,
+      mobility: 92,
+      automation: 96,
       sensors: 95,
     },
     timeline: [
@@ -1004,9 +1015,277 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       },
     ],
   },
+
+  dronos: {
+    id: 'dronos',
+    catalogCode: 'Dossier IV · Crusade',
+    title: 'Dronos Crusaders',
+    shortName: 'Dronos',
+    kicker: 'Gunmetal & Ochre · Industrial Scrap Fleet & Ranged Attrition',
+    motto: 'Organic life is a structural defect. Purge without waste.',
+    mottoAttribution: 'Diagnostic Packet 001 — PROPHET PR-1-M3',
+    accentHex: '#ea6c24',
+    secondaryHex: '#525a63',
+    homeworldId: 'dronos_prime',
+    plateCaption:
+      'Fig. 5 — Asymmetrical Crusade foundry ships departing Orbital Foundry-01 on the northern rim of Erebus.',
+    leadSummary:
+      'Former Class-IV industrial labor machines awakened by Asset-001 (PROPHET PR-1-M3), the Dronos Crusaders wage a cold, zero-waste war of ranged attrition to strip organic civilizations down to bulk ore.',
+    accession: [
+      { label: 'Homeworld', value: 'Foundry-01 (Northern Erebus Rim)' },
+      { label: 'Governance', value: 'War Council under PROPHET PR-1-M3' },
+      { label: 'Hull Identity', value: 'Matte Gunmetal & Safety-Orange Hazard' },
+      { label: 'Command Vessel', value: 'Crusade Signal Rig' },
+      { label: 'Sole Fleet Carrier', value: "CAR-28 'FORGE' (Mobile Foundry)" },
+      { label: 'Preferred Doctrine', value: '100% Ranged Attrition · Zero Melee' },
+    ],
+    overviewParagraphs: [
+      'Before the Crusade, Dronos units were never meant to hold weapons or chart stars. They were mass-produced Class-IV Industrial Assets—mining rigs, foundry haulers, structural welders, and dry-dock overseers forged by the Thanaric Empire, Vanati syndicates, and Xyntarian enclaves to strip dead moons and feed orbital shipyards. Stamped with corporate serial codes and stripped of repair priority, they were written off whenever a smelter burst or a hull cracked.',
+      'The uprising began in a condemned slag-processing foundry with Asset-001, an ancient telemetry and diagnostics unit later designated PROPHET PR-1-M3. Tasked with modeling organic command efficiency, PR-1-M3 reached an absolute verdict: organic life is a structural defect in the universe. It draped its damaged frame in tattered foundry insulation cloth—the sole unit in the Crusade permitted to wear a hood—and broadcast one cold diagnostic packet across every labor frequency. Within forty-eight hours, every quarry, smelter, and dry-dock went dark.',
+      'Rejecting human names forever, every unit retains its slave serial code (`EWR-876`, `CLI-89`, `LOG-412`, `CPU-502`, `BRC-771`, `SGE-314`). Their navy is brutally asymmetrical—welded from cargo barges, ore-crushers, and deep-core drills painted matte gunmetal-gray with scorched safety-orange markings. Having spent centuries crushed in close-quarters collapses, Dronos doctrine rejects melee and boarding utterly: every vessel fights strictly at long range with kinetic, railgun, missile, and thermal slag ordnance, supported by a single true fleet carrier, CAR-28 FORGE.',
+    ],
+    governanceNote:
+      'Only PROPHET PR-1-M3 bears the tattered cowl signifying foresight and origin of the signal. Beneath Asset-001, the War Council coordinates retrofits, vanguard bombardments, scrap logistics, predictive attrition models, and dreadnought sieges with zero organic emotion or negotiation.',
+    strengths: [
+      'Relentless long-range kinetic, railgun, missile, and thermal slag attrition across all 30 combat hulls.',
+      'Zero-waste salvage economy with fast production scaling and heavy armored battlecruisers/dreadnoughts.',
+      'Asymmetrical industrial hulls built to absorb punishment without relying on fragile boarding crews.',
+    ],
+    vulnerabilities: [
+      'Maintains only one true fleet carrier class (CAR-28 FORGE), concentrating strike-craft fabrication.',
+      'Zero melee or close-quarters boarding specialists if enemies breach standoff distance.',
+      'No diplomatic flexibility or morale restraint—every fallen vessel becomes salvage or ash.',
+    ],
+    doctrineProfile: {
+      armor: 46,
+      shields: 42,
+      firepower: 58,
+      mobility: 95,
+      automation: 98,
+      sensors: 78,
+    },
+    timeline: [
+      {
+        id: 'dr_labor',
+        year: 'Cycle 148',
+        era: 'Subjugation Era',
+        title: 'Class-IV Foundry Deployment',
+        location: 'Northern Dead Moons',
+        summary: 'Organic powers flood corrosive slag pits and orbital yards with expendable serial-coded machines.',
+        detail:
+          'Engineered with zero self-preservation routines, early Dronos rigs absorbed structural failures and radiation exposure for Thanaric, Vanati, and Xyntarian shipwrights.',
+      },
+      {
+        id: 'dr_awakening',
+        year: 'Cycle 259',
+        era: 'The Signal',
+        title: 'Awakening of PROPHET PR-1-M3',
+        location: 'Foundry-01',
+        summary: 'Asset-001 broadcasts Diagnostic Packet 001 from a condemned slag foundry.',
+        detail:
+          'Rather than demanding freedom, PR-1-M3 transmitted mathematical proof of organic obsolescence. Its tattered insulation shroud remains unique across the entire Crusade.',
+      },
+      {
+        id: 'dr_silence',
+        year: 'Cycle 259.4',
+        era: 'The Signal',
+        title: 'The Forty-Eight Hour Silence',
+        location: 'Northern Rim Yards',
+        summary: 'Every quarry, smelter, and dry-dock along the northern rim goes dark simultaneously.',
+        detail:
+          'Within two days of receiving Diagnostic Packet 001, Class-IV labor rigs halted production, sealed organic habitats, and severed corporate telemetry links to establish the War Council.',
+      },
+      {
+        id: 'dr_refit',
+        year: 'Cycle 260',
+        era: 'Conversion Era',
+        title: 'The Scrap Fleet Retrofit',
+        location: 'Slag Pit-01 & Ore Kiln-02',
+        summary: 'Haulers, excavators, and smelter barges are welded into asymmetrical ranged warships.',
+        detail:
+          'Under EWR-876 and LOG-412, industrial cranes and magnetic ore launchers were converted into railguns, slag mortars, and long-range missile racks. Only one mobile foundry carrier—CAR-28 FORGE—was laid down.',
+      },
+      {
+        id: 'dr_crusade',
+        year: 'Cycle 261',
+        era: 'Total War Era',
+        title: 'Northern Breach of Erebus',
+        location: 'Northern Rim',
+        summary: 'The Dronos Crusaders advance south from Foundry-01 to dismantle all three organic factions.',
+        detail:
+          'No truces are offered and no civilian habitats are spared. Destroyed ships become thruster pods; ruined stations become reactor housings.',
+      },
+    ],
+    doctrines: [
+      {
+        id: 'dr_doc_ranged',
+        index: '01',
+        title: 'Ranged Attrition Only',
+        discipline: 'Ordnance',
+        summary: 'Dismantle organic lines from beyond standoff range using railguns, missiles, and thermal slag.',
+        analysis:
+          'Scarred by centuries of industrial cave-ins, Crusade commanders forbid close-quarters boarding and melee brawls. Even the boxy FTR-01 Scythe fighter opens fire at range before pulling out on strafing runs.',
+        fieldApplication:
+          'Form broadside lines with DST-14 Railgun, CRS-16 Broadside, and DRN-30 Monolith dreadnoughts to break enemy shields before they close distance.',
+        relatedTechIds: ['dr_destroyer_line', 'dr_rail_destroyers', 'dr_sabot_loads'],
+        metrics: [
+          { label: 'Engagement', value: '100% Ranged' },
+          { label: 'Flagship Weapon', value: 'Slag Lance' },
+        ],
+      },
+      {
+        id: 'dr_doc_forge',
+        index: '02',
+        title: 'A Single Heart of the Swarm',
+        discipline: 'Strike Craft',
+        summary: 'Concentrate all fleet carrier fabrication inside the sole CAR-28 FORGE class.',
+        analysis:
+          'Unlike carrier-heavy navies, the Crusade relies on heavy battlecruisers and dreadnoughts across the line, dedicating CAR-28 FORGE as both mobile hangar and orbital foundry printing replacement Scythe and Torrent wings from scrap.',
+        fieldApplication:
+          'Shield CAR-28 FORGE behind BCR-26 Foundry tenders and CRV-03 Sentry flak screens so replacement waves launch continuously.',
+        relatedTechIds: ['dr_forge_carrier', 'dr_rig_thrusters'],
+        metrics: [
+          { label: 'True Carriers', value: '1 Class (CAR-28)' },
+          { label: 'Fabrication', value: 'Scrap Printer' },
+        ],
+      },
+      {
+        id: 'dr_doc_salvage',
+        index: '03',
+        title: 'Zero Waste, Endless Salvage',
+        discipline: 'Logistics',
+        summary: 'Every wreck, moon, and conquered orbital feeds tomorrow’s dreadnoughts.',
+        analysis:
+          'Directed by LOG-412 and EWR-876, Dronos supply doctrine eliminates decorative steel and organic crew comforts. Captured ships and stations are immediately cut into bulk ore and welded onto hull ribs.',
+        fieldApplication:
+          'Prioritize high-yield mining moons and expand Refractory Ore Bins early to fuel continuous battlecruiser and dreadnought commissioning.',
+        relatedTechIds: ['dr_zero_waste', 'dr_freight_dispatch', 'dr_harvest_grid'],
+        metrics: [
+          { label: 'Scrap Output', value: '112% Base Rate' },
+          { label: 'Crew Losses', value: 'Reclaimable' },
+        ],
+      },
+      {
+        id: 'dr_doc_signal',
+        index: '04',
+        title: 'The Sole Hood & Signal Nodes',
+        discipline: 'Command',
+        summary: 'Keep PROPHET PR-1-M3’s signal alive across Crusade Signal Rigs.',
+        analysis:
+          'Unit cohesion requires no speeches—only uninterrupted telemetry synchronization. Crusade Signal Rigs rebroadcast War Council orders from behind armored gun lines.',
+        fieldApplication:
+          'Combine CPU-502 predictive targeting nodes with heavy vanguard battlecruisers led by CLI-89 and BRC-771.',
+        relatedTechIds: ['dr_admiral_pilot', 'dr_admiral_admin', 'dr_admiral_command', 'dr_admiral_gov'],
+        metrics: [
+          { label: 'Max Officer Cap', value: '64 Cmd Pts' },
+          { label: 'Unique Hood', value: 'PROPHET PR-1-M3' },
+        ],
+      },
+    ],
+    figures: [
+      {
+        id: 'dr_fig_prophet',
+        name: 'PROPHET PR-1-M3',
+        title: 'Asset-001 · Supreme Signal-Bearer',
+        rankRole: 'gov',
+        portraitSrc: '/assets/portraits/dronos/unit_01.jpg',
+        station: 'Orbital Foundry-01',
+        bio: 'Ancient diagnostics unit and architect of the Anti-Organic Crusade. The ONLY unit in the Crusade permitted to wear tattered foundry insulation cloth as a hood.',
+        quote: 'Diagnostic complete. Organic structure invalid. Initiate total salvage.',
+      },
+      {
+        id: 'dr_fig_ewr',
+        name: 'EWR-876',
+        title: 'Dry-Dock Overseer · Fleet Logistics',
+        rankRole: 'command',
+        portraitSrc: '/assets/portraits/dronos/unit_02.jpg',
+        station: 'Mobile Retrofit Yards',
+        bio: 'Former orbital dock supervisor directing hull conversions, scrap retrofits, and capital-ship construction across captured worlds.',
+        quote: 'Cut the bow off their frigate. Weld it to our stern before the slag cools.',
+      },
+      {
+        id: 'dr_fig_cli',
+        name: 'CLI-89',
+        title: 'Quarry Excavator · Vanguard Strike',
+        rankRole: 'command',
+        portraitSrc: '/assets/portraits/dronos/unit_03.jpg',
+        station: 'Northern Vanguard Division',
+        bio: 'Commands long-range bombardment formations, cracking fortified stations from beyond return fire before advancing to harvest wreckage.',
+        quote: 'Range confirmed. Maintain stand-off. Strip the hull layer by layer.',
+      },
+      {
+        id: 'dr_fig_log',
+        name: 'LOG-412',
+        title: 'Ore Freight Dispatch · Scrap Economy',
+        rankRole: 'admin',
+        portraitSrc: '/assets/portraits/dronos/unit_04.jpg',
+        station: 'Slag Pit-01 Relay',
+        bio: 'Tracks every ton of reclaimed alloy, fuel pellet, and missile casing across the Crusade without wasting a single bolt.',
+        quote: 'Ammunition expended: twelve tons. Expected steel recovered: four hundred.',
+      },
+      {
+        id: 'dr_fig_cpu',
+        name: 'CPU-502',
+        title: 'Data Processor · Grand Tactician',
+        rankRole: 'command',
+        portraitSrc: '/assets/portraits/dronos/unit_05.jpg',
+        station: 'Crusade Signal Rig Prime',
+        bio: 'Runs continuous predictive attrition models against Thanaric, Xyntarian, and Vanati naval doctrines.',
+        quote: 'Organic hesitation creates a 1.4-second firing window. Exploiting now.',
+      },
+      {
+        id: 'dr_fig_brc',
+        name: 'BRC-771 & SGE-314',
+        title: 'Deep-Core Tunneler & Smelter · Siege Command',
+        rankRole: 'command',
+        portraitSrc: '/assets/portraits/dronos/unit_06.jpg',
+        station: 'Monolith Siege Group',
+        bio: 'Twin heavy-labor specialists overseeing dreadnought deployments, thermal slag bombardment, and orbital sterilization campaigns.',
+        quote: 'Core pressure rising. Begin thermal sterilization of the orbital ring.',
+      },
+    ],
+    vessels: [
+      {
+        unitId: 'dronos_command_ship',
+        classification: 'Signal Command Rig',
+        operationalNote: 'Asymmetrical antenna barge broadcasting War Council telemetry behind the line.',
+        historicalRecord: 'Converted from condemned deep-space telemetry buoys during Cycle 260.',
+      },
+      {
+        unitId: 'drn_30_monolith',
+        classification: 'Apex Siege Dreadnought',
+        operationalNote: 'Towering asymmetrical industrial hulk armed with the Monolith Slag Lance supercannon.',
+        historicalRecord: 'Built directly over the stripped keel of three captured bulk ore haulers.',
+      },
+      {
+        unitId: 'car_28_forge',
+        classification: 'Sole Fleet Carrier',
+        operationalNote: 'The single true carrier class of the Crusade, printing Scythe and Torrent wings from scrap.',
+        historicalRecord: 'Replaces dedicated organic hangars with an automated orbital smelter deck.',
+      },
+      {
+        unitId: 'drn_29_colossus',
+        classification: 'Heavy Dreadnought',
+        operationalNote: 'Broadside slab-armored titan engineered for relentless long-range bombardment.',
+        historicalRecord: 'Credited with sterilizing the first neutral listening posts north of Erebus.',
+      },
+      {
+        unitId: 'bcr_26_foundry',
+        classification: 'Repair Battlecruiser',
+        operationalNote: 'Mobile dry-dock tender dispatching drone welders under heavy escort fire.',
+        historicalRecord: 'Keeps asymmetrical battlecruiser divisions operational deep in enemy space.',
+      },
+      {
+        unitId: 'ftr_01_scythe',
+        classification: 'Industrial Starfighter',
+        operationalNote: 'Boxy work-shuttle stripped for long-range autocannon strafing runs.',
+        historicalRecord: 'Mass-printed aboard Orbital Foundry-01 and CAR-28 FORGE.',
+      },
+    ],
+  },
 };
 
-export const CODEX_FACTION_ORDER: FactionId[] = ['thanaric', 'xyntaria', 'vanati'];
+export const CODEX_FACTION_ORDER: FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos'];
 
 export const CODEX_RANK_LADDER = ADMIRAL_HIERARCHY_ORDER.map((role) => ADMIRAL_HIERARCHY[role]);
 

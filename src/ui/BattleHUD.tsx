@@ -168,12 +168,14 @@ function formatDamageNum(val: number): string {
 function factionTextClass(f: FactionId): string {
   if (f === 'thanaric') return 'text-amber-300';
   if (f === 'xyntaria') return 'text-emerald-300';
+  if (f === 'dronos') return 'text-orange-300';
   return 'text-sky-300';
 }
 
 function factionBarClass(f: FactionId): string {
   if (f === 'thanaric') return 'bg-amber-400';
   if (f === 'xyntaria') return 'bg-emerald-400';
+  if (f === 'dronos') return 'bg-orange-400';
   return 'bg-sky-400';
 }
 
@@ -242,7 +244,9 @@ export function BattleHUD({
       ? 'hud-scan-thanaric'
       : playerFaction === 'xyntaria'
         ? 'hud-scan-xyntaria'
-        : 'hud-scan-vanati';
+        : playerFaction === 'dronos'
+          ? 'hud-scan-dronos'
+          : 'hud-scan-vanati';
   const commsAnim = useAnimatedPresence(commsEnabled ? commsMessage : null, 220);
   const killCamAnim = useAnimatedPresence(killCamActive && snap.killCam ? snap.killCam : null, 240);
   const admiral = getAdmiralProfile(snap.playerAdmiralId);
@@ -288,7 +292,9 @@ export function BattleHUD({
                 ? 'hud-scan-thanaric'
                 : killCamAnim.rendered.faction === 'xyntaria'
                   ? 'hud-scan-xyntaria'
-                  : 'hud-scan-vanati'
+                  : killCamAnim.rendered.faction === 'dronos'
+                    ? 'hud-scan-dronos'
+                    : 'hud-scan-vanati'
             } ${killCamAnim.exiting ? 'anim-exit-bottom' : 'anim-enter-bottom'}`}
           >
             <div
@@ -297,7 +303,9 @@ export function BattleHUD({
                   ? 'bg-amber-400'
                   : killCamAnim.rendered.faction === 'xyntaria'
                     ? 'bg-emerald-400'
-                    : 'bg-sky-400'
+                    : killCamAnim.rendered.faction === 'dronos'
+                      ? 'bg-orange-400'
+                      : 'bg-sky-400'
               }`}
             />
             <div>
@@ -307,7 +315,9 @@ export function BattleHUD({
                     ? 'text-amber-300'
                     : killCamAnim.rendered.faction === 'xyntaria'
                       ? 'text-emerald-300'
-                      : 'text-sky-300'
+                      : killCamAnim.rendered.faction === 'dronos'
+                        ? 'text-orange-300'
+                        : 'text-sky-300'
                 }`}
               >
                 {killCamAnim.rendered.label}
@@ -333,7 +343,9 @@ export function BattleHUD({
                     ? 'bg-amber-400'
                     : killCamAnim.rendered.faction === 'xyntaria'
                       ? 'bg-emerald-400'
-                      : 'bg-sky-400'
+                      : killCamAnim.rendered.faction === 'dronos'
+                        ? 'bg-orange-400'
+                        : 'bg-sky-400'
                 }`}
                 style={{ width: `${Math.round(killCamAnim.rendered.progress * 100)}%` }}
               />
@@ -371,7 +383,9 @@ export function BattleHUD({
                     ? 'text-amber-300 font-semibold'
                     : playerFaction === 'xyntaria'
                       ? 'text-emerald-300 font-semibold'
-                      : 'text-sky-300 font-semibold'
+                      : playerFaction === 'dronos'
+                        ? 'text-orange-300 font-semibold'
+                        : 'text-sky-300 font-semibold'
                 }
               >
                 {snap.playerShipCount}
@@ -969,7 +983,9 @@ export function BattleHUD({
                         ? 'bg-amber-400'
                         : playerFaction === 'xyntaria'
                           ? 'bg-emerald-400'
-                          : 'bg-sky-400'
+                          : playerFaction === 'dronos'
+                            ? 'bg-orange-400'
+                            : 'bg-sky-400'
                     }
                   />
                 )}
