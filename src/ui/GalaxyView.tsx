@@ -97,6 +97,77 @@ import { SystemMinimap } from './SystemMinimap';
 import { AnimatedPanel, useAnimatedPresence } from './AnimatedPresence';
 import { CommsBanner } from './CommsBanner';
 import type { CommsMessage } from '../engine/comms';
+import { getCachedShipThumbnail, subscribeShipThumbnail } from '../render3d/shipThumbnailCache';
+
+function FleetUnitThumb({
+  unitId,
+  name,
+  classLabel,
+  count,
+  avgHullPct,
+  accentColor,
+}: {
+  unitId: string;
+  name: string;
+  classLabel: string;
+  count: number;
+  avgHullPct: number;
+  accentColor: string;
+}) {
+  const [src, setSrc] = useState<string | null>(() => getCachedShipThumbnail(unitId));
+
+  useEffect(() => {
+    const cached = getCachedShipThumbnail(unitId);
+    if (cached) {
+      setSrc(cached);
+      return;
+    }
+    setSrc(null);
+    return subscribeShipThumbnail(unitId, (url) => setSrc(url), false);
+  }, [unitId]);
+
+  const hullColor =
+    avgHullPct >= 75 ? 'bg-emerald-400' : avgHullPct >= 40 ? 'bg-amber-400' : 'bg-rose-500';
+
+  return (
+    <div
+      className="relative w-[64px] h-[64px] shrink-0 border border-slate-700/85 bg-[#070d18] overflow-hidden flex flex-col justify-between group select-none"
+      style={{
+        backgroundImage: `radial-gradient(ellipse at 50% 42%, ${accentColor}22 0%, rgba(7,13,24,0.96) 76%)`,
+      }}
+      title={`${name} (${classLabel}) · ×${count} · Avg Hull ${avgHullPct}%`}
+    >
+      {src ? (
+        <img
+          src={src}
+          alt={name}
+          draggable={false}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-contain p-0.5 block"
+        />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center pb-2 text-[9px] font-mono-hud uppercase tracking-wider text-slate-500">
+          {classLabel.slice(0, 3)}
+        </div>
+      )}
+
+      {/* Ship Count Badge */}
+      <div className="relative z-10 self-end m-0.5 px-1 py-px bg-slate-950/90 border border-slate-600/80 text-[9.5px] font-mono-hud font-bold leading-none text-amber-200 tabular-nums">
+        ×{count}
+      </div>
+
+      {/* Bottom Name & Hull Bar */}
+      <div className="relative z-10 bg-gradient-to-t from-slate-950/95 via-slate-950/80 to-transparent pt-2">
+        <div className="px-1 pb-0.5 text-[8px] font-mono-hud uppercase tracking-tight text-slate-200 truncate text-center leading-tight">
+          {name}
+        </div>
+        <div className="h-[2px] w-full bg-slate-800/90">
+          <div className={`h-full ${hullColor}`} style={{ width: `${Math.max(4, Math.min(100, avgHullPct))}%` }} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 interface GalaxyViewProps {
   campaign: CampaignState;
@@ -151,7 +222,7 @@ export function GalaxyView({
   const [previewDestId, setPreviewDestId] = useState<string | null>(null);
   const [splitShipIds, setSplitShipIds] = useState<Record<string, boolean>>({});
   const [showSplitList, setShowSplitList] = useState(false);
-  const [fleetDockTab, setFleetDockTab] = useState<'commands' | 'routes' | 'admirals'>('commands');
+  const [fleetDockTab, setFleetDockTab] = useState<'commands' | 'admirals'>('commands');
   const [showRecruitModal, setShowRecruitModal] = useState(false);
   const [showAlloyMarket, setShowAlloyMarket] = useState(false);
   const [admiralRoleFilter, setAdmiralRoleFilter] = useState<PortraitRole>('soldier');
@@ -170,6 +241,7 @@ export function GalaxyView({
   const handleSectorRightClickRef = useRef<(sectorId: string) => void>(() => {});
   const handleMoonClickRef = useRef<(moonId: string, parentSectorId: string) => void>(() => {});
   const handleFleetClickRef = useRef<(fleetId: string) => void>(() => {});
+  const handleEmptyClickRef = useRef<() => void>(() => {});
 
   const pf = campaign.playerFaction;
   const incomeBd = calculateFactionIncomeBreakdown(campaign, pf);
@@ -385,11 +457,29 @@ export function GalaxyView({
     selectFleet(fleetId);
   };
 
+  const handleEmptyClick = () => {
+    if (targetingFleetIdRef.current) {
+      setTargetingFleetId(null);
+      setPreviewDestId(null);
+      notify('Move order cancelled.');
+      return;
+    }
+    if (campaign.selectedFleetId || campaign.selectedSectorId || campaign.selectedMoonId || planetPanelOpen) {
+      campaign.selectedFleetId = null;
+      campaign.selectedSectorId = null;
+      campaign.selectedMoonId = null;
+      setPlanetPanelOpen(false);
+      setShowSplitList(false);
+      onCampaignChange();
+    }
+  };
+
   handleSectorClickRef.current = handleSectorClick;
   handleSectorDblClickRef.current = handleSectorDoubleClick;
   handleSectorRightClickRef.current = handleSectorRightClick;
   handleMoonClickRef.current = handleMoonClick;
   handleFleetClickRef.current = handleFleetClick;
+  handleEmptyClickRef.current = handleEmptyClick;
 
   // Escape closes modals, cancels targeting, deselects fleet/planet, or falls through to Pause Menu
   useEffect(() => {
@@ -558,6 +648,7 @@ export function GalaxyView({
         onSectorRightClick: (sectorId) => handleSectorRightClickRef.current(sectorId),
         onMoonClick: (moonId, parentSectorId) => handleMoonClickRef.current(moonId, parentSectorId),
         onFleetClick: (fleetId) => handleFleetClickRef.current(fleetId),
+        onEmptyClick: () => handleEmptyClickRef.current(),
         onLabelsUpdate: applyLabels,
         onBattlesUpdate: applyBattles,
         onZoomTierChange: (tier) => setZoomTier(tier),
@@ -1211,13 +1302,53 @@ export function GalaxyView({
               fleetSec?.owner === pf &&
               (fleetSec?.hasBase || fleetSec?.structures.includes('military_academy'));
 
+            const classRank: Record<ShipClass, number> = {
+              capital: 0,
+              cruiser: 1,
+              frigate: 2,
+              corvette: 3,
+              bomber: 4,
+              fighter: 5,
+              interceptor: 6,
+              base: 7,
+              structure: 8,
+            };
+            const unitGroupsMap = new Map<
+              string,
+              { unitId: string; count: number; hullSum: number; classRank: number; classLabel: string; name: string }
+            >();
+            for (const s of selectedFleet.ships) {
+              const def = UNITS[s.unitId];
+              const existing = unitGroupsMap.get(s.unitId);
+              if (existing) {
+                existing.count += 1;
+                existing.hullSum += s.hullRatio;
+              } else {
+                const cls: ShipClass = def?.shipClass ?? 'corvette';
+                unitGroupsMap.set(s.unitId, {
+                  unitId: s.unitId,
+                  count: 1,
+                  hullSum: s.hullRatio,
+                  classRank: classRank[cls] ?? 9,
+                  classLabel: cls,
+                  name: def?.name ?? s.unitId,
+                });
+              }
+            }
+            const unitGroups = Array.from(unitGroupsMap.values()).sort(
+              (a, b) => a.classRank - b.classRank || b.count - a.count || a.name.localeCompare(b.name)
+            );
+            const mainAdmiral = fleetAdmirals[0] ?? null;
+            const secondaryAdmirals = fleetAdmirals.slice(1);
+            const factionAccent = FACTIONS[pf]?.accentColor ?? '#38bdf8';
+
             return (
             <div
-              className={`absolute bottom-2 md:bottom-3 left-1/2 -translate-x-1/2 w-[calc(100%-16px)] max-w-[560px] md:w-[min(560px,calc(100%-290px))] lg:w-[min(560px,calc(100%-480px))] max-h-[48dvh] md:max-h-none overflow-y-auto md:overflow-visible hud-scroll border border-slate-600/90 bg-[#080e19]/95 p-2.5 shadow-2xl z-10 hud-scan-panel ${scanClass} ${
+              className={`absolute bottom-2 md:bottom-3 left-1/2 -translate-x-1/2 md:left-[206px] md:right-[286px] md:translate-x-0 md:mx-auto w-[calc(100%-16px)] md:w-auto max-w-[680px] max-h-[52dvh] md:max-h-none overflow-y-auto md:overflow-visible hud-scroll border border-slate-600/90 bg-[#080e19]/95 p-2.5 shadow-2xl z-10 hud-scan-panel ${scanClass} ${
                 fleetAnim.exiting ? 'anim-exit-bottom' : 'anim-enter-bottom'
               }`}
             >
-              {/* Compact Fleet Header + Primary Actions */}
+              {/* Compact Fleet Header + Sub-Tabs (Orders / Admirals — Routes removed) */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[10px] font-mono-hud uppercase tracking-wider text-amber-300 flex items-center gap-1.5 flex-wrap">
@@ -1255,13 +1386,9 @@ export function GalaxyView({
 
                 {/* Compact Dock Sub-Tabs + Close */}
                 <div className="flex items-center gap-1 shrink-0 ml-auto">
-                  {(['commands', 'routes', 'admirals'] as const).map((tabKey) => {
+                  {(['commands', 'admirals'] as const).map((tabKey) => {
                     const label =
-                      tabKey === 'commands'
-                        ? 'Orders'
-                        : tabKey === 'routes'
-                          ? `Routes (${SECTOR_BY_ID[selectedFleet.sectorId]?.neighbors.length ?? 0})`
-                          : `Admirals (${fleetAdmirals.length})`;
+                      tabKey === 'commands' ? 'Orders' : `Admirals (${fleetAdmirals.length})`;
                     return (
                       <button
                         key={tabKey}
@@ -1294,9 +1421,104 @@ export function GalaxyView({
                 </div>
               </div>
 
-              {/* Tab 1: Streamlined Primary Commands */}
+              {/* Tab 1: Admiral Portraits (Main emphasized left) + Secondary Admirals + Unit Thumbnail Cards + Actions */}
               {fleetDockTab === 'commands' && (
                 <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-2">
+                  {/* Visual Roster Strip: Main Admiral (larger) -> Secondary Admirals -> Ship Unit Cards */}
+                  <div className="flex items-end gap-2 overflow-x-auto hud-scroll pb-1">
+                    {/* Main Fleet Admiral (far left, noticeably larger for emphasis) */}
+                    {mainAdmiral ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.playUiClick(580);
+                          setFleetDockTab('admirals');
+                        }}
+                        title={`Main Admiral: ${mainAdmiral.name} (${mainAdmiral.rankLabel}) · Cap +${mainAdmiral.maxCommandPoints} · Morale +${mainAdmiral.moraleBonus}`}
+                        className="relative w-[70px] h-[86px] shrink-0 border-2 bg-slate-950 overflow-hidden cursor-pointer group"
+                        style={{ borderColor: mainAdmiral.accentColor }}
+                      >
+                        <img
+                          src={mainAdmiral.src}
+                          alt={mainAdmiral.name}
+                          draggable={false}
+                          className="w-full h-full object-cover object-top transition-transform duration-200 group-hover:scale-105"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/85 to-transparent px-1 pt-3 pb-0.5 text-center">
+                          <div
+                            className="text-[7.5px] font-mono-hud font-bold uppercase tracking-widest leading-none"
+                            style={{ color: mainAdmiral.accentColor }}
+                          >
+                            Flagship
+                          </div>
+                          <div className="text-[8.5px] font-semibold text-slate-100 truncate leading-tight mt-0.5">
+                            {mainAdmiral.name.split(' ').slice(-1)[0]}
+                          </div>
+                        </div>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.playUiClick(580);
+                          setFleetDockTab('admirals');
+                        }}
+                        title="No Admiral attached to this fleet"
+                        className="w-[70px] h-[86px] shrink-0 border border-dashed border-amber-500/50 bg-slate-950/70 flex flex-col items-center justify-center gap-1 px-1 text-center cursor-pointer hover:border-amber-300"
+                      >
+                        <UserPlus className="w-4 h-4 text-amber-300/75" />
+                        <span className="text-[8px] font-mono-hud uppercase tracking-wider text-amber-200/80 leading-tight">
+                          No Adm
+                        </span>
+                      </button>
+                    )}
+
+                    {/* Secondary Admirals (slightly smaller than Main Admiral) */}
+                    {secondaryAdmirals.map((adm) => (
+                      <button
+                        key={adm.id}
+                        type="button"
+                        onClick={() => {
+                          audio.playUiClick(580);
+                          setFleetDockTab('admirals');
+                        }}
+                        title={`Secondary Admiral: ${adm.name} (${adm.rankLabel}) · Cap +${adm.maxCommandPoints} · Morale +${adm.moraleBonus}`}
+                        className="relative w-[52px] h-[64px] shrink-0 border bg-slate-950 overflow-hidden cursor-pointer group"
+                        style={{ borderColor: adm.accentColor }}
+                      >
+                        <img
+                          src={adm.src}
+                          alt={adm.name}
+                          draggable={false}
+                          className="w-full h-full object-cover object-top transition-transform duration-200 group-hover:scale-105"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/85 to-transparent px-0.5 pt-2 pb-0.5 text-center">
+                          <div className="text-[7.5px] font-mono-hud text-slate-200 truncate leading-tight">
+                            {adm.name.split(' ').slice(-1)[0]}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+
+                    {/* Vertical Hairline Divider between Command Officers and Ship Cards */}
+                    <div className="self-stretch w-px bg-slate-700/80 my-1 shrink-0" />
+
+                    {/* Ship Unit Cards (3D Thumbnails + Ship Counts) */}
+                    <div className="flex items-end gap-1.5 min-w-0">
+                      {unitGroups.map((grp) => (
+                        <FleetUnitThumb
+                          key={grp.unitId}
+                          unitId={grp.unitId}
+                          name={grp.name}
+                          classLabel={grp.classLabel}
+                          count={grp.count}
+                          avgHullPct={Math.round((grp.hullSum / grp.count) * 100)}
+                          accentColor={factionAccent}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {isDelegated ? (
                       fleetAdmirals.length > 0 && (
@@ -1579,63 +1801,7 @@ export function GalaxyView({
                 </div>
               )}
 
-              {/* Tab 2: Quick Jump Routes */}
-              {fleetDockTab === 'routes' && (
-                <div className="mt-2 pt-2 border-t border-slate-800/80">
-                  {isDelegated || selectedFleet.movingToSectorId ? (
-                    <div className="text-[11px] text-slate-400">
-                      {isDelegated ? 'Deactivate Auto AI to order manual jumps.' : 'Fleet is already in hyperlane transit.'}
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {(SECTOR_BY_ID[selectedFleet.sectorId]?.neighbors ?? []).map((nbId) => {
-                        const nbDef = SECTOR_BY_ID[nbId];
-                        if (!nbDef) return null;
-                        const nbState = campaign.sectors[nbId];
-                        const check = canMoveFleetAlongLane(campaign, pf, selectedFleet.sectorId, nbId);
-                        const blk = getBlockadedLanes(campaign).get(
-                          selectedFleet.sectorId <= nbId ? `${selectedFleet.sectorId}--${nbId}` : `${nbId}--${selectedFleet.sectorId}`
-                        );
-                        const isHostileBlk = Boolean(blk && blk !== pf);
-                        const eta =
-                          computeTravelDurationFromDistance(getSectorDistance(selectedFleet.sectorId, nbId)) *
-                          (isHostileBlk ? ECONOMY_CONFIG.trade.blockadeTransitSlowMult : 1);
-                        const ownerColor =
-                          nbState?.owner === pf ? 'bg-emerald-400' : nbState?.owner ? 'bg-red-400' : 'bg-slate-400';
-                        return (
-                          <button
-                            key={nbId}
-                            type="button"
-                            disabled={!check.allowed}
-                            data-testid={`quick-move-${nbId}`}
-                            title={
-                              check.allowed
-                                ? `Dispatch to ${nbDef.name} (ETA ${Math.ceil(eta)}s${isHostileBlk ? ' · Blockaded' : ''})`
-                                : `Blocked: ${check.reason}`
-                            }
-                            onClick={() => dispatchFleetDirect(selectedFleet.id, nbId, true)}
-                            className={`px-2 py-1 text-[10.5px] border flex items-center gap-1.5 transition-colors ${
-                              check.allowed
-                                ? isHostileBlk
-                                  ? 'border-amber-500/70 bg-amber-950/40 text-amber-100 hover:border-amber-300 cursor-pointer'
-                                  : 'border-slate-600 bg-slate-900/90 text-slate-100 hover:border-emerald-400 hover:bg-emerald-950/50 cursor-pointer'
-                                : 'border-red-900/50 bg-slate-950/60 text-slate-500 cursor-not-allowed opacity-70'
-                            }`}
-                          >
-                            <span className={`w-1.5 h-1.5 shrink-0 ${ownerColor}`} />
-                            <span className="font-medium">{nbDef.name}</span>
-                            <span className="text-[9.5px] font-mono-hud text-slate-400">
-                              {check.allowed ? `${Math.ceil(eta)}s${isHostileBlk ? '!' : ''}` : 'Blocked'}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Tab 3: Attached Admirals & Splitting */}
+              {/* Tab 2: Attached Admirals & Splitting */}
               {fleetDockTab === 'admirals' && (
                 <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">

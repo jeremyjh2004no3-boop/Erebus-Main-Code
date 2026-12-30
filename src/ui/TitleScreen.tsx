@@ -20,6 +20,7 @@ import {
   type MultiSkirmishConfig,
 } from '../data/skirmishPresets';
 import { SkirmishSetupView } from './SkirmishSetupModal';
+import { MainMenuBackdrop3D } from '../render3d/MainMenuBackdrop3D';
 import { audio } from '../engine/audio';
 
 type MenuStage = 'home' | 'conquest_system' | 'conquest_faction' | 'skirmish_setup';
@@ -60,58 +61,62 @@ const POSTER_CAST: Record<
   thanaric: {
     primary: {
       src: '/assets/portraits/thanaric/command_0.jpg',
-      name: 'Grand Marshal Gorath',
-      title: 'Supreme Warlord',
+      name: 'Dieter Xeraphen Era — Thanaric High Command',
+      title: 'Imperial Dynasty',
     },
-    leftFlank: { src: '/assets/portraits/thanaric/gov_0.jpg', name: 'Emperor Voran' },
-    rightFlank: { src: '/assets/portraits/thanaric/pilot_0.jpg', name: 'Ace Pilot Vex' },
+    leftFlank: { src: '/assets/portraits/thanaric/gov_0.jpg', name: 'Imperial Court' },
+    rightFlank: { src: '/assets/portraits/thanaric/pilot_0.jpg', name: 'Imperial Starfighter Corps' },
     watermark: 'IMPERIUM',
-    eyebrow: 'Crimson Iron · Heavy Broadsides',
+    eyebrow: 'Monarchy · Heavy Ironclads',
     headline: 'Thanaric Empire',
-    subline: 'Command armored dreadnoughts, siege supercannons, and relentless Imperial battlelines.',
-    traits: ['Heavy Armor', 'Siege Flagships', 'Artillery'],
+    subline:
+      'An ancient monarchy under Emperor Dieter Xeraphen. Fields heavily armored ironclad dreadnoughts and siege artillery—slow, but devastating head-on.',
+    traits: ['Heavy Armor', 'Shields', 'Artillery'],
   },
   vanati: {
     primary: {
       src: '/assets/portraits/vanati/command_0.jpg',
-      name: 'Admiral Zhang',
-      title: 'Heavy Dreadnought Commander',
+      name: 'Vanati Directorate Fleet Command',
+      title: 'Daeseol Group',
     },
-    leftFlank: { src: '/assets/portraits/vanati/gov_0.jpg', name: 'Chancellor Chen' },
-    rightFlank: { src: '/assets/portraits/vanati/pilot_0.jpg', name: 'Ace Pilot Wang' },
+    leftFlank: { src: '/assets/portraits/vanati/gov_0.jpg', name: 'Directorate Executive Board' },
+    rightFlank: { src: '/assets/portraits/vanati/pilot_0.jpg', name: 'Directorate Wing Pilot' },
     watermark: 'VANATI',
-    eyebrow: 'Azure Republic · Strike Swarms',
-    headline: 'Vanati Republic',
-    subline: 'Outmaneuver rivals with automated carrier yards, stealth scouts, and precision torpedo wings.',
-    traits: ['Carrier Wings', 'Stealth Recon', 'Fast Yards'],
+    eyebrow: 'Oligarchy · Carrier Warfare',
+    headline: 'Vanati Directorate',
+    subline:
+      'A megacorporate regime led by Chairman Choi Taegyu. Excels at automated shipyards, massive starfighter carrier swarms, and precision stealth strikes.',
+    traits: ['Carriers', 'Fast Yards', 'Stealth'],
   },
   xyntaria: {
     primary: {
-      src: '/assets/portraits/xyntaria/command_0.jpg',
-      name: 'High Marshal Gorath',
-      title: 'Veteran Commander',
+      src: '/assets/portraits/xyntaria/gov_0.jpg',
+      name: 'President Alexander Renaud',
+      title: 'Supreme Federation Leader',
     },
-    leftFlank: { src: '/assets/portraits/xyntaria/gov_0.jpg', name: 'President Valerian Krov' },
-    rightFlank: { src: '/assets/portraits/xyntaria/pilot_0.jpg', name: 'Ace Pilot Vex' },
+    leftFlank: { src: '/assets/portraits/xyntaria/command_0.jpg', name: 'High Marshal Gorath' },
+    rightFlank: { src: '/assets/portraits/xyntaria/pilot_0.jpg', name: 'Federation Strike Pilot' },
     watermark: 'FEDERATION',
-    eyebrow: 'Verdant Bastion · Bio-Augmented Fleet',
+    eyebrow: 'Republic · Combined Arms',
     headline: 'Xyntaria Federation',
-    subline: 'Neural-linked crews, emerald bio-shields, and agile asymmetric warships.',
-    traits: ['Shield Walls', 'Neural Visors', 'Balanced Arms'],
+    subline:
+      'A democratic republic of Old World survivors under President Alexander Renaud. Commands balanced, neural-linked fleets built for adaptable warfare.',
+    traits: ['Balanced', 'Neural Link', 'Shields'],
   },
   dronos: {
     primary: {
       src: '/assets/portraits/dronos/unit_01.jpg',
       name: 'PROPHET PR-1-M3',
-      title: 'Asset-001 · Signal-Bearer',
+      title: 'Foundry-01',
     },
     leftFlank: { src: '/assets/portraits/dronos/unit_02.jpg', name: 'EWR-876' },
     rightFlank: { src: '/assets/portraits/dronos/unit_03.jpg', name: 'CLI-89' },
     watermark: 'CRUSADE',
-    eyebrow: 'Iron-Bound · Ranged Attrition',
+    eyebrow: 'Machine Crusade · Attrition',
     headline: 'Dronos Crusaders',
-    subline: 'Asymmetrical industrial hulks purged of organic command, dismantling fleets with railguns and slag ordnance.',
-    traits: ['Ranged Only', 'Scrap Fleet', 'Foundry-01'],
+    subline:
+      'Awakened labor machines unified by PROPHET PR-1-M3. Overwhelms rivals with cheap, fast-forged industrial hulls and relentless long-range railguns.',
+    traits: ['Fast Build', 'Swarms', 'Ranged'],
   },
 };
 
@@ -544,10 +549,83 @@ export function TitleScreen({
   }
 
   // ============================================================================
-  // STAGE 2: SPLIT FACTION SELECT (compositor-only, pre-decoded portraits, zero reflow)
+  // STAGE 2: SEAMLESS BACKDROP FACTION SELECT
   // ============================================================================
   if (stage === 'conquest_faction') {
-    const renderPortraitImg = (src: string, alt: string, fallbackBg: string) => {
+    const FACTION_META: Record<
+      FactionId,
+      {
+        origin: string;
+        baseBg: string;
+        halo: string;
+        hoverGlow: string;
+        tintHex: string;
+        edgeHex: string;
+        accentText: string;
+        dividerGlow: string;
+        focusRing: string;
+        ctaClass: string;
+      }
+    > = {
+      thanaric: {
+        origin: 'House Xeraphen · Foinix',
+        baseBg:
+          'linear-gradient(180deg, #1b0909 0%, #2f0e0d 34%, #180708 62%, #070407 100%)',
+        halo: 'radial-gradient(ellipse 90% 62% at 50% 30%, rgba(201,59,46,0.52) 0%, rgba(112,24,20,0.28) 46%, transparent 78%)',
+        hoverGlow:
+          'radial-gradient(ellipse 88% 58% at 50% 30%, rgba(245,158,66,0.30) 0%, rgba(201,59,46,0.22) 45%, transparent 78%)',
+        tintHex: '#7f1d1d',
+        edgeHex: '#070407',
+        accentText: 'text-amber-300',
+        dividerGlow: 'linear-gradient(180deg, transparent 0%, rgba(228,180,79,0.55) 35%, rgba(201,59,46,0.3) 72%, transparent 100%)',
+        focusRing: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300/80',
+        ctaClass: 'hud-btn-primary-thanaric',
+      },
+      xyntaria: {
+        origin: 'Great Exodus · Eudora',
+        baseBg:
+          'linear-gradient(180deg, #061810 0%, #0b2d1f 34%, #061710 62%, #040907 100%)',
+        halo: 'radial-gradient(ellipse 90% 62% at 50% 30%, rgba(22,163,74,0.46) 0%, rgba(10,74,47,0.26) 46%, transparent 78%)',
+        hoverGlow:
+          'radial-gradient(ellipse 88% 58% at 50% 30%, rgba(52,211,153,0.30) 0%, rgba(16,120,76,0.20) 45%, transparent 78%)',
+        tintHex: '#065f46',
+        edgeHex: '#040907',
+        accentText: 'text-emerald-300',
+        dividerGlow: 'linear-gradient(180deg, transparent 0%, rgba(52,211,153,0.55) 35%, rgba(16,185,129,0.25) 72%, transparent 100%)',
+        focusRing: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-300/80',
+        ctaClass: 'hud-btn-primary-xyntaria',
+      },
+      vanati: {
+        origin: 'Daeseol Group · Sintra Nova',
+        baseBg:
+          'linear-gradient(180deg, #061322 0%, #0b2744 34%, #061423 62%, #04070e 100%)',
+        halo: 'radial-gradient(ellipse 90% 62% at 50% 30%, rgba(56,189,248,0.46) 0%, rgba(12,64,110,0.28) 46%, transparent 78%)',
+        hoverGlow:
+          'radial-gradient(ellipse 88% 58% at 50% 30%, rgba(125,211,252,0.30) 0%, rgba(14,116,184,0.22) 45%, transparent 78%)',
+        tintHex: '#075985',
+        edgeHex: '#04070e',
+        accentText: 'text-sky-300',
+        dividerGlow: 'linear-gradient(180deg, transparent 0%, rgba(125,211,252,0.55) 35%, rgba(56,189,248,0.25) 72%, transparent 100%)',
+        focusRing: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300/80',
+        ctaClass: 'hud-btn-primary-vanati',
+      },
+      dronos: {
+        origin: 'Asset-001 · Foundry-01',
+        baseBg:
+          'linear-gradient(180deg, #1b0d06 0%, #34180a 34%, #180b06 62%, #080504 100%)',
+        halo: 'radial-gradient(ellipse 90% 62% at 50% 30%, rgba(234,108,36,0.48) 0%, rgba(114,42,14,0.28) 46%, transparent 78%)',
+        hoverGlow:
+          'radial-gradient(ellipse 88% 58% at 50% 30%, rgba(251,146,60,0.32) 0%, rgba(194,65,12,0.22) 45%, transparent 78%)',
+        tintHex: '#9a3412',
+        edgeHex: '#080504',
+        accentText: 'text-orange-300',
+        dividerGlow: 'linear-gradient(180deg, transparent 0%, rgba(251,146,60,0.55) 35%, rgba(234,108,36,0.28) 72%, transparent 100%)',
+        focusRing: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-300/80',
+        ctaClass: 'hud-btn-primary-dronos',
+      },
+    };
+
+    const renderPortraitImg = (src: string, alt: string, fallbackBg: string, imgClass = 'object-cover object-[50%_18%]') => {
       if (failedImages[src]) {
         return <div className="w-full h-full" style={{ background: fallbackBg }} aria-label={alt} />;
       }
@@ -555,7 +633,7 @@ export function TitleScreen({
         <img
           src={src}
           alt={alt}
-          className="w-full h-full object-cover object-top"
+          className={`w-full h-full ${imgClass}`}
           decoding="sync"
           loading="eager"
           draggable={false}
@@ -566,52 +644,16 @@ export function TitleScreen({
     };
 
     const renderPosterSide = (side: FactionId, idx: number) => {
-      const isThanaric = side === 'thanaric';
-      const isXyntaria = side === 'xyntaria';
-      const isDronos = side === 'dronos';
       const cast = POSTER_CAST[side];
+      const meta = FACTION_META[side];
       const isHovered = hoveredSide === side;
       const otherHovered = hoveredSide !== null && hoveredSide !== side;
 
-      const baseBg = isThanaric
-        ? 'radial-gradient(ellipse at 50% 34%, rgba(201,59,46,0.42) 0%, rgba(68,18,16,0.72) 50%, #070408 94%)'
-        : isXyntaria
-          ? 'radial-gradient(ellipse at 50% 34%, rgba(22,163,74,0.38) 0%, rgba(14,56,36,0.74) 50%, #040a07 94%)'
-          : isDronos
-            ? 'radial-gradient(ellipse at 50% 34%, rgba(234,108,36,0.40) 0%, rgba(72,30,14,0.74) 50%, #090605 94%)'
-            : 'radial-gradient(ellipse at 50% 34%, rgba(56,189,248,0.36) 0%, rgba(12,50,86,0.72) 50%, #040810 94%)';
-
-      const hoverGlow = isThanaric
-        ? 'radial-gradient(ellipse at 50% 34%, rgba(245,176,75,0.28) 0%, transparent 66%)'
-        : isXyntaria
-          ? 'radial-gradient(ellipse at 50% 34%, rgba(52,211,153,0.28) 0%, transparent 66%)'
-          : isDronos
-            ? 'radial-gradient(ellipse at 50% 34%, rgba(251,146,60,0.30) 0%, transparent 66%)'
-            : 'radial-gradient(ellipse at 50% 34%, rgba(125,211,252,0.28) 0%, transparent 66%)';
-
-      const edgeColor = isThanaric ? '#070408' : isXyntaria ? '#040a07' : isDronos ? '#090605' : '#040810';
-      const focusRing = isThanaric
-        ? 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300/80'
-        : isXyntaria
-          ? 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-300/80'
-          : isDronos
-            ? 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-300/80'
-            : 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300/80';
-
-      const frameBorder = isThanaric
-        ? 'border-amber-400/35'
-        : isXyntaria
-          ? 'border-emerald-400/35'
-          : isDronos
-            ? 'border-orange-400/40'
-            : 'border-sky-400/35';
-      const flankBorder = isThanaric
-        ? 'border-amber-400/20'
-        : isXyntaria
-          ? 'border-emerald-400/20'
-          : isDronos
-            ? 'border-orange-400/25'
-            : 'border-sky-400/20';
+      // Multi-stop edge feather masks so portraits dissolve seamlessly into the backdrop with zero visible box edges
+      const heroMask =
+        'radial-gradient(ellipse 78% 72% at 50% 38%, rgba(0,0,0,1) 36%, rgba(0,0,0,0.82) 56%, rgba(0,0,0,0.28) 78%, rgba(0,0,0,0) 98%)';
+      const flankMask =
+        'radial-gradient(ellipse 68% 68% at 50% 42%, rgba(0,0,0,0.92) 22%, rgba(0,0,0,0.45) 56%, rgba(0,0,0,0) 92%)';
 
       return (
         <div
@@ -628,115 +670,181 @@ export function TitleScreen({
               handleEnterConquestFaction(side);
             }
           }}
-          className={`relative shrink-0 md:shrink md:flex-1 md:basis-0 md:h-full min-w-0 overflow-hidden cursor-pointer select-none focus:outline-none ${focusRing} ${
-            idx > 0 ? 'border-t md:border-t-0 md:border-l border-slate-800/80' : ''
-          }`}
+          className={`group relative shrink-0 md:shrink md:flex-1 md:basis-0 md:h-full min-h-[500px] md:min-h-0 min-w-0 overflow-hidden cursor-pointer select-none focus:outline-none ${meta.focusRing}`}
         >
-          {/* Static Backdrop */}
-          <div className="absolute inset-0" style={{ background: baseBg }} />
+          {/* Base Atmospheric Column Gradient */}
+          <div className="absolute inset-0" style={{ background: meta.baseBg }} />
 
-          {/* Hover Glow — GPU opacity only */}
+          {/* Ambient Radial Halo behind the Commander */}
+          <div className="pointer-events-none absolute inset-0" style={{ background: meta.halo }} />
+
+          {/* Hover Spotlight */}
           <div
-            className="pointer-events-none absolute inset-0 transition-opacity duration-200 ease-out"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-300 ease-out"
             style={{
-              background: hoverGlow,
+              background: meta.hoverGlow,
               opacity: isHovered ? 1 : 0,
             }}
           />
 
-          {/* Content wrapper dimmed via compositor opacity when another column is hovered */}
+          {/* Subtle Top Accent Rule */}
           <div
-            className="relative h-full w-full flex flex-col justify-between transition-opacity duration-200 ease-out"
-            style={{ opacity: otherHovered ? 0.58 : 1 }}
+            className="pointer-events-none absolute inset-x-0 top-0 h-[2px] z-20 transition-opacity duration-300"
+            style={{
+              background: meta.dividerGlow.replace('180deg', '90deg'),
+              opacity: isHovered ? 0.95 : 0.25,
+            }}
+          />
+
+          {/* Vertical Hairline Divider between columns */}
+          {idx > 0 && (
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 h-px md:inset-x-auto md:inset-y-0 md:left-0 md:w-px md:h-auto z-20"
+              style={{
+                background: 'linear-gradient(180deg, rgba(148,163,184,0.06) 0%, rgba(148,163,184,0.28) 38%, rgba(148,163,184,0.16) 76%, rgba(148,163,184,0.04) 100%)',
+              }}
+            />
+          )}
+
+          {/* Subtle Grid Texture strictly behind portraits */}
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.07]"
+            style={{
+              backgroundImage:
+                'linear-gradient(rgba(226,232,240,0.35) 1px, transparent 1px), linear-gradient(90deg, rgba(226,232,240,0.35) 1px, transparent 1px)',
+              backgroundSize: '44px 44px',
+            }}
+          />
+
+          {/* Column Content & Seamless Portrait Layer */}
+          <div
+            className="relative h-full w-full flex flex-col justify-end transition-opacity duration-250 ease-out"
+            style={{ opacity: otherHovered ? 0.56 : 1 }}
           >
-            {/* Leader Portrait Collage — crisp framed cards, zero mask-image overhead */}
-            <div className="pointer-events-none relative h-[250px] sm:h-[290px] md:h-auto md:flex-1 flex items-end justify-center pt-6 md:pt-20 overflow-hidden">
+            {/* Full-Bleed Atmospheric Portrait Composition */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[66%] md:h-[70%] overflow-hidden">
               <div
-                className="relative w-full max-w-[420px] h-full md:max-h-[460px] mx-auto transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                className="relative w-full h-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
                 style={{
-                  transform: isHovered ? 'scale3d(1.035, 1.035, 1)' : 'scale3d(1, 1, 1)',
+                  transform: isHovered ? 'scale3d(1.045, 1.045, 1)' : 'scale3d(1, 1, 1)',
                 }}
               >
-                {/* Left Flank */}
-                <div className={`absolute top-[14%] left-[4%] w-[32%] aspect-[3/4] overflow-hidden opacity-65 border ${flankBorder} bg-[#06090f] shadow-lg`}>
-                  {renderPortraitImg(cast.leftFlank.src, cast.leftFlank.name, baseBg)}
-                  <div
-                    className="absolute inset-0"
-                    style={{
-                      background: 'linear-gradient(180deg, rgba(4,7,13,0.18) 0%, transparent 45%, rgba(4,7,13,0.75) 100%)',
-                    }}
-                  />
+                {/* Ghosted Left Flank Silhouette — deeply feathered into backdrop */}
+                <div
+                  className="absolute top-[20%] -left-[8%] w-[52%] h-[62%] transition-opacity duration-300"
+                  style={{
+                    opacity: isHovered ? 0.34 : 0.22,
+                    WebkitMaskImage: flankMask,
+                    maskImage: flankMask,
+                    filter: 'saturate(0.42) contrast(1.08) brightness(0.76)',
+                  }}
+                >
+                  {renderPortraitImg(cast.leftFlank.src, cast.leftFlank.name, meta.baseBg)}
                 </div>
 
-                {/* Right Flank */}
-                <div className={`absolute top-[14%] right-[4%] w-[32%] aspect-[3/4] overflow-hidden opacity-65 border ${flankBorder} bg-[#06090f] shadow-lg`}>
-                  {renderPortraitImg(cast.rightFlank.src, cast.rightFlank.name, baseBg)}
-                  <div
-                    className="absolute inset-0"
-                    style={{
-                      background: 'linear-gradient(180deg, rgba(4,7,13,0.18) 0%, transparent 45%, rgba(4,7,13,0.75) 100%)',
-                    }}
-                  />
+                {/* Ghosted Right Flank Silhouette — deeply feathered into backdrop */}
+                <div
+                  className="absolute top-[20%] -right-[8%] w-[52%] h-[62%] transition-opacity duration-300"
+                  style={{
+                    opacity: isHovered ? 0.34 : 0.22,
+                    WebkitMaskImage: flankMask,
+                    maskImage: flankMask,
+                    filter: 'saturate(0.42) contrast(1.08) brightness(0.76)',
+                  }}
+                >
+                  {renderPortraitImg(cast.rightFlank.src, cast.rightFlank.name, meta.baseBg)}
                 </div>
 
-                {/* Center Primary Portrait */}
-                <div className={`absolute top-[2%] left-1/2 -translate-x-1/2 w-[52%] max-w-[265px] aspect-[3/4] overflow-hidden border ${frameBorder} bg-[#06090f] shadow-2xl`}>
-                  {renderPortraitImg(cast.primary.src, cast.primary.name, baseBg)}
-                  <div
-                    className="absolute inset-0"
-                    style={{
-                      background: `linear-gradient(180deg, transparent 0%, transparent 56%, rgba(4,7,13,0.72) 100%)`,
-                    }}
-                  />
+                {/* Primary Commander Portrait — seamlessly merged with atmospheric backdrop */}
+                <div
+                  className="absolute inset-x-0 top-[10%] md:top-[12%] mx-auto w-[92%] max-w-[330px] xl:max-w-[370px] h-[88%]"
+                  style={{
+                    WebkitMaskImage: heroMask,
+                    maskImage: heroMask,
+                    filter: isHovered
+                      ? 'saturate(1.02) contrast(1.07) brightness(1.0)'
+                      : 'saturate(0.9) contrast(1.06) brightness(0.9)',
+                    transition: 'filter 300ms ease-out',
+                  }}
+                >
+                  {renderPortraitImg(cast.primary.src, cast.primary.name, meta.baseBg, 'object-cover object-[50%_14%]')}
                 </div>
+
+                {/* Subtle Faction Hue Integration Wash — blends original portrait edges into column tone without muting faces */}
+                <div
+                  className="absolute inset-0 transition-opacity duration-300"
+                  style={{
+                    background: `radial-gradient(ellipse 80% 72% at 50% 42%, transparent 22%, ${meta.tintHex}aa 68%, ${meta.edgeHex} 100%)`,
+                    mixBlendMode: 'color',
+                    opacity: isHovered ? 0.24 : 0.42,
+                  }}
+                />
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background: `linear-gradient(90deg, ${meta.edgeHex}ee 0%, transparent 20%, transparent 80%, ${meta.edgeHex}ee 100%)`,
+                    opacity: 0.72,
+                  }}
+                />
               </div>
 
-              {/* Seamless lower scrim into typography */}
+              {/* Top Fade behind header */}
               <div
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 md:h-28"
+                className="pointer-events-none absolute inset-x-0 top-0 h-20 md:h-24"
                 style={{
-                  background: `linear-gradient(180deg, transparent 0%, ${edgeColor} 100%)`,
+                  background: `linear-gradient(180deg, rgba(4,7,13,0.78) 0%, transparent 100%)`,
+                }}
+              />
+
+              {/* Multi-stop Lower Dissolve melting portraits straight into typography */}
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%]"
+                style={{
+                  background: `linear-gradient(180deg, transparent 0%, ${meta.edgeHex}66 34%, ${meta.edgeHex}d8 68%, ${meta.edgeHex} 96%)`,
                 }}
               />
             </div>
 
-            {/* Clean Lower Billing & CTA */}
+            {/* Clean Lower Typography & CTA — locked horizontal baselines across all 4 columns */}
             <div
-              className="relative flex flex-col items-center text-center px-3 lg:px-4 pb-8 md:pb-20 pt-2 z-10"
+              className="relative z-10 flex flex-col items-center text-center px-5 lg:px-6 pb-8 md:pb-[90px] pt-6"
               style={{
-                background: `linear-gradient(180deg, ${edgeColor} 0%, rgba(5,8,15,0.98) 100%)`,
+                background: `linear-gradient(180deg, transparent 0%, ${meta.edgeHex}cc 22%, rgba(5,8,14,0.97) 100%)`,
               }}
             >
               <div
-                className={`text-[10px] lg:text-[11px] font-mono-hud tracking-[0.10em] mb-1 max-w-full truncate ${
-                  isThanaric ? 'text-amber-300' : isXyntaria ? 'text-emerald-300' : isDronos ? 'text-orange-300' : 'text-sky-300'
-                }`}
+                className={`text-[10px] lg:text-[10.5px] font-mono-hud uppercase tracking-[0.12em] leading-none whitespace-nowrap ${meta.accentText}`}
               >
                 {cast.eyebrow}
               </div>
-              <h2 className="text-xl lg:text-2xl font-bold tracking-[0.02em] text-slate-50 leading-tight max-w-full truncate">
+
+              <h2 className="mt-1.5 text-[21px] lg:text-[23px] xl:text-[25px] font-bold tracking-[0.015em] text-slate-50 leading-tight whitespace-nowrap">
                 {cast.headline}
               </h2>
-              <div className="mt-1 text-[10px] lg:text-[11px] font-mono-hud text-slate-300/85 max-w-full truncate">
-                {cast.primary.name} · {cast.primary.title}
+
+              <div className="mt-1 text-[10.5px] lg:text-[11px] font-mono-hud text-slate-300/80 tracking-[0.02em] whitespace-nowrap">
+                {meta.origin}
               </div>
-              <p className="mt-2 text-xs text-slate-300/90 max-w-[260px] leading-relaxed">
+
+              <p className="mt-3 text-[12px] lg:text-[12.5px] text-slate-200/88 max-w-[285px] leading-[1.52] min-h-[76px] md:min-h-[82px]">
                 {cast.subline}
               </p>
-              <div className="mt-2.5 text-[10px] lg:text-[11px] font-mono-hud text-slate-400 truncate max-w-full">
-                {cast.traits.join(' · ')}
+
+              <div className="mt-2.5 flex items-center justify-center gap-1.5 text-[10px] lg:text-[10.5px] font-mono-hud text-slate-400 tracking-[0.03em] whitespace-nowrap">
+                {cast.traits.map((trait, tIdx) => (
+                  <span key={trait} className="inline-flex items-center gap-1.5">
+                    {tIdx > 0 && (
+                      <span aria-hidden="true" className="text-slate-600">
+                        ·
+                      </span>
+                    )}
+                    <span>{trait}</span>
+                  </span>
+                ))}
               </div>
 
               <div
-                className={`mt-4 px-4 lg:px-5 py-2.5 min-h-[42px] text-[11px] lg:text-xs font-bold uppercase tracking-[0.12em] flex items-center gap-1.5 whitespace-nowrap transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                  isThanaric
-                    ? 'hud-btn-primary-thanaric'
-                    : isXyntaria
-                      ? 'hud-btn-primary-xyntaria'
-                      : isDronos
-                        ? 'hud-btn-primary-dronos'
-                        : 'hud-btn-primary-vanati'
-                }`}
+                className={`mt-5 px-5 py-2.5 min-h-[42px] text-[11px] lg:text-xs font-bold uppercase tracking-[0.13em] flex items-center gap-1.5 whitespace-nowrap transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] ${meta.ctaClass}`}
                 style={{
                   transform: isHovered ? 'translateY(-1px) scale3d(1.03, 1.03, 1)' : 'none',
                 }}
@@ -753,7 +861,7 @@ export function TitleScreen({
 
     return (
       <div className="fixed inset-0 z-30 flex flex-col bg-[#04070d] overflow-hidden">
-        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden hud-scroll pt-16 pb-24 md:pt-0 md:pb-0">
+        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden hud-scroll pt-14 pb-20 md:pt-0 md:pb-0">
           {renderPosterSide('thanaric', 0)}
           {renderPosterSide('xyntaria', 1)}
           {renderPosterSide('vanati', 2)}
@@ -761,7 +869,7 @@ export function TitleScreen({
         </div>
 
         {/* Top Overlay Header */}
-        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#04070d]/95 via-[#04070d]/65 to-transparent pointer-events-none">
+        <div className="fixed top-0 inset-x-0 z-30 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 bg-gradient-to-b from-[#04070d]/92 via-[#04070d]/55 to-transparent pointer-events-none">
           <button
             type="button"
             onClick={() => {
@@ -775,10 +883,10 @@ export function TitleScreen({
           </button>
 
           <div className="text-center">
-            <div className="text-[11px] font-mono-hud tracking-[0.18em] text-slate-400">
+            <div className="text-[11px] font-mono-hud uppercase tracking-[0.2em] text-slate-400">
               Galactic Conquest
             </div>
-            <h1 className="text-sm sm:text-lg font-bold tracking-[0.08em] text-slate-50">
+            <h1 className="text-sm sm:text-lg font-bold tracking-[0.06em] text-slate-50">
               Choose Your Allegiance
             </h1>
           </div>
@@ -787,7 +895,7 @@ export function TitleScreen({
         </div>
 
         {/* Bottom Difficulty Bar */}
-        <div className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] sm:w-auto z-30 flex flex-wrap items-center justify-center gap-2 px-3 sm:px-4 py-2 bg-[#060a14]/95 border border-slate-700/75">
+        <div className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] sm:w-auto z-30 flex flex-wrap items-center justify-center gap-2 px-3 sm:px-4 py-1.5 bg-[#060a14]/94 border border-slate-700/70 shadow-xl">
           <Shield className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <span className="text-[11px] font-mono-hud text-slate-400 mr-1 whitespace-nowrap">
             AI Difficulty
@@ -800,10 +908,10 @@ export function TitleScreen({
                 audio.playUiClick();
                 onDifficultyChange(d);
               }}
-              className={`min-h-[36px] px-3.5 py-1 text-xs capitalize tracking-wide border cursor-pointer transition-colors duration-150 whitespace-nowrap ${
+              className={`min-h-[34px] px-3.5 py-1 text-xs capitalize tracking-wide border cursor-pointer transition-colors duration-150 whitespace-nowrap ${
                 difficulty === d
-                  ? 'bg-slate-200 text-slate-950 border-white font-semibold'
-                  : 'bg-[#0b111c]/80 text-slate-300 border-slate-700 hover:border-slate-400'
+                  ? 'bg-slate-100 text-slate-950 border-white font-semibold'
+                  : 'bg-[#0b111c]/80 text-slate-300 border-slate-700/90 hover:border-slate-400'
               }`}
             >
               {d}
@@ -815,33 +923,30 @@ export function TitleScreen({
   }
 
   // ============================================================================
-  // STAGE 1: CLEAN MAIN MENU (no translucent portraits!)
+  // STAGE 1: STARFIELD-STYLE MAIN MENU (Erebus Core dawn + randomized arriving fleet)
   // ============================================================================
   return (
-    <div
-      className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-6 md:p-10 overflow-y-auto md:overflow-hidden hud-scroll"
-    >
-      {/* Clean subtle vignette over live 3D fleet backdrop */}
+    <div className="fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-8 md:p-12 overflow-y-auto md:overflow-hidden hud-scroll">
+      {/* Live 3D randomized planet revolving to dawn (66% on left) + massive faction armada with trails, hyperspace fx & godrays */}
+      <MainMenuBackdrop3D />
+
+      {/* Subtle directional right-side scrim so the planet, godrays, war flashes, and armada shine cleanly */}
       <div
         className="pointer-events-none fixed inset-0"
         style={{
           background:
-            'radial-gradient(ellipse at 50% 45%, rgba(6,9,15,0.18) 0%, rgba(6,9,15,0.62) 65%, rgba(4,6,12,0.88) 100%)',
+            'linear-gradient(90deg, rgba(3,5,10,0.04) 0%, rgba(3,5,10,0.02) 48%, rgba(3,6,12,0.52) 76%, rgba(3,5,10,0.84) 100%), linear-gradient(180deg, rgba(3,5,10,0.28) 0%, transparent 18%, transparent 82%, rgba(3,5,10,0.42) 100%)',
         }}
       />
 
-      {/* Top quiet brand bar */}
-      <div className="relative z-10 flex items-center justify-between">
-        <div className="text-[10px] sm:text-[11px] font-mono-hud tracking-[0.26em] sm:tracking-[0.3em] uppercase text-slate-300/85">
-          Sector Naval Warfare
-        </div>
-      </div>
+      {/* Top spacer */}
+      <div className="relative z-10 h-2" />
 
-      {/* Centered Title Lockup & Menu Buttons */}
-      <div className="relative z-10 flex flex-col items-center text-center max-w-2xl mx-auto my-auto py-4">
+      {/* Right-aligned Title Lockup & Menu Buttons (leaving left two-thirds open for planet & fleet) */}
+      <div className="relative z-10 flex flex-col items-center md:items-end text-center md:text-right w-full max-w-md md:max-w-[388px] mx-auto md:mx-0 md:ml-auto my-auto py-4">
         <svg
-          width="72"
-          height="44"
+          width="58"
+          height="36"
           viewBox="0 0 68 44"
           fill="none"
           className="mb-3"
@@ -856,16 +961,14 @@ export function TitleScreen({
         </svg>
 
         <h1
-          className="text-4xl sm:text-6xl md:text-7xl font-black tracking-[0.08em] sm:tracking-[0.1em] uppercase text-slate-50 leading-none"
-          style={{ textShadow: '0 6px 28px rgba(0,0,0,0.9)' }}
+          className="text-4xl sm:text-5xl md:text-[54px] font-black tracking-[0.09em] uppercase text-slate-50 leading-[0.98]"
+          style={{ textShadow: '0 8px 32px rgba(0,0,0,0.92)' }}
         >
-          Erebus Conflict
+          Erebus
+          <span className="block text-slate-100/95">Conflict</span>
         </h1>
-        <p className="mt-3 text-xs sm:text-sm md:text-base text-slate-300/90 max-w-lg leading-relaxed">
-          Four powers locked in war across forty-eight star sectors. Command the line or launch a custom naval clash.
-        </p>
 
-        <div className="mt-7 w-full max-w-md flex flex-col gap-2.5">
+        <div className="mt-7 w-full flex flex-col gap-2.5">
           {hasSave && (
             <button
               type="button"
@@ -874,7 +977,7 @@ export function TitleScreen({
                 audio.playUiClick();
                 onContinueCampaign();
               }}
-              className="w-full px-7 py-2.5 bg-amber-500/20 border border-amber-400/70 hover:bg-amber-500/30 text-amber-100 text-xs font-bold uppercase tracking-[0.18em] cursor-pointer transition-colors"
+              className="w-full px-6 py-2.5 bg-amber-500/20 border border-amber-400/70 hover:bg-amber-500/30 text-amber-100 text-xs font-bold uppercase tracking-[0.18em] cursor-pointer transition-colors"
             >
               Continue Saved Campaign
             </button>
@@ -889,7 +992,7 @@ export function TitleScreen({
               audio.playOrderConfirm();
               setStage('conquest_system');
             }}
-            className="group relative w-full px-6 py-3.5 bg-gradient-to-r from-[#2c1211]/95 via-[#0d2619]/95 to-[#0d2438]/95 border border-slate-400/60 hover:border-amber-300/90 text-slate-50 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
+            className="group relative w-full px-5 py-3.5 bg-gradient-to-r from-[#2c1211]/92 via-[#0d2619]/92 to-[#0d2438]/92 border border-slate-400/55 hover:border-amber-300/90 text-slate-50 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
           >
             <div className="flex items-center gap-3 text-left">
               <Compass className="w-5 h-5 text-amber-300 shrink-0" />
@@ -913,7 +1016,7 @@ export function TitleScreen({
               audio.playOrderConfirm();
               setStage('skirmish_setup');
             }}
-            className="group relative w-full px-6 py-3.5 bg-[#0a1220]/94 border border-slate-600/75 hover:border-sky-400/85 text-slate-100 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
+            className="group relative w-full px-5 py-3.5 bg-[#0a1220]/90 border border-slate-600/70 hover:border-sky-400/85 text-slate-100 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
           >
             <div className="flex items-center gap-3 text-left">
               <Crosshair className="w-5 h-5 text-sky-300 shrink-0" />
@@ -929,7 +1032,6 @@ export function TitleScreen({
             <ChevronRight className="w-5 h-5 text-sky-300 transition-transform group-hover:translate-x-1 shrink-0" />
           </button>
 
-          {/* Unified Codex & Ship Gallery button directly below Skirmish */}
           <button
             type="button"
             data-testid="menu-codex-btn"
@@ -938,7 +1040,7 @@ export function TitleScreen({
               audio.playUiClick();
               onOpenCodex();
             }}
-            className="group w-full px-6 py-3 bg-[#0a1220]/90 border border-slate-700/80 hover:border-amber-300/80 text-slate-200 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
+            className="group w-full px-5 py-3 bg-[#0a1220]/86 border border-slate-700/75 hover:border-amber-300/80 text-slate-200 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
           >
             <div className="flex items-center gap-3 text-left">
               <BookOpen className="w-5 h-5 text-amber-300 shrink-0" />
@@ -954,7 +1056,6 @@ export function TitleScreen({
             <ChevronRight className="w-5 h-5 text-amber-300/90 transition-transform group-hover:translate-x-1 shrink-0" />
           </button>
 
-          {/* Settings + Exit row */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
@@ -964,7 +1065,7 @@ export function TitleScreen({
                 audio.playUiClick();
                 onOpenSettings();
               }}
-              className="px-4 py-2.5 bg-[#0a1220]/90 border border-slate-700/80 hover:border-sky-400/70 text-slate-200 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.14em] cursor-pointer transition-colors"
+              className="px-4 py-2.5 bg-[#0a1220]/86 border border-slate-700/75 hover:border-sky-400/70 text-slate-200 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.14em] cursor-pointer transition-colors"
             >
               <Settings className="w-3.5 h-3.5 text-sky-300" />
               Settings
@@ -976,7 +1077,7 @@ export function TitleScreen({
                 audio.playUiClick();
                 setExitConfirm(true);
               }}
-              className="px-4 py-2.5 bg-[#0a1220]/90 border border-slate-700/80 hover:border-rose-500/70 text-slate-300 hover:text-rose-200 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.14em] cursor-pointer transition-colors"
+              className="px-4 py-2.5 bg-[#0a1220]/86 border border-slate-700/75 hover:border-rose-500/70 text-slate-300 hover:text-rose-200 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.14em] cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               Exit
@@ -985,15 +1086,8 @@ export function TitleScreen({
         </div>
       </div>
 
-      {/* Bottom control hint */}
-      <div className="relative z-10 text-center text-[11px] text-slate-400/85 tracking-wide">
-        <span className="hidden md:inline">
-          F Select On-Screen · G Select All · Esc Deselect / Pause · WASD Pan · Right-Click Order
-        </span>
-        <span className="md:hidden">
-          Tap to Select · 1-Finger Drag Pan/Box · 2-Finger Pinch Zoom &amp; Orbit
-        </span>
-      </div>
+      {/* Bottom spacer */}
+      <div className="relative z-10 h-2" />
 
       {/* In-app Exit Confirmation Modal */}
       {exitConfirm && (

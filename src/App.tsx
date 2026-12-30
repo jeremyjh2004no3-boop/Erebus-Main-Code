@@ -651,17 +651,19 @@ export default function App() {
   const runSceneTransition = useCallback(
     (label: string, nextScreen: GameScreen, work: (report: (pct: number) => void) => void) => {
       const tipIdx = tipCounterRef.current++;
+      const tStart = performance.now();
       setLoading({ visible: true, progress: 12, label, tipIndex: tipIdx });
       setSceneSwitches((n) => n + 1);
-      // Use a single animation frame boundary so React paints the real loading screen while GPU teardown/build executes (no artificial delay)
       requestAnimationFrame(() => {
         setLoading({ visible: true, progress: 42, label, tipIndex: tipIdx });
         work((pct) => setLoading({ visible: true, progress: pct, label, tipIndex: tipIdx }));
-        setLoading({ visible: true, progress: 88, label, tipIndex: tipIdx });
+        setLoading({ visible: true, progress: 92, label, tipIndex: tipIdx });
         setScreen(nextScreen);
-        requestAnimationFrame(() => {
+        const elapsed = performance.now() - tStart;
+        const holdMs = Math.max(0, 680 - elapsed);
+        window.setTimeout(() => {
           setLoading({ visible: false, progress: 100, label, tipIndex: tipIdx });
-        });
+        }, holdMs);
       });
     },
     []
@@ -854,9 +856,9 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Mount / dispose BattleRenderer3D when visible on title or battle screen (saves WebGL contexts!)
+  // Mount / dispose BattleRenderer3D only when actively on the tactical battle screen (main menu uses its own Starfield-style 3D backdrop)
   useEffect(() => {
-    const needs3d = screen === 'title' || screen === 'battle';
+    const needs3d = screen === 'battle';
     if (!needs3d) {
       if (renderer3dRef.current) {
         renderer3dRef.current.dispose();
@@ -1144,7 +1146,7 @@ export default function App() {
       // Battlefield / Title demo 3D simulation
       const sim = simRef.current;
       const r3d = renderer3dRef.current;
-      const shouldRunTitle3d = curScreen === 'title' && !titleSubmenuOpenRef.current;
+      const shouldRunTitle3d = false;
       if (sim && r3d && (shouldRunTitle3d || curScreen === 'battle')) {
         // Camera keyboard pan & optional edge scrolling in active battle
         let cameraMoved = false;

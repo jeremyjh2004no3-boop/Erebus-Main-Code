@@ -89,6 +89,7 @@ export interface GalaxyMapCallbacks {
   onSectorRightClick?: (sectorId: string) => void;
   onMoonClick?: (moonId: string, parentSectorId: string) => void;
   onFleetClick?: (fleetId: string) => void;
+  onEmptyClick?: () => void;
   onLabelsUpdate: (labels: GalaxyProjectedLabel[]) => void;
   onBattlesUpdate?: (battles: GalaxyProjectedBattle[]) => void;
   onZoomTierChange?: (tier: ZoomTier) => void;
@@ -103,7 +104,7 @@ interface MoonVisualRef extends OrbitingMoonRef {
   hitMesh: THREE.Mesh;
 }
 
-function getSectorArchetype(sector: SectorDef): {
+export function getSectorArchetype(sector: SectorDef): {
   archetype: PlanetArchetype;
   hasRing: boolean;
   dualRing?: boolean;
@@ -488,6 +489,7 @@ export class GalaxyMap3D {
   private onSectorRightClick?: (sectorId: string) => void;
   private onMoonClick?: (moonId: string, parentSectorId: string) => void;
   private onFleetClick?: (fleetId: string) => void;
+  private onEmptyClick?: () => void;
   private onLabelsUpdate: (labels: GalaxyProjectedLabel[]) => void;
   private onBattlesUpdate?: (battles: GalaxyProjectedBattle[]) => void;
   private onZoomTierChange?: (tier: ZoomTier) => void;
@@ -515,6 +517,7 @@ export class GalaxyMap3D {
     this.onSectorRightClick = callbacks.onSectorRightClick;
     this.onMoonClick = callbacks.onMoonClick;
     this.onFleetClick = callbacks.onFleetClick;
+    this.onEmptyClick = callbacks.onEmptyClick;
     this.onLabelsUpdate = callbacks.onLabelsUpdate;
     this.onBattlesUpdate = callbacks.onBattlesUpdate;
     this.onZoomTierChange = callbacks.onZoomTierChange;
@@ -2510,8 +2513,12 @@ export class GalaxyMap3D {
       const sectorId = hits[0].object.userData.sectorId as string | undefined;
       if (sectorId) {
         this.onSectorClick(sectorId);
+        return;
       }
     }
+
+    // 4. Empty space click — deselect active planet and/or fleet
+    this.onEmptyClick?.();
   };
 
   private handleDoubleClick = (e: MouseEvent): void => {
