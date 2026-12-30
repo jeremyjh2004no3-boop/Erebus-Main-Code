@@ -2521,7 +2521,7 @@ export class BattleSimulation {
             const sA = Math.sin(s.angle);
             const rx = s.x + ox * cA - oy * sA;
             const ry = s.y + ox * sA + oy * cA;
-            this.spawnExplosion(rx, ry, isBig ? 'medium' : 'small', s.faction);
+            this.spawnScuttleBurn(rx, ry, isBig ? 'medium' : 'small');
             const smokeCount = scaleEmitCount(isBig ? 4 : 2, lodFx.smokeEmitScale, 1);
             for (let k = 0; k < smokeCount; k++) {
               this.spawnParticle(
@@ -2535,7 +2535,7 @@ export class BattleSimulation {
               );
             }
             if (isBig) {
-              this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.08);
+              this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.06);
               audio.playExplosion('small');
             }
           }
@@ -2547,7 +2547,7 @@ export class BattleSimulation {
               : def.isStarfighter
                 ? 'small'
                 : 'medium';
-          this.spawnExplosion(s.x, s.y, finalSize, s.faction);
+          this.spawnScuttleBurn(s.x, s.y, finalSize);
           if (!def.isStarfighter) {
             this.spawnDebrisBurst(s, def);
             this.shakeTrauma = Math.min(
@@ -4100,7 +4100,7 @@ export class BattleSimulation {
         target.deadSpinYaw = sign * (6.5 + Math.random() * 6.5);
         target.deadSpinPitch = (Math.random() < 0.5 ? -1 : 1) * (5.2 + Math.random() * 5.0);
         target.deadSpinRoll = -sign * (9.0 + Math.random() * 7.0);
-        this.spawnExplosion(target.x, target.y, 'small', target.faction);
+        this.spawnScuttleBurn(target.x, target.y, 'small');
         audio.playExplosion('small', pan);
       } else {
         target.dyingDuration =
@@ -4124,12 +4124,12 @@ export class BattleSimulation {
         target.deadSpinYaw = sgn * (0.14 + Math.random() * 0.28) * (def.shipClass === 'capital' ? 0.55 : 1);
         target.deadSpinPitch = (Math.random() < 0.5 ? -1 : 1) * (0.28 + Math.random() * 0.35);
         target.deadSpinRoll = -sgn * (0.48 + Math.random() * 0.52);
-        this.spawnExplosion(
+        this.spawnScuttleBurn(
           target.x,
           target.y,
-          def.shipClass === 'capital' || def.shipClass === 'base' ? 'medium' : 'small',
-          target.faction
+          def.shipClass === 'capital' || def.shipClass === 'base' ? 'medium' : 'small'
         );
+        this.spawnDebrisBurst(target, def);
         audio.playExplosion(def.shipClass === 'capital' || def.shipClass === 'base' ? 'medium' : 'small', pan);
       }
     }
@@ -4210,6 +4210,34 @@ export class BattleSimulation {
       }
     }
     this.supportCraft = alive;
+  }
+
+  /** Emits heavy dark ash smoke and embers during ship scuttling without shockwave rings. */
+  private spawnScuttleBurn(x: number, y: number, size: 'small' | 'medium' | 'large'): void {
+    const rawCount = size === 'large' ? 42 : size === 'medium' ? 22 : 10;
+    const minCount = size === 'large' ? 10 : size === 'medium' ? 6 : 3;
+    const count = scaleEmitCount(rawCount, this.dynamicFxLod.particleEmitScale, minCount);
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const isSmoke = i >= Math.floor(count * 0.45);
+      const spd = isSmoke
+        ? (size === 'large' ? 46 : size === 'medium' ? 28 : 16) * (0.2 + Math.random() * 0.85)
+        : (size === 'large' ? 88 : size === 'medium' ? 52 : 28) * (0.2 + Math.random() * 0.85);
+      const col = isSmoke
+        ? i % 2 === 0
+          ? '#1e2024'
+          : '#343230'
+        : i % 3 === 0
+          ? '#7c2d12'
+          : '#ea580c';
+      const sz = isSmoke
+        ? (size === 'large' ? 16 : size === 'medium' ? 10 : 5) * (0.65 + Math.random() * 0.85)
+        : (size === 'large' ? 7 : size === 'medium' ? 4.5 : 2.5) * (0.65 + Math.random() * 0.7);
+      const life = isSmoke
+        ? (size === 'large' ? 1.55 : size === 'medium' ? 1.1 : 0.72) * (0.7 + Math.random() * 0.6)
+        : (size === 'large' ? 0.75 : size === 'medium' ? 0.55 : 0.38) * (0.6 + Math.random() * 0.6);
+      this.spawnParticle(x, y, Math.cos(a) * spd, Math.sin(a) * spd, sz, col, life);
+    }
   }
 
   private spawnExplosion(x: number, y: number, size: 'small' | 'medium' | 'large', faction: FactionId): void {

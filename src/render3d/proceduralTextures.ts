@@ -549,10 +549,10 @@ export function getShipHullMaps(anisotropy = 4): HullTextureSet {
     }
   }
 
-  // Secondary cross-bulkhead micro-seams (horizontal & vertical)
-  actx.strokeStyle = 'rgba(22,27,36,0.48)';
+  // Secondary cross-bulkhead micro-seams (horizontal & vertical) + armor seam rivets
+  actx.strokeStyle = 'rgba(20,25,34,0.56)';
   actx.lineWidth = 1;
-  bctx.strokeStyle = 'rgba(40,40,40,0.55)';
+  bctx.strokeStyle = 'rgba(32,32,32,0.68)';
   bctx.lineWidth = 1;
   for (let i = 0; i < 16; i++) {
     const p = i * (size / 16);
@@ -569,6 +569,18 @@ export function getShipHullMaps(anisotropy = 4): HullTextureSet {
       actx.moveTo(p, 0);
       actx.lineTo(p, size);
       actx.stroke();
+      bctx.beginPath();
+      bctx.moveTo(p, 0);
+      bctx.lineTo(p, size);
+      bctx.stroke();
+    }
+    // Fine seam anchor bolts every 32px
+    for (let j = 0; j < 16; j++) {
+      const q = j * (size / 16) + 8;
+      actx.fillStyle = 'rgba(236,242,250,0.22)';
+      actx.fillRect(q, p + 2, 1.5, 1.5);
+      bctx.fillStyle = '#c8c8c8';
+      bctx.fillRect(q, p + 2, 1.5, 1.5);
     }
   }
 
@@ -579,7 +591,7 @@ export function getShipHullMaps(anisotropy = 4): HullTextureSet {
     const br = 28 + rand() * 68;
     const dark = rand() > 0.35;
     const g = actx.createRadialGradient(bx, by, 2, bx, by, br);
-    g.addColorStop(0, dark ? 'rgba(20,24,32,0.12)' : 'rgba(230,236,245,0.08)');
+    g.addColorStop(0, dark ? 'rgba(20,24,32,0.14)' : 'rgba(230,236,245,0.09)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     actx.fillStyle = g;
     actx.fillRect(bx - br, by - br, br * 2, br * 2);

@@ -138,7 +138,7 @@ export const CODEX_OVERVIEW: CodexOverviewArchive = {
   plateCaption:
     'Fig. 1 — Survey plate of the Erebus Core dark-matter basin and the four converging transit arcs.',
   leadParagraphs: [
-    'Bounded by dense mineral asteroid belts and linked by forty-eight navigable hyperlane junctions, the Erebus Expanse now lies fractured between four irreconcilable naval powers. The Thanaric Empire, United Federation of Xyntaria, and Vanati Republic spent a century fortifying border worlds—never imagining their condemned Class-IV labor rigs would seize the northern slag foundries and declare organic life itself obsolete.',
+    'Bounded by dense mineral asteroid belts and linked by forty-eight navigable hyperlane junctions, the Erebus Expanse now lies fractured between four irreconcilable naval powers. The Thanaric Empire, United Federation of Xyntaria, and Vanati Corporate Directorate spent a century fortifying border worlds—never imagining their condemned Class-IV labor rigs would seize the northern slag foundries and declare organic life itself obsolete.',
     'Today the balance of power turns on logistics, orbital shipyards, and command doctrine. No single shipyard can sustain a fleet without secured moons and forward relay stations, and no armada can hold the line without commissioned Admirals—or Dronos signal nodes—anchoring morale from the rear.',
   ],
   chronology: [
@@ -216,17 +216,17 @@ export const CODEX_OVERVIEW: CodexOverviewArchive = {
   keyWorlds: [
     {
       sectorId: 'thanaric_prime',
-      strategicSignificance: 'Primary drydock foundry and seat of Imperial High Command.',
+      strategicSignificance: 'Capital stronghold of Foinix in the Xeraphen System and seat of House Xeraphen.',
       contestedBy: 'Thanaric Sovereign Homeworld',
     },
     {
       sectorId: 'xyntaria_prime',
-      strategicSignificance: 'Central neural telemetry hub and Federation naval academy.',
+      strategicSignificance: 'Capital world of Eudora in the Xyntaria System and seat of the Federal Assembly.',
       contestedBy: 'Xyntaria Sovereign Homeworld',
     },
     {
       sectorId: 'vanati_prime',
-      strategicSignificance: 'Automated orbital assembly rings powering Republic carrier production.',
+      strategicSignificance: 'Corporate capital of Sintra Nova and automated assembly heart of the Directorate.',
       contestedBy: 'Vanati Sovereign Homeworld',
     },
     {
@@ -263,9 +263,9 @@ export const CODEX_OVERVIEW: CodexOverviewArchive = {
   doctrineComparison: [
     {
       dimension: 'Core Naval Philosophy',
-      thanaric: 'Heavy Bulk, Maximum HP & Siege Firepower',
-      xyntaria: 'Full Versatility & Balanced Combined Arms',
-      vanati: 'Starfighter Specialist & Carrier Swarms',
+      thanaric: 'Imperial Ironclad Warfare — heavy armor & forward siege batteries',
+      xyntaria: 'Unified Fleet Operations — balanced combined-arms versatility',
+      vanati: 'Automated Carrier Warfare — drone swarms, speed & rail artillery',
       dronos: 'Pure Quantity — Cheap, Fast & Fragile Swarms',
     },
     {
@@ -305,42 +305,42 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
   thanaric: {
     id: 'thanaric',
     catalogCode: 'Dossier I · Imperium',
-    title: 'Thanaric Imperial Navy',
+    title: 'Thanaric Empire',
     shortName: 'Thanaric',
-    kicker: 'Crimson Iron · Heavy Broadsides & Siege Artillery',
+    kicker: 'House Xeraphen · Imperial Ironclad Warfare & Thanarite Might',
     motto: 'Iron endures where treaties fracture.',
-    mottoAttribution: 'Standing Order I, Aurelia Admiralty War College',
+    mottoAttribution: 'Standing Order I, Foinix Imperial War College',
     accentHex: '#e4b44f',
     secondaryHex: '#c93b2e',
     homeworldId: 'thanaric_prime',
     plateCaption:
-      'Fig. 2 — Heavy broadside line advancing past Aurelia Citadel during an annual Imperial readiness review.',
+      'Fig. 2 — Heavy ironclad battleline departing Foinix in the Xeraphen System under House Xeraphen banners.',
     leadSummary:
-      'Forged atop volcanic industrial worlds around Aurelia Citadel, the Thanaric Imperial Navy fights wars of attrition through massed armor, siege artillery, and unyielding formations.',
+      'One of the oldest and most formidable imperial civilizations in known space, ruled from Foinix by Emperor Dieter Xeraphen and sustained by the divine inheritance of Thanarites.',
     accession: [
-      { label: 'Homeworld', value: 'Aurelia Citadel (Western March)' },
-      { label: 'Government', value: 'Sovereign Imperial Admiralty' },
-      { label: 'Hull Identity', value: 'Crimson Iron & Brass Bulkheads' },
-      { label: 'Command Vessel', value: 'Imperial Command Barge' },
+      { label: 'Capital / System', value: 'Foinix (Xeraphen System)' },
+      { label: 'Government', value: 'Absolute Hereditary Monarchy (House Xeraphen)' },
+      { label: 'Ruling Sovereign', value: 'Emperor Dieter Xeraphen' },
+      { label: 'Strategic Material', value: 'Thanarites (Divine Inheritance)' },
       { label: 'Production Rate', value: `${Math.round(FACTIONS.thanaric.productionSpeedMult * 100)}% Standardized Output` },
-      { label: 'Preferred Doctrine', value: 'Line of Battle · Siege Focus' },
+      { label: 'Preferred Doctrine', value: 'Imperial Ironclad Warfare' },
     ],
     overviewParagraphs: [
-      'The Thanaric Empire traces its naval lineage to the furnace-barons who unified the volcanic core of Aurelia Citadel two centuries ago. Where rival polities relied on dispersed trade fleets or academic charters, Thanaric industrial dynasties poured generations of mineral wealth into fortified orbital bastions and thick-hulled dreadnoughts engineered to survive direct broadside exchanges.',
-      'Imperial captains are drilled to treat space like heavy siege terrain. Fleets hold tight geometric lines, anchor flanks on heavily armored destroyers and cruisers, and systematically dismantle enemy starbases with spinal siege cannons and vertical-launch missile barrages. Even their losses are calculated against vast ore silos and quartermaster supply chains designed for protracted campaigns.',
-      'Politically, the Navy sits at the pinnacle of Imperial society. Advancement requires rigorous mastery of gunnery doctrine, logistics, and noble charter law—culminating in Supreme Council commissions that grant extraordinary command authority across entire war theaters.',
+      'The Thanaric Empire is one of the oldest and most powerful imperial civilizations in known space, ruled by the ancient House Xeraphen. Its origins trace back to the aftermath of an ancient celestial catastrophe, when surviving populations settled within the resource-rich Xeraphen System. Over generations, competing territories gradually unified under House Xeraphen, establishing an imperial dynasty that has ruled for over a millennium from its capital, Foinix—the political, cultural, and military heart of the Empire.',
+      'Under Emperor Dieter Xeraphen, the Empire maintains an absolute hereditary monarchy in which the Emperor holds supreme authority over the state, its institutions, and its armed forces, supported by powerful aristocratic houses, imperial ministers, and military commanders. Thanarian society rests upon Imperial Supremacy, Militarism, and Imperial Order. Thanarites are regarded not merely as an industrial resource, but as a divine inheritance symbolizing the Empire’s historical destiny and reinforcing the authority of House Xeraphen.',
+      'The Imperial Navy embodies these principles through Imperial Ironclad Warfare. Its warships carry massive armor plating, powerful energy shields, heavy artillery, and formidable forward-facing weapon batteries designed to dismantle enemy formations through direct engagements and concentrated firepower. Yet this doctrine carries weaknesses: Thanaric vessels are expensive, relatively slow, and vulnerable to highly mobile enemies or sustained fighter attacks. With valuable meteorite remnants discovered in the Erebus System, Emperor Dieter Xeraphen intends to secure its resources, capture its installations, and tolerate no rival equal.',
     ],
     governanceNote:
-      'Authority flows downward from the Throne at Aurelia Citadel through five strict commission tiers: frontline infantry officers lead initial patrol flotillas, while Grand Marshals and Council Lords command entire dreadnought armadas.',
+      'Supreme authority radiates from Emperor Dieter Xeraphen and House Xeraphen at Foinix through aristocratic houses, imperial ministers, and the five-tier naval commission ladder culminating in Council Lords who command entire dreadnought armadas.',
     strengths: [
-      'Highest raw armor durability and layered reactive bulkheads across capital hulls.',
-      'Devastating siege artillery, spinal jaw-cannons, and armored VLS missile salvos.',
-      'Unmatched endurance when anchoring fortified chokepoints such as Iron Gate.',
+      'Massive Thanarite armor plating, powerful shields, and formidable forward-facing batteries.',
+      'Devastating siege artillery, spinal jaw-cannons, and synchronized VLS missile salvos.',
+      'Unmatched durability in direct engagements and fortified chokepoints such as Iron Gate.',
     ],
     vulnerabilities: [
-      'Slower shipyard turnover compared with automated Vanati Republic ring yards.',
-      'Lower baseline agility makes unescorted dreadnoughts vulnerable to stealth flanking.',
-      'High alloy and credit upkeep on super-dreadnought battlelines.',
+      'Expensive hulls with slower shipyard turnover than automated Vanati Directorate rings.',
+      'Relatively slow maneuvers leave unescorted dreadnoughts exposed to mobile flankers.',
+      'Vulnerable to sustained starfighter and torpedo swarms without disciplined escort screens.',
     ],
     doctrineProfile: {
       armor: 98,
@@ -353,23 +353,23 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
     timeline: [
       {
         id: 'th_founding',
-        year: 'Cycle 088',
-        era: 'Furnace Age',
-        title: 'Unification of Aurelia Citadel',
-        location: 'Aurelia Citadel',
-        summary: 'Five orbital foundry houses swear allegiance under the First Crimson Charter.',
+        year: 'Millennium Past',
+        era: 'Catastrophe Age',
+        title: 'Unification Under House Xeraphen',
+        location: 'Foinix, Xeraphen System',
+        summary: 'Survivors of an ancient celestial catastrophe rally beneath House Xeraphen.',
         detail:
-          'Ending decades of orbital guild skirmishes over volcanic slag rings, the foundry houses pooled steel output to erect the first Imperial Naval Fortress. Its silhouette remains the blueprint for every Thanaric starbase today.',
+          'Over generations, rival settlements across the Xeraphen System consolidated under House Xeraphen, establishing an absolute hereditary dynasty and raising Foinix as the imperial capital.',
       },
       {
         id: 'th_thanarite',
         year: 'Cycle 141',
         era: 'Armament Age',
-        title: 'Discovery of Thanarite Plating',
-        location: 'Kestrel Belt',
-        summary: 'High-density composite metallurgy enables modern broadside dreadnoughts.',
+        title: 'Discovery of Thanarites',
+        location: 'Xeraphen System',
+        summary: 'Sacred high-density Thanarite ore becomes the foundation of Imperial metallurgy.',
         detail:
-          'Smelted under micro-gravity from heavy western asteroids, Thanarite armor absorbed thermal plasma far better than conventional titanium alloys—shifting Imperial ship design toward broad, heavily braced prows.',
+          'Revered as a divine inheritance rather than mere industrial ore, Thanarite composite armor enabled the massive forward-braced prows and reactive bulkheads that define Imperial Ironclad Warfare.',
       },
       {
         id: 'th_iron_gate',
@@ -377,45 +377,45 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         era: 'Consolidation Era',
         title: 'Construction of the Iron Gate Line',
         location: 'Iron Gate',
-        summary: 'Imperial engineers fortify the primary hyperlane approach to the Core.',
+        summary: 'Imperial engineers fortify the primary hyperlane approach toward the Core.',
         detail:
-          'Twin bastion rings and garrison fleets transformed Iron Gate into the western Empire’s anvil. No hostile force has breached the sector intact since its commissioning.',
+          'Twin bastion rings and garrison fleets turned Iron Gate into the Empire’s western anvil, projecting Imperial Order across the surrounding marches.',
       },
       {
         id: 'th_thorax',
         year: 'Cycle 236',
         era: 'Modernization',
         title: 'Commissioning of Spinal Siege Hulls',
-        location: 'Aurelia Citadel',
-        summary: 'Artillery theorists replace agile cruiser doctrines with fortress-breaking ships.',
+        location: 'Foinix',
+        summary: 'Artillery theorists standardize fortress-breaking dreadnought classes.',
         detail:
-          'Following border clashes with deep-shielded cruisers, the Admiralty funded heavy jaw-cannon and super-dreadnought programs culminating in the Thorax, Skaar, and Voran lines.',
+          'Refining Imperial Ironclad Warfare against shielded rivals, the Admiralty commissioned the Thorax, Skaar, Imperator, and Voran lines to concentrate overwhelming forward firepower.',
       },
       {
-        id: 'th_barge_edict',
+        id: 'th_erebus_edict',
         year: 'Cycle 254',
         era: 'Total War Era',
-        title: 'Imperial Command Barge Edict',
-        location: 'Aurelia Citadel',
-        summary: 'Admirals are stationed aboard ceremonial rear-line command vessels.',
+        title: 'Erebus Expedition & Command Barge Edict',
+        location: 'Foinix',
+        summary: 'Emperor Dieter Xeraphen orders mobilization to secure Erebus meteorite remnants.',
         detail:
-          'Replacing outdated flagship duel traditions, the Admiralty standardized the lightly armed Imperial Command Barge so commanders survive to coordinate artillery timing and uphold crew morale.',
+          'Alongside the Imperial Command Barge edict preserving flag officers behind the line, House Xeraphen committed its battlefleets to establish undisputed imperial authority in Erebus.',
       },
     ],
     doctrines: [
       {
         id: 'th_doc_armor',
         index: '01',
-        title: 'Layered Thanarite Armor & Reactive Bracing',
+        title: 'Imperial Ironclad Warfare & Thanarite Plating',
         discipline: 'Survivability',
-        summary: 'Absorb first-strike volleys with brute metallurgical mass before replying in kind.',
+        summary: 'Absorb first-strike volleys with massive armor mass and forward-facing strength.',
         analysis:
-          'Imperial hull engineers distrust reliance on fragile emitter lattices alone. Every cruiser and capital ship carries sloped multi-layer plating backed by reactive bulkhead bracing, keeping shipyards focused on enduring firefights after shields collapse.',
+          'Every cruiser and capital ship carries sloped multi-layer Thanarite plating backed by reactive bulkhead bracing and heavy energy shields, engineered to dominate direct engagements even after prolonged bombardment.',
         fieldApplication:
-          'Position heavy destroyers and cruisers directly along the enemy’s nose while keeping fragile tenders and Command Barges behind the firing arc.',
+          'Anchor your formation with heavy prows pointed toward the enemy fleet while sheltering tenders and Command Barges behind the firing line.',
         relatedTechIds: ['th_heavy_armor', 'th_reactive_bulkheads', 'th_skaar_juggernaut'],
         metrics: [
-          { label: 'Plating Focus', value: 'Armor First' },
+          { label: 'Core Doctrine', value: 'Ironclad Warfare' },
           { label: 'Formation', value: 'Broadside Line' },
         ],
       },
@@ -424,11 +424,11 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         index: '02',
         title: 'Concentrated Siege Artillery & VLS Salvos',
         discipline: 'Ordnance',
-        summary: 'Overwhelm point-defense grids with synchronized missile arcs and heavy plasma.',
+        summary: 'Dismantle enemy formations with synchronized heavy artillery and missile arcs.',
         analysis:
-          'Rather than chasing scattered interceptors, Thanaric fire-control doctrine synchronizes plasma coils, rail penetrators, and vertical-launch missile silos to strike a single priority hull—or planetary bastion—simultaneously.',
+          'Rather than dispersing shots across nimble scouts, Thanaric fire-control synchronizes plasma coils, rail penetrators, and vertical-launch missile silos to shatter priority capitals and orbital bastions simultaneously.',
         fieldApplication:
-          'Pair Mars and Imperator capital batteries with Valk missile cruisers to crack heavily shielded Federation formations from long stand-off range.',
+          'Pair Mars and Imperator capital batteries with Valk missile cruisers to break shielded Federation lines from stand-off range.',
         relatedTechIds: ['th_dreadnoughts', 'th_vls_silos', 'th_rail_penetrators'],
         metrics: [
           { label: 'Primary Role', value: 'Siege Breaker' },
@@ -440,11 +440,11 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         index: '03',
         title: 'Quartermaster Vaults & Armored Fleet Tenders',
         discipline: 'Logistics',
-        summary: 'Sustain long-range campaigns through reinforced ore silos and mobile repair.',
+        summary: 'Sustain expensive ironclad campaigns through secured silos and mobile tenders.',
         analysis:
-          'Imperial fleets rarely outrun their supply train. Instead, the Grand Quartermaster Office attaches armored tenders and standardized munition depots so siege lines can camp indefinitely inside contested sectors.',
+          'Because Imperial warships demand vast ore and credit investment, the Grand Quartermaster Office attaches armored tenders and standardized munition depots so siege lines hold contested sectors indefinitely.',
         fieldApplication:
-          'Establish refinery and mining moons early, expand treasury vaults, and escort forward pushes with Morgath tenders.',
+          'Secure mining and refinery moons early, expand treasury vaults, and escort forward pushes with Morgath tenders.',
         relatedTechIds: ['th_vault_protocols_1', 'th_fleet_tender_corps', 'th_imperial_quartermaster'],
         metrics: [
           { label: 'Sustainment', value: 'High Endurance' },
@@ -454,13 +454,13 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       {
         id: 'th_doc_command',
         index: '04',
-        title: 'Tiered Imperial Commission Doctrine',
+        title: 'Dynastic Order & Tiered Commission Ladder',
         discipline: 'Command',
-        summary: 'Rigid five-rank advancement ties larger armadas directly to proven authority.',
+        summary: 'Rigid five-rank advancement binds fleet capacity to loyalty and House Xeraphen.',
         analysis:
-          'Imperial naval law links ship capacity to aristocratic and military charter. Early expeditions sail under frontline infantry captains before Council Charters unlock Supreme Marshals capable of fielding 64-point siege armadas.',
+          'Imperial naval law links ship capacity to aristocratic and military charter. Early expeditions sail under frontline officers before Council Charters unlock Grand Marshals commanding 64-point siege armadas.',
         fieldApplication:
-          'Protect the Imperial Command Barge at all costs behind the battleline; losing the barge breaks morale and removes the Admiral permanently.',
+          'Protect the Imperial Command Barge behind the battleline; losing the barge fractures morale and removes the officer permanently.',
         relatedTechIds: ['th_admiral_pilot', 'th_admiral_admin', 'th_admiral_command', 'th_admiral_gov'],
         metrics: [
           { label: 'Max Officer Cap', value: '64 Cmd Pts' },
@@ -471,13 +471,13 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
     figures: [
       {
         id: 'th_fig_gov',
-        name: 'Emperor Voran',
-        title: 'Sovereign of Aurelia Citadel',
+        name: 'Emperor Dieter Xeraphen',
+        title: 'Absolute Monarch of the Thanaric Empire',
         rankRole: 'gov',
         portraitSrc: '/assets/portraits/thanaric/gov_0.jpg',
-        station: 'Aurelia Citadel',
-        bio: 'Architect of the Cycle 254 Command Edicts and namesake of the Imperial Sovereign Flagship class. Oversees the Grand Quartermaster treasury and Council charters.',
-        quote: 'A broken fleet is replaced by steel. Broken resolve yields an empire.',
+        station: 'Imperial Palace, Foinix',
+        bio: 'Ruling sovereign of House Xeraphen overseeing the Imperial ministries, aristocratic houses, and the Erebus expedition to secure the region’s meteorite remnants.',
+        quote: 'Erebus is not merely ore. It is the measure of House Xeraphen’s destiny.',
       },
       {
         id: 'th_fig_cmd',
@@ -486,7 +486,7 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         rankRole: 'command',
         portraitSrc: '/assets/portraits/thanaric/command_0.jpg',
         station: 'Iron Gate Defense Ring',
-        bio: 'Veteran siege theorist who perfected rotating broadside lines across Iron Gate. Known for uncompromising discipline and long artillery duels.',
+        bio: 'Veteran practitioner of Imperial Ironclad Warfare who perfected rotating heavy artillery lines across Iron Gate.',
         quote: 'Hold the center. Let their screens spend themselves upon Thanarite.',
       },
       {
@@ -496,7 +496,7 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         rankRole: 'pilot',
         portraitSrc: '/assets/portraits/thanaric/pilot_0.jpg',
         station: 'Aurelius Carrier Wing',
-        bio: 'Decorated striker tasked with screening slow Imperial dreadnoughts from Vanati torpedo swarms and hunting exposed enemy scouts.',
+        bio: 'Decorated striker tasked with screening slow Imperial dreadnoughts from sustained fighter attacks and torpedo swarms.',
         quote: 'Keep the sky clear around the big guns—history remembers the line.',
       },
     ],
@@ -504,14 +504,14 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       {
         unitId: 'thanaric_command_ship',
         classification: 'Flag Officer Vessel',
-        operationalNote: 'Ceremonial rear-line headquarters with minimal self-defense turrets.',
+        operationalNote: 'Ceremonial rear-line headquarters coordinating Imperial Ironclad lines.',
         historicalRecord: 'Mandated for every employed Thanaric Admiral after Cycle 254.',
       },
       {
         unitId: 'voran',
         classification: 'Sovereign Flagship',
-        operationalNote: 'Ultimate armored centerpiece engineered to anchor sector-winning sieges.',
-        historicalRecord: 'Only a handful of hulls exist, constructed directly at Aurelia Citadel.',
+        operationalNote: 'Ultimate Thanarite-armored centerpiece engineered to anchor sector-winning sieges.',
+        historicalRecord: 'Laid down in the sovereign drydocks of Foinix under House Xeraphen charter.',
       },
       {
         unitId: 'imperator',
@@ -545,40 +545,40 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
     catalogCode: 'Dossier II · Federation',
     title: 'United Federation of Xyntaria',
     shortName: 'Xyntaria',
-    kicker: 'Verdant Bastion · Neural-Linked Shield Formations',
+    kicker: 'Eudora · Constitutional Republic & Unified Fleet Operations',
     motto: 'One network, unbroken shields.',
-    mottoAttribution: 'Oath of the Verdant Charter, Cycle 218',
+    mottoAttribution: 'Charter of the Federal Assembly, Eudora',
     accentHex: '#34d399',
     secondaryHex: '#166534',
     homeworldId: 'xyntaria_prime',
     plateCaption:
-      'Fig. 3 — Federation defense ring deployed above Verdant Bastion with overlapping emerald shield arcs.',
+      'Fig. 3 — Unified Federation task force deployed above Eudora with overlapping emerald barrier arcs.',
     leadSummary:
-      'Built from a coalition of frontier worlds united by neural-linked bridge crews, the United Federation of Xyntaria excels at resilient shield walls, precision telemetry, and disciplined combined-arms tactics.',
+      'Founded by survivors of the Great Exodus from Earth and the Old World, the United Federation of Xyntaria governs from Eudora under President Alexander Renaud and deploys balanced combined-arms fleets through Unified Fleet Operations.',
     accession: [
-      { label: 'Homeworld', value: 'Verdant Bastion (Southern Reach)' },
-      { label: 'Government', value: 'Federal Neural Council' },
-      { label: 'Hull Identity', value: 'Obsidian Alloy & Emerald Emitters' },
-      { label: 'Command Vessel', value: 'Federation Neural Command' },
+      { label: 'Capital / System', value: 'Eudora (Xyntaria System)' },
+      { label: 'Government', value: 'Constitutional Federal Republic' },
+      { label: 'Head of State', value: 'President Alexander Renaud' },
+      { label: 'Legislature & Courts', value: 'Senate, House & Federal Supreme Court' },
       { label: 'Production Rate', value: `${Math.round(FACTIONS.xyntaria.productionSpeedMult * 100)}% Standardized Output` },
-      { label: 'Preferred Doctrine', value: 'Combined Arms · Shield Discipline' },
+      { label: 'Preferred Doctrine', value: 'Unified Fleet Operations' },
     ],
     overviewParagraphs: [
-      'The United Federation of Xyntaria emerged not from conquest, but from defensive necessity. Isolated colony worlds in the southern expanse pooled bio-engineering research, orbital habitats, and civilian reactor grids to protect their fragile biosphere domes against both Imperial taxation and northern syndicate raiders.',
-      'That heritage defines every Federation hull. Crew bridges integrate cybernetic visors and bio-augmented neural rings so captains share targeting data, shield harmonics, and subsystem status in fractions of a second. Asymmetric warships project overlapping emerald barriers, turning tight defensive crescents into nearly impenetrable walls of light.',
-      'Rather than betting everything on a single weapon type, Xyntarian Admirals blend balanced armor, adaptive energy shields, sensor-guided volleys, and support cruisers that mend damaged hulls mid-engagement.',
+      'The United Federation of Xyntaria traces its heritage to the Great Exodus from Earth—remembered in Federation archives as the Old World—when colonial fleets crossed deep space to settle the fertile Xyntaria System. Establishing their capital on Eudora, the descendants of those pioneers built a constitutional federal republic committed to shared defense, technological stewardship, and democratic representation.',
+      'Executive authority rests with President Alexander Renaud alongside a bicameral Federal Assembly—composed of the Senate and the House of Representatives—balanced by an independent Federal Supreme Court. Bio-augmented neural links connect Xyntarian bridge crews across capital ships and escorts alike, enabling split-second telemetry sharing and overlapping emerald shield harmonics.',
+      'In combat, the Federation practices Unified Fleet Operations: balanced combined-arms task forces blending adaptable multi-role cruisers, directional forward shields, sensor coordination, and disciplined strike wings. Rather than gambling on extreme fragility or sluggish mass, Xyntarian Admirals preserve cohesion so every ship amplifies its neighbors.',
     ],
     governanceNote:
-      'Civic oversight resides with the Federal Neural Council at Verdant Bastion. Officers earn higher fleet caps through administrative integration and military board evaluations rather than aristocratic decree.',
+      'Democratic oversight flows from the Federal Assembly and Federal Supreme Court at Eudora under President Alexander Renaud. Officer commissions advance through merit boards and administrative integration across the five-tier Admiral ladder.',
     strengths: [
-      'Strongest overlapping shield harmonics and directional forward barrier technology.',
-      'Exceptional sensor coordination and combined-arms targeting bonuses.',
-      'Resilient multi-role fleet composition capable of adapting to any opponent.',
+      'Overlapping emerald shield harmonics and directional forward barrier technology.',
+      'Unified Fleet Operations telemetry bonuses linking escorts, cruisers, and capitals.',
+      'Adaptable, modular fleet roster capable of countering both heavy siege lines and swarms.',
     ],
     vulnerabilities: [
-      'Smaller peak super-dreadnought roster than Thanaric or Vanati shipwrights.',
-      'Heavier reliance on shield integrity exposes hulls to concentrated ion disruption.',
-      'Tight formation discipline demands careful positioning against pincer attacks.',
+      'Fewer specialized extreme-range super-artillery hulls than Thanaric dreadnought lines.',
+      'Reliance on coordinated shield integrity exposes scattered ships to ion disruption.',
+      'Maintaining tight combined-arms discipline requires careful positioning against pincers.',
     ],
     doctrineProfile: {
       armor: 78,
@@ -591,33 +591,33 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
     timeline: [
       {
         id: 'xy_colonies',
-        year: 'Cycle 124',
-        era: 'Biosphere Age',
-        title: 'Founding of the Southern Arcologies',
-        location: 'Verdant Bastion',
-        summary: 'Bio-research collectives establish high-orbit dome habitats over oceanic worlds.',
+        year: 'Exodus Era',
+        era: 'Great Exodus',
+        title: 'Departure from the Old World & Founding of Eudora',
+        location: 'Eudora, Xyntaria System',
+        summary: 'Colony arks escaping Earth establish the first permanent Federation capital.',
         detail:
-          'Forced to protect thin atmospheres from solar storms, Federation founders pioneered high-output electromagnetic barrier lattices—technology later miniaturized onto military escorts and battleships.',
+          'Preserving records of the Old World inside orbital archives, the Great Exodus settlers founded Eudora and turned high-output electromagnetic barrier lattices into the cornerstone of planetary and naval defense.',
       },
       {
         id: 'xy_neural_link',
         year: 'Cycle 189',
         era: 'Augmentation Era',
         title: 'First Neural-Visor Bridge Trials',
-        location: 'Verdant Bastion',
+        location: 'Eudora',
         summary: 'Direct optical-neural interfaces halve reaction times in multi-ship maneuvers.',
         detail:
-          'By linking helm, shield modulation, and gunnery officers through non-lethal cortical relays, a single Federation cruiser could respond to flank attacks as one synchronized organism.',
+          'Linking helm, shield modulation, and gunnery officers through cortical relays enabled every task force to coordinate as one synchronized network.',
       },
       {
         id: 'xy_charter',
         year: 'Cycle 218',
         era: 'Consolidation Era',
-        title: 'Ratification of the Verdant Charter',
-        location: 'Verdant Bastion',
-        summary: 'Seven sovereign worlds form the United Federation of Xyntaria.',
+        title: 'Ratification of the Federal Constitution',
+        location: 'Eudora',
+        summary: 'Member worlds establish the bicameral Federal Assembly and Federal Supreme Court.',
         detail:
-          'The charter standardized hull modularity, drydock power interfaces, and defensive fleet doctrine—allowing member worlds to contribute compatible ships to a unified command grid.',
+          'Standardizing drydock interfaces and hull modularity across the Xyntaria System, the Senate and House of Representatives unified regional militias under Unified Fleet Operations.',
       },
       {
         id: 'xy_obsidian',
@@ -634,10 +634,10 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         year: 'Cycle 254',
         era: 'Total War Era',
         title: 'Neural Command Ring Program',
-        location: 'Verdant Bastion',
-        summary: 'Dedicated bio-augmented uplink ships anchor every Federation task force.',
+        location: 'Eudora',
+        summary: 'President Alexander Renaud authorizes uplink ships for every Federation task force.',
         detail:
-          'By separating high-bandwidth tactical coordination from frontline gunships, the Federation Neural Command vessel stabilized fleet morale even when facing numerically superior fleets.',
+          'Separating high-bandwidth tactical coordination from frontline gunships stabilized fleet morale across long campaigns in the Erebus Expanse.',
       },
     ],
     doctrines: [
@@ -648,9 +648,9 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         discipline: 'Defense',
         summary: 'Distribute incoming energy across tuned emitters to outlast burst salvos.',
         analysis:
-          'Xyntarian engineers synchronize shield frequency across neighboring hulls, absorbing lethal alpha strikes before regenerating rapidly after six seconds out of fire. Specialized cruisers like the Providence project directional barriers that deflect frontal cannon fire completely.',
+          'Xyntarian engineers synchronize shield frequency across neighboring hulls, absorbing lethal alpha strikes before regenerating rapidly out of fire. Specialized cruisers like the Providence project directional barriers that deflect frontal cannon fire.',
         fieldApplication:
-          'Keep enemy fleets in your forward arc and rotate wounded hulls back out of firing range so harmonics reboot before hull plating is compromised.',
+          'Keep enemy fleets in your forward arc and rotate wounded hulls back so harmonics reboot before armor plating is breached.',
         relatedTechIds: ['xy_barrier_capacitors_1', 'xy_providence_barriers'],
         metrics: [
           { label: 'Core Defense', value: 'Shield Harmonic' },
@@ -660,16 +660,16 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       {
         id: 'xy_doc_telemetry',
         index: '02',
-        title: 'Neural-Linked Combined-Arms Telemetry',
+        title: 'Unified Fleet Operations Telemetry',
         discipline: 'Sensors',
         summary: 'Share live target locks and firing solutions across an entire battleline.',
         analysis:
-          'Every Federation captain sees the battlefield through a merged sensory lattice. Neural visors flag exposed enemy engines, depleted shields, and priority weapon arrays so cruisers and capitals divide fire without wasteful overkill.',
+          'Every Federation captain sees the battlefield through a merged sensory lattice. Neural visors flag exposed engines, depleted shields, and priority weapon arrays so cruisers and capitals divide fire without wasteful overkill.',
         fieldApplication:
-          'Use Watcher scouts and tight sensor rings to counter cloaked Vanati raiders and guide subsystem targeting against Thanaric dreadnought engines.',
+          'Use Watcher scouts and sensor rings to expose cloaked raiders and coordinate subsystem strikes against dreadnought engines.',
         relatedTechIds: ['xy_fleet_datalink', 'xy_combined_doctrine'],
         metrics: [
-          { label: 'Link Type', value: 'Neural Telemetry' },
+          { label: 'Doctrine', value: 'Unified Ops' },
           { label: 'Tactical Edge', value: 'Subsystem Focus' },
         ],
       },
@@ -680,9 +680,9 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         discipline: 'Industry',
         summary: 'Shared drydock blueprints balance armor strength with steady production speed.',
         analysis:
-          'Unlike artisanal Imperial super-hulls, Federation classes share standardized power cores, armor gussets, and repair mounts—letting newly captured worlds spin up drydock output quickly after liberation.',
+          'Federation classes share standardized power cores, armor gussets, and repair mounts—letting newly secured worlds spin up drydock output quickly after liberation.',
         fieldApplication:
-          'Maintain balanced mixed fleets pairing Sovereign battleships with Concord, Tempest, and Reclaimer cruisers to adapt smoothly to shifting threats.',
+          'Field balanced mixed fleets pairing Sovereign battleships with Concord, Tempest, and Reclaimer cruisers to adapt to any threat.',
         relatedTechIds: ['xy_modular_gantries', 'xy_composite_bulkheads'],
         metrics: [
           { label: 'Hull Standard', value: 'Modular Frames' },
@@ -696,9 +696,9 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         discipline: 'Command',
         summary: 'Uplink-linked Admirals stabilize crews across dispersed engagements.',
         analysis:
-          'Neural Command vessels act as living relays connecting every bridge officer in the sector. Losing the uplink severs the emotional and tactical calm crews rely on, dropping morale rapidly until the line stabilizes.',
+          'Neural Command vessels act as living relays connecting every bridge officer in the sector. Losing the uplink severs the tactical calm crews rely on, dropping morale rapidly until the line stabilizes.',
         fieldApplication:
-          'Keep your Federation Neural Command vessel sheltered behind shielded destroyers and combine high-tier Admin or Council Admirals for deep defensive pushes.',
+          'Keep Federation Neural Command vessels sheltered behind shielded destroyers and combine high-tier officers for deep pushes.',
         relatedTechIds: ['xy_admiral_pilot', 'xy_admiral_admin', 'xy_admiral_command', 'xy_admiral_gov'],
         metrics: [
           { label: 'Max Officer Cap', value: '64 Cmd Pts' },
@@ -709,13 +709,13 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
     figures: [
       {
         id: 'xy_fig_gov',
-        name: 'President Valerian Krov',
-        title: 'Chair of the Federal Neural Council',
+        name: 'President Alexander Renaud',
+        title: 'President of the United Federation of Xyntaria',
         rankRole: 'gov',
         portraitSrc: '/assets/portraits/xyntaria/gov_0.jpg',
-        station: 'Verdant Bastion',
-        bio: 'Statesman and neural-systems architect who preserved coalition unity during the Obsidian Maw crisis and authorized full fleet integration.',
-        quote: 'Our strength is not one invincible hull—it is a hundred minds moving as one.',
+        station: 'Federal Capitol, Eudora',
+        bio: 'Elected leader presiding over the Federal Assembly—Senate and House of Representatives—and guardian of the Old World Exodus charter during the Erebus conflict.',
+        quote: 'From the Old World we carried law, science, and unity. We will not surrender them at Erebus.',
       },
       {
         id: 'xy_fig_cmd',
@@ -724,7 +724,7 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         rankRole: 'command',
         portraitSrc: '/assets/portraits/xyntaria/command_0.jpg',
         station: 'Sable Mire Task Force',
-        bio: 'Pragmatic tactician credited with turning asymmetric shield walls into an offensive wedge during border skirmishes.',
+        bio: 'Pragmatic tactician credited with turning Unified Fleet Operations shield walls into adaptable offensive wedges.',
         quote: 'Absorb their fury. Read their telemetry. Dismantle their line piece by piece.',
       },
       {
@@ -734,7 +734,7 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         rankRole: 'pilot',
         portraitSrc: '/assets/portraits/xyntaria/pilot_0.jpg',
         station: 'Resolute Carrier Group',
-        bio: 'Neural-linked strike pilot operating shielded interceptors to counter long-range missile volleys and flank hostile command ships.',
+        bio: 'Neural-linked strike pilot operating shielded interceptors to counter missile volleys and flank hostile command ships.',
         quote: 'Visor online, shield lock green. Give us the vector.',
       },
     ],
@@ -742,7 +742,7 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       {
         unitId: 'xyntaria_command_ship',
         classification: 'Flag Officer Vessel',
-        operationalNote: 'Mobile neural-uplink bridge anchoring fleet morale from behind the line.',
+        operationalNote: 'Mobile neural-uplink bridge anchoring Unified Fleet Operations morale.',
         historicalRecord: 'Standard command vessel issued across all five Federation tiers.',
       },
       {
@@ -773,50 +773,50 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         unitId: 'concord',
         classification: 'Multi-Role Cruiser',
         operationalNote: 'Adaptive backbone hull fulfilling escort, anti-frigate, and line duties.',
-        historicalRecord: 'Most widely produced vessel across Verdant Charter drydocks.',
+        historicalRecord: 'Most widely produced vessel across Eudora and frontier drydocks.',
       },
     ],
   },
 
   vanati: {
     id: 'vanati',
-    catalogCode: 'Dossier III · Republic',
-    title: 'Vanati Republic',
+    catalogCode: 'Dossier III · Directorate',
+    title: 'Vanati Corporate Directorate',
     shortName: 'Vanati',
-    kicker: 'Azure Republic · Automated Shipyards & Carrier Swarms',
-    motto: 'Speed is armor; foresight is victory.',
-    mottoAttribution: 'Charter of the Jungseol Naval Assembly',
+    kicker: 'Daeseol Group · Automated Carrier Warfare & Sinbiloun Industry',
+    motto: 'Speed is armor; foresight is profit.',
+    mottoAttribution: 'Board Directive IV, Sintra Nova Directorate',
     accentHex: '#38bdf8',
     secondaryHex: '#0c4a6e',
     homeworldId: 'vanati_prime',
     plateCaption:
-      'Fig. 4 — Automated slipway ring at Jungseol Anchor launching cobalt strike wings in tight formation.',
+      'Fig. 4 — Automated slipway ring at Sintra Nova launching cobalt strike wings manufactured by Jungseol Shipyards.',
     leadSummary:
-      'An industrial maritime republic governed from the vast orbital ring yards of Jungseol Anchor, the Vanati Republic overwhelms rivals through rapid automated production, stealth reconnaissance, and relentless carrier wings.',
+      'A corporate oligarchy originating from Sintra Nova in the Sintra System, steered by Daeseol Group and cyborg Chairman Choi Taegyu, deploying Automated Carrier Warfare fueled by Sinbiloun refinement.',
     accession: [
-      { label: 'Homeworld', value: 'Jungseol Anchor (Northern Lanes)' },
-      { label: 'Government', value: 'Constitutional Maritime Republic' },
-      { label: 'Hull Identity', value: 'Alabaster Ceramic & Azure Trim' },
-      { label: 'Command Vessel', value: 'Republic Command Vessel' },
+      { label: 'Capital / System', value: 'Sintra Nova (Sintra System)' },
+      { label: 'Government', value: 'Corporate Oligarchy (Corporate Directorate)' },
+      { label: 'Executive Chair', value: 'Chairman Choi Taegyu (Daeseol Group)' },
+      { label: 'Key Material', value: 'Sinbiloun (Celestial Remnant Alloy)' },
       { label: 'Production Rate', value: `${Math.round(FACTIONS.vanati.productionSpeedMult * 100)}% Automated Output` },
-      { label: 'Preferred Doctrine', value: 'Carrier Swarms · Stealth & Tempo' },
+      { label: 'Preferred Doctrine', value: 'Automated Carrier Warfare' },
     ],
     overviewParagraphs: [
-      'The Vanati Republic grew out of a federation of merchant-shipwright guilds centered on the luminous ocean world beneath Jungseol Anchor. Lacking the dense heavy-metal crust of western Imperial worlds, Vanati engineers solved scarcity through precision robotics, orbital manufacturing rings, and modular hull printing.',
-      'In war, the Republic refuses to fight slow slugging matches on enemy terms. Long-range stealth frigates and deep-array optics reveal hostile fleets before they enter weapons range, while automated carriers flood the void with coordinated squadrons of agile interceptors and precision torpedo bombers.',
-      'Civic pride is tied deeply to the Naval Assembly, where elected Chancellors, logistics directors, and career admirals balance fast economic expansion with bold deep-space maneuver warfare.',
+      'The Vanati Corporate Directorate, commonly known as the Vanati Corporation, is a powerful corporate civilization originating from the Sintra System. Its foundations emerged through the consolidation of influential conglomerates, financial institutions, and technological enterprises—transforming its capital, Sintra Nova, into an industrial powerhouse governed by the Corporate Directorate rather than monarchs or elected chambers.',
+      'At the center of this system stands Daeseol Group, led by Chairman Choi Taegyu. Daeseol’s rise was forged by the refinement of Sinbiloun, a highly valuable material derived from ancient celestial remnants. Its industrial applications vaulted Daeseol to supremacy, while its hazardous properties exacted a lasting personal toll on Taegyu, who became a cyborg after suffering severe injuries from Sinbiloun exposure. Strategic shipbuilding and ordnance are anchored by Jungseol Shipyards and Nishimura Arms Company.',
+      'Driven by Corporate Capitalism, Technological Advancement, and Economic Supremacy, Vanati wages war through Automated Carrier Warfare. Instead of slugging out battles of attrition with heavy ironclads, Directorate fleets rely on robotic shipyard velocity, deep-array stealth optics, long-range rail artillery, and relentless automated carrier wings to outpace, flank, and overwhelm rivals economically and tactically.',
     ],
     governanceNote:
-      'Citizens elect delegates to the Constitutional Maritime Republic at Jungseol Anchor. Admiral commissions are ratified by Assembly vote, balancing rapid industrial output with disciplined operational oversight.',
+      'Political and military authority is concentrated among member conglomerates of the Corporate Directorate at Sintra Nova, led by Chairman Choi Taegyu and Daeseol Group. Officer commissions operate as executive fleet charters ratified by the board.',
     strengths: [
-      'Fastest base shipyard production speed across all three powers (+28% automation edge).',
-      'Dominant carrier wings, agile strike craft, and long-range stealth reconnaissance.',
-      'Exceptional sensor optics and precision rail-artillery skirmishers.',
+      'Fastest automated shipyard production rate powered by Jungseol Shipyards ring infrastructure.',
+      'Dominant Automated Carrier Warfare doctrine with stealth recon and agile strike wings.',
+      'High-output Nishimura Arms Company capacitors and precision long-range rail artillery.',
     ],
     vulnerabilities: [
-      'Lighter individual hull armor demands constant maneuvering and screen protection.',
-      'Sustained head-on brawls against armored dreadnoughts drain carrier reserves fast.',
-      'Relies on steady alloy flow from captured moons to keep automated rings running.',
+      'Lighter individual hull plating requires constant maneuvering and fighter screens.',
+      'Sustained head-on brawls against Thanaric ironclads drain carrier wing reserves rapidly.',
+      'Depends on uninterrupted Sinbiloun and alloy convoys to keep automated rings fed.',
     ],
     doctrineProfile: {
       armor: 56,
@@ -830,32 +830,32 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       {
         id: 'va_guild_ring',
         year: 'Cycle 109',
-        era: 'Mercantile Age',
-        title: 'Completion of Jungseol Ring One',
-        location: 'Jungseol Anchor',
+        era: 'Consolidation Age',
+        title: 'Founding of Jungseol Shipyards',
+        location: 'Sintra Nova',
         summary: 'Automated gantry arms revolutionize orbital vessel assembly speed.',
         detail:
-          'What took rival drydocks months of manual riveting was completed in weeks by coordinated fabrication rigs—founding the industrial miracle that sustains the modern Republic Navy.',
+          'Backed by Sintra System conglomerates, Jungseol Shipyards introduced robotic ring slipways that cut capital assembly times in half and established Vanati’s manufacturing supremacy.',
       },
       {
-        id: 'va_beacons',
+        id: 'va_sinbiloun',
         year: 'Cycle 162',
-        era: 'Expansion Era',
-        title: 'Charting the First Relay Network',
-        location: 'Erebus Core',
-        summary: 'Fast Republic pathfinders map every navigable lane across the Expanse.',
+        era: 'Industrial Era',
+        title: 'Daeseol Refinement of Sinbiloun',
+        location: 'Sintra Nova',
+        summary: 'Daeseol Group unlocks industrial refinement of celestial remnant Sinbiloun.',
         detail:
-          'Long-range optical arrays installed aboard reconnaissance ships let Vanati captains exploit flank routes decades before Imperial or Federation admirals mapped them.',
+          'Refining Sinbiloun cemented Daeseol Group’s dominance across the Corporate Directorate, though catastrophic exposure injuries forced Chairman Choi Taegyu into permanent cybernetic reconstruction.',
       },
       {
-        id: 'va_republic',
+        id: 'va_directorate',
         year: 'Cycle 179',
-        era: 'Civic Reform',
-        title: 'Charter of the Vanati Republic',
-        location: 'Jungseol Anchor',
-        summary: 'Merchant houses dissolve dynastic boards into an elected Maritime Assembly.',
+        era: 'Corporate Reform',
+        title: 'Charter of the Corporate Directorate',
+        location: 'Sintra Nova',
+        summary: 'Major conglomerates formalize oligarchic rule over the Sintra System.',
         detail:
-          'Opening naval commissions to merit-selected pilots and administrators accelerated doctrinal innovation across fighter tactics and automated carrier logistics.',
+          'Unifying finance, logistics, and defense manufacturing under one board empowered rapid reinvestment into Automated Carrier Warfare and deep-space relay networks.',
       },
       {
         id: 'va_capacitor',
@@ -863,32 +863,32 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         era: 'Modernization',
         title: 'Nishimura Capacitor Grid Rollout',
         location: 'Solaris Wells',
-        summary: 'Compact high-density capacitors bolster shields on sleek Republic hulls.',
+        summary: 'Nishimura Arms Company delivers rapid-cycling shield capacitors.',
         detail:
-          'Allowing fast carriers and cruisers to recharge shields quickly between hit-and-run passes, the Nishimura grid bridged the durability gap against heavier rivals.',
+          'Enabling fast carriers and rail cruisers to recover shields between hit-and-run passes, Nishimura hardware narrowed the durability gap against heavier rivals.',
       },
       {
         id: 'va_link',
         year: 'Cycle 254',
         era: 'Total War Era',
-        title: 'Republic Tactical Link Fleet Edict',
-        location: 'Jungseol Anchor',
+        title: 'Automated Carrier Warfare Mandate',
+        location: 'Sintra Nova',
         summary: 'Telemetry flagships coordinate multi-wing strikes from safe stand-off orbits.',
         detail:
-          'Fitted with long-range uplink masts instead of broadside cannons, the Republic Command Vessel keeps carrier captains synchronized across sprawling engagements.',
+          'Equipped with high-bandwidth uplink arrays, Vanati Command Vessels keep automated carrier divisions synchronized across sprawling engagements.',
       },
     ],
     doctrines: [
       {
         id: 'va_doc_auto',
         index: '01',
-        title: 'Automated Hangar & Ring-Yard Logistics',
+        title: 'Automated Hangar & Jungseol Ring Logistics',
         discipline: 'Industry',
         summary: 'Out-produce losses and seize early tempo through robotic orbital slipways.',
         analysis:
-          'Vanati shipwright philosophy prioritizes build velocity and wing replenishment. With a +28% baseline output advantage amplified by automated hangar logistics, Republic fleets rebuild lost escorts and expand across neutral worlds before rivals finish their first heavy line.',
+          'Built around Jungseol Shipyards automation, Vanati shipwright philosophy maximizes build velocity and wing replenishment—rebuilding lost escorts and seizing neutral worlds before rivals finish heavy dreadnoughts.',
         fieldApplication:
-          'Expand aggressively toward Helios Drift and Solaris Wells early, translating alloy income into continuous corvette, frigate, and carrier production.',
+          'Expand aggressively toward resource moons early, turning Sinbiloun and alloy income into continuous carrier and escort output.',
         relatedTechIds: ['vx_swarm_avionics', 'vx_automated_gantries'],
         metrics: [
           { label: 'Base Build Rate', value: '128% Output' },
@@ -898,13 +898,13 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       {
         id: 'va_doc_sensors',
         index: '02',
-        title: 'Jungseol Deep-Array Optics & Stealth',
+        title: 'Deep-Array Optics & Stealth Recon',
         discipline: 'Reconnaissance',
         summary: 'Detect hostile fleets first, cloak approaches, and strike weak flanks.',
         analysis:
-          'Vanati commanders treat information as the sharpest weapon in space. Deep-array optical sensors stretch targeting ranges far beyond visual horizon, while Ghost frigates slip past pickets to scout unguarded worlds or mark key enemy capitals.',
+          'Information is corporate leverage. Deep-array optical sensors extend target locks beyond enemy visual horizons while Ghost frigates slip past pickets to mark priority capitals.',
         fieldApplication:
-          'Pair Ghost reconnaissance hulls with Solaria long-range rail artillery so enemies take precision fire before closing into broadside range.',
+          'Pair Ghost reconnaissance hulls with Solaria long-range rail artillery so enemies absorb precision fire before closing into broadside range.',
         relatedTechIds: ['vx_missile_salvo', 'vx_stealth_optics'],
         metrics: [
           { label: 'Optics Doctrine', value: 'First-Spot' },
@@ -914,27 +914,27 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       {
         id: 'va_doc_carriers',
         index: '03',
-        title: 'Nishimura Capacitors & Carrier Saturation',
+        title: 'Automated Carrier Warfare & Nishimura Tech',
         discipline: 'Strike Craft',
         summary: 'Saturate enemy point-defense with agile Wasp, Hornet, and bomber waves.',
         analysis:
-          'Rather than trading armor for armor, Republic battle groups anchor around Alpha, Revered, and Zephyr carriers backed by rapid-cycling Nishimura capacitor grids—harassing engines, picking off stray escorts, and overwhelming heavy capitals from multiple vectors.',
+          'Anchored by Alpha, Revered, and Zephyr carriers backed by Nishimura Arms Company capacitor grids, Directorate task forces swarm engines, pick off isolated escorts, and envelop heavy capitals from multiple vectors.',
         fieldApplication:
-          'Use pincer and echelon formation presets so strike wings envelop slow Thanaric lines from opposite angles while cruisers kite at maximum range.',
+          'Use pincer and echelon formation presets so strike wings hit slow ironclads from opposite angles while cruisers kite at maximum range.',
         relatedTechIds: ['vx_capital_foundry', 'vx_astra_deck'],
         metrics: [
-          { label: 'Core Capital', value: 'Alpha / Zephyr' },
+          { label: 'Core Doctrine', value: 'Carrier Warfare' },
           { label: 'Capacitor Tech', value: 'Nishimura Grid' },
         ],
       },
       {
         id: 'va_doc_command',
         index: '04',
-        title: 'Assembly Commissions & Tactical Uplink',
+        title: 'Directorate Charters & Tactical Uplink',
         discipline: 'Command',
-        summary: 'Combine agile flight-corps captains with high-capacity Republic Councils.',
+        summary: 'Combine agile flight-corps captains with high-capacity executive fleets.',
         analysis:
-          'Each Republic Admiral coordinates squadrons from a high-sensor, lightly armed Republic Command Vessel. Early expansion leans heavily on Flight Corps pilot officers before Council Charters unite vast carrier armadas.',
+          'Each Vanati Admiral coordinates automated wings from a high-sensor, lightly armed Command Vessel chartered by the Corporate Directorate at Sintra Nova.',
         fieldApplication:
           'Keep Command Vessels tucked behind interceptor screens—mobility lets you pull an endangered Admiral away from ambushers swiftly.',
         relatedTechIds: ['vx_admiral_pilot', 'vx_admiral_admin', 'vx_admiral_command', 'vx_admiral_gov'],
@@ -947,13 +947,13 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
     figures: [
       {
         id: 'va_fig_gov',
-        name: 'Chancellor Chen',
-        title: 'First Delegate of the Maritime Assembly',
+        name: 'Chairman Choi Taegyu',
+        title: 'Chair of Daeseol Group & Corporate Directorate',
         rankRole: 'gov',
         portraitSrc: '/assets/portraits/vanati/gov_0.jpg',
-        station: 'Jungseol Anchor',
-        bio: 'Champion of automated shipyard expansion and architect of the northern lane trade compacts securing Solaris Wells.',
-        quote: 'While empires polish yesterday’s hull, our rings launch tomorrow’s fleet.',
+        station: 'Daeseol Tower, Sintra Nova',
+        bio: 'Cyborg industrialist whose leadership of Daeseol Group and refinement of Sinbiloun reshaped the Sintra System into the dominant corporate oligarchy.',
+        quote: 'Sinbiloun took my flesh and gave Vanati the future. Calculate your odds accordingly.',
       },
       {
         id: 'va_fig_cmd',
@@ -961,7 +961,7 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
         title: 'Heavy Dreadnought & Ring Commander',
         rankRole: 'command',
         portraitSrc: '/assets/portraits/vanati/command_0.jpg',
-        station: 'First Republic Strike Armada',
+        station: 'First Directorate Strike Armada',
         bio: 'Master of coordinated pincer engagements combining fast Falk cruisers with heavy Defiler and Meridian capital support.',
         quote: 'Spot them early, strike from three vectors, and leave no lane uncontested.',
       },
@@ -980,32 +980,32 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       {
         unitId: 'vanati_command_ship',
         classification: 'Flag Officer Vessel',
-        operationalNote: 'High-sensor telemetry flagship linking Republic carriers from the rear.',
+        operationalNote: 'High-sensor telemetry flagship linking Automated Carrier Warfare divisions.',
         historicalRecord: 'Assigned to every commissioned Vanati Admiral after Cycle 254.',
       },
       {
         unitId: 'meridian',
         classification: 'Apex Super-Dreadnought',
-        operationalNote: 'Pinnacle Republic capital combining massive shields with overwhelming broadsides.',
-        historicalRecord: 'Constructed across three synchronized bays at Jungseol Anchor.',
+        operationalNote: 'Pinnacle Directorate capital combining massive shields with overwhelming broadsides.',
+        historicalRecord: 'Constructed across three synchronized bays by Jungseol Shipyards.',
       },
       {
         unitId: 'alpha',
         classification: 'Flagship Carrier',
         operationalNote: 'High-capacity strike carrier fielding relentless fighter and bomber waves.',
-        historicalRecord: 'Symbol of the Maritime Republic’s automated hangar doctrine.',
+        historicalRecord: 'Symbol of Daeseol Group’s Automated Carrier Warfare doctrine.',
       },
       {
         unitId: 'defiler',
         classification: 'Line Battleship',
-        operationalNote: 'Fast, shielded anchor hull escorting Republic carrier divisions.',
+        operationalNote: 'Fast, shielded anchor hull escorting Directorate carrier divisions.',
         historicalRecord: 'Proven across dozens of northern lane escort actions.',
       },
       {
         unitId: 'solaria',
         classification: 'Artillery Cruiser',
         operationalNote: 'Long-range rail artillery platform exploiting deep-array optical locks.',
-        historicalRecord: 'Engineered specifically to crack heavy Thanaric armor from range.',
+        historicalRecord: 'Engineered by Nishimura Arms Company to crack heavy Thanaric armor.',
       },
       {
         unitId: 'ghost',

@@ -21,6 +21,14 @@ import {
 } from './galaxyFleetFormation';
 import { CONCEPT_SHIP_BUILDERS, getConceptShipTurretDeckY, type HeroBuilderKit } from './conceptShipModels';
 import { XYNTARIA_SHIP_BUILDERS, getXyntariaShipTurretDeckY } from './xyntariaShipModels';
+import {
+  XYNTARIA_CAPITAL_EXPANSION_BUILDERS,
+  getXyntariaCapitalExpansionTurretDeckY,
+} from './xyntariaExpansionCapitals';
+import {
+  XYNTARIA_ESCORT_EXPANSION_BUILDERS,
+  getXyntariaEscortExpansionTurretDeckY,
+} from './xyntariaExpansionEscorts';
 import { DRONOS_SHIP_BUILDERS, getDronosShipTurretDeckY } from './dronosShipModels';
 import { COMMAND_SHIP_BUILDERS, getCommandShipTurretDeckY } from './commandShipModels';
 
@@ -3802,7 +3810,14 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
   else if (unitId === 'hornet') buildHornetCorvette(rawUnit, body, mats, engineGlows);
   else if (unitId === 'ghost') buildGhostCorvette(rawUnit, body, mats, engineGlows);
   else if (unitId === 'mantis') buildMantisCorvette(rawUnit, body, mats, engineGlows);
-  else if (DRONOS_SHIP_BUILDERS[unitId] || XYNTARIA_SHIP_BUILDERS[unitId] || COMMAND_SHIP_BUILDERS[unitId] || CONCEPT_SHIP_BUILDERS[unitId]) {
+  else if (
+    DRONOS_SHIP_BUILDERS[unitId] ||
+    XYNTARIA_SHIP_BUILDERS[unitId] ||
+    XYNTARIA_CAPITAL_EXPANSION_BUILDERS[unitId] ||
+    XYNTARIA_ESCORT_EXPANSION_BUILDERS[unitId] ||
+    COMMAND_SHIP_BUILDERS[unitId] ||
+    CONCEPT_SHIP_BUILDERS[unitId]
+  ) {
     const decalFac: DecalFaction = faction;
     const heroKit: HeroBuilderKit = {
       addEngine: (parent, x, y, z, r, len) => addEngineNozzle(parent, x, y, z, r, len, mats, engineGlows),
@@ -3831,6 +3846,10 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       DRONOS_SHIP_BUILDERS[unitId](rawUnit, body, mats, engineGlows, heroKit);
     } else if (XYNTARIA_SHIP_BUILDERS[unitId]) {
       XYNTARIA_SHIP_BUILDERS[unitId](rawUnit, body, mats, engineGlows, heroKit);
+    } else if (XYNTARIA_CAPITAL_EXPANSION_BUILDERS[unitId]) {
+      XYNTARIA_CAPITAL_EXPANSION_BUILDERS[unitId](rawUnit, body, mats, engineGlows, heroKit);
+    } else if (XYNTARIA_ESCORT_EXPANSION_BUILDERS[unitId]) {
+      XYNTARIA_ESCORT_EXPANSION_BUILDERS[unitId](rawUnit, body, mats, engineGlows, heroKit);
     } else if (COMMAND_SHIP_BUILDERS[unitId]) {
       COMMAND_SHIP_BUILDERS[unitId](rawUnit, body, mats, heroKit);
     } else {
@@ -3844,6 +3863,8 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
     getCommandShipTurretDeckY(unitId) ??
     getDronosShipTurretDeckY(unitId) ??
     getXyntariaShipTurretDeckY(unitId) ??
+    getXyntariaCapitalExpansionTurretDeckY(unitId) ??
+    getXyntariaEscortExpansionTurretDeckY(unitId) ??
     getConceptShipTurretDeckY(unitId);
   const baseTurretY =
     conceptTurretY ??

@@ -81,4 +81,22 @@ test('Codex overview and rank ladder align with the 5-tier Admiral hierarchy', (
   // Confirm Vanati rename consistency
   const serialized = JSON.stringify({ CODEX_OVERVIEW, CODEX_FACTIONS }).toLowerCase();
   assert.equal(serialized.includes('vantex'), false);
+
+  // Confirm renewed canonical lore names and capitals appear across dossiers
+  for (const term of [
+    'Dieter Xeraphen',
+    'Foinix',
+    'Imperial Ironclad Warfare',
+    'Choi Taegyu',
+    'Daeseol',
+    'Sinbiloun',
+    'Sintra Nova',
+    'Automated Carrier Warfare',
+    'Alexander Renaud',
+    'Eudora',
+    'Old World',
+    'Unified Fleet Operations',
+  ]) {
+    assert.ok(searchCodexEntries(term).length > 0, `Expected codex search hit for canonical lore term: ${term}`);
+  }
 });

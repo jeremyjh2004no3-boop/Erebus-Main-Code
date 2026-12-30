@@ -28,7 +28,7 @@ import erebusHeroImg from '../assets/images/codex_erebus_core_1798482214388.jpg'
 import thanaricHeroImg from '../assets/images/codex_thanaric_citadel_1798482213641.jpg';
 import xyntariaHeroImg from '../assets/images/codex_xyntaria_bastion_1798482212270.jpg';
 import vanatiHeroImg from '../assets/images/codex_vanati_shipyard_1798482212816.jpg';
-import dronosHeroImg from '../assets/images/codex_dronos_foundry_1798635914874.jpg';
+import dronosHeroImg from '../assets/images/codex_dronos_foundry_1798638229391.jpg';
 
 export type CodexViewTab = CodexTabId | 'ships';
 
@@ -713,9 +713,9 @@ function OverviewArchiveView({
             <thead>
               <tr className="border-b border-slate-800 text-xs font-mono-hud text-slate-400">
                 <th className="py-3.5 px-4 font-medium w-1/5">Doctrine Dimension</th>
-                <th className="py-3.5 px-4 font-medium text-amber-300 w-1/5">Thanaric Navy</th>
+                <th className="py-3.5 px-4 font-medium text-amber-300 w-1/5">Thanaric Empire</th>
                 <th className="py-3.5 px-4 font-medium text-emerald-300 w-1/5">Xyntaria Federation</th>
-                <th className="py-3.5 px-4 font-medium text-sky-300 w-1/5">Vanati Republic</th>
+                <th className="py-3.5 px-4 font-medium text-sky-300 w-1/5">Vanati Directorate</th>
                 <th className="py-3.5 px-4 font-medium text-orange-300 w-1/5">Dronos Crusaders</th>
               </tr>
             </thead>
@@ -981,9 +981,9 @@ export function CodexScreen({
           {(
             [
               { id: 'overview', label: 'Erebus Archive' },
-              { id: 'thanaric', label: 'Thanaric Navy' },
+              { id: 'thanaric', label: 'Thanaric Empire' },
               { id: 'xyntaria', label: 'Xyntaria Federation' },
-              { id: 'vanati', label: 'Vanati Republic' },
+              { id: 'vanati', label: 'Vanati Directorate' },
               { id: 'dronos', label: 'Dronos Crusaders' },
               { id: 'ships', label: 'Ship Gallery' },
             ] as { id: CodexViewTab; label: string }[]

@@ -887,6 +887,60 @@ class SpaceAudioEngine {
     this.trackVoice(dur);
   }
 
+  public playShipScuttle(isBig: boolean, pan = 0): void {
+    if (!this.canPlayBattleSfx()) return;
+    if (!this.throttle(isBig ? 'scuttle_big' : 'scuttle_sm', isBig ? 220 : 120)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const out = this.route(ctx, pan);
+    const dur = isBig ? 1.15 : 0.45;
+
+    // Low metallic shearing groan + fire crackle noise (no sharp explosion transient)
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      const env = Math.sin(Math.min(1, i / (data.length * 0.14)) * (Math.PI * 0.5)) * Math.exp(-i / (data.length * 0.52));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(isBig ? 210 : 380, t);
+    filter.frequency.exponentialRampToValueAtTime(75, t + dur);
+    filter.Q.value = 1.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(isBig ? 0.12 : 0.055, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    noise.start(t);
+
+    if (isBig) {
+      const groan = ctx.createOscillator();
+      const gg = ctx.createGain();
+      groan.type = 'sawtooth';
+      groan.frequency.setValueAtTime(68, t);
+      groan.frequency.exponentialRampToValueAtTime(28, t + dur);
+      const glp = ctx.createBiquadFilter();
+      glp.type = 'lowpass';
+      glp.frequency.value = 140;
+      gg.gain.setValueAtTime(0.08, t);
+      gg.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      groan.connect(glp);
+      glp.connect(gg);
+      gg.connect(out);
+      groan.start(t);
+      groan.stop(t + dur + 0.02);
+    }
+    this.trackVoice(dur);
+  }
+
   public playShieldRipple(pan = 0): void {
     if (!this.canPlayBattleSfx()) return;
     if (!this.throttle('shield', 110)) return;

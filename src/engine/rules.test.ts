@@ -38,8 +38,8 @@ import {
 } from './campaign';
 import type { CampaignState } from '../data/types';
 
-test('all 105 playable units across 4 factions have valid weapon, hangar, and stat references', () => {
-  assert.equal(PLAYABLE_UNIT_IDS.length, 105);
+test('all 120 playable units across 4 factions have valid weapon, hangar, and stat references', () => {
+  assert.equal(PLAYABLE_UNIT_IDS.length, 120);
   for (const id of PLAYABLE_UNIT_IDS) {
     const u = UNITS[id];
     assert.ok(u, `Missing unit ${id}`);

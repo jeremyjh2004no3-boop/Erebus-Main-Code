@@ -514,6 +514,42 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       tier: 3, branch: 'ordnance', prereqs: ['xy_strike_doctrine'], creditCost: 580, alloyCost: 160, researchTime: 32,
       unlocksUnits: [], effect: { weaponDamageBonus: 0.12, armorBonus: 0.12 },
     },
+    {
+      id: 'xy_ring_escorts', faction: 'xyntaria', name: 'Harmonic Ring Escorts',
+      description: 'Unlocks Aegis Ring Corvettes and Relay Monitors for shield and sensor defense.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 230, alloyCost: 46, researchTime: 18,
+      unlocksUnits: ['aegis_ring_corvette', 'relay_monitor'], effect: { shieldBonus: 0.08 },
+    },
+    {
+      id: 'xy_breach_cutters', faction: 'xyntaria', name: 'Forward Blade & Cutter Frames',
+      description: 'Unlocks Spore Cutters, Talon Gunships, Prism Dart Frigates, and Bastion Scythe Frigates.',
+      tier: 1, branch: 'ordnance', prereqs: [], creditCost: 260, alloyCost: 54, researchTime: 20,
+      unlocksUnits: ['spore_cutter', 'talon_gunship', 'prism_dart', 'bastion_scythe'], effect: { weaponDamageBonus: 0.08 },
+    },
+    {
+      id: 'xy_conduit_program', faction: 'xyntaria', name: 'Axial Conduit & VLS Cruisers',
+      description: 'Commissions Conduit Cruisers and Wedge Breaker Cruisers into line squadrons.',
+      tier: 2, branch: 'hull', prereqs: ['xy_cruiser_doctrine'], creditCost: 430, alloyCost: 110, researchTime: 28,
+      unlocksUnits: ['conduit_cruiser', 'wedge_breaker'], effect: { armorBonus: 0.08 },
+    },
+    {
+      id: 'xy_siege_frames', faction: 'xyntaria', name: 'Citadel & Ark Capital Keels',
+      description: 'Authorizes Monolith Siege Destroyers, Halo Ark Cruisers, and Citadel Behemoths.',
+      tier: 3, branch: 'hull', prereqs: ['xy_conduit_program'], creditCost: 760, alloyCost: 225, researchTime: 42,
+      unlocksUnits: ['monolith_siege', 'halo_ark', 'citadel_behemoth'], effect: { armorBonus: 0.12, shieldBonus: 0.08 },
+    },
+    {
+      id: 'xy_hive_carriers', faction: 'xyntaria', name: 'Cantilevered Deck & Lance Command',
+      description: 'Unlocks Swarm Hive Carriers and Spire Dreadnoughts for heavy strike supremacy.',
+      tier: 3, branch: 'command', prereqs: ['xy_carrier_operations'], creditCost: 840, alloyCost: 260, researchTime: 45,
+      unlocksUnits: ['swarm_hive', 'spire_dreadnought'], effect: { fighterSpeedBonus: 0.12, fleetCapBonus: 8 },
+    },
+    {
+      id: 'xy_nexus_project', faction: 'xyntaria', name: 'Project Nexus Sovereign',
+      description: 'Authorizes Flux Leviathan Dreadnoughts and the Nexus Sovereign Crown Flagship.',
+      tier: 4, branch: 'command', prereqs: ['xy_sovereign_project', 'xy_hive_carriers'], creditCost: 1290, alloyCost: 425, researchTime: 60,
+      unlocksUnits: ['flux_leviathan', 'nexus_sovereign'], effect: { shieldBonus: 0.16, weaponDamageBonus: 0.14 },
+    },
 
     // --- ADMIRAL HIERARCHY COMMISSIONS (Soldiers default -> Pilots -> Admins -> Military Command -> Councils) ---
     {
