@@ -251,9 +251,6 @@ export function BattleHUD({
   const killCamAnim = useAnimatedPresence(killCamActive && snap.killCam ? snap.killCam : null, 240);
   const admiral = getAdmiralProfile(snap.playerAdmiralId);
   const admiralCount = snap.playerAdmiralIds?.length ?? (admiral ? 1 : 0);
-  const moraleVal = Math.max(0, Math.min(100, Math.round(snap.playerMorale ?? 100)));
-  const moraleColor = moraleVal >= 75 ? 'bg-emerald-400' : moraleVal >= 45 ? 'bg-amber-400' : 'bg-red-500';
-  const moraleText = moraleVal >= 90 && snap.playerAdmiralAlive ? 'Steady+' : moraleVal >= 75 ? 'Steady' : moraleVal >= 45 ? 'Shaken' : 'Wavering';
   const alliedDmg = snap.damageDealtByFaction?.[playerFaction] ?? 0;
   const hostileDmg = snap.damageDealtByFaction?.[snap.enemyFaction] ?? 0;
   const totalDmg = Math.max(1, alliedDmg + hostileDmg);
@@ -421,28 +418,6 @@ export function BattleHUD({
               );
             })()}
           </div>
-          {snap.crossingTActive && (
-            <>
-              <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
-              <div className="text-[11px] font-mono-hud uppercase tracking-wider text-amber-300 font-bold">
-                Crossing the T
-              </div>
-            </>
-          )}
-          <>
-            <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
-            <div className="flex flex-col gap-0.5 min-w-[68px]" title={`Fleet Morale: ${moraleVal}% (${moraleText})`}>
-              <div className="flex items-center justify-between gap-2 text-[9px] font-mono-hud uppercase tracking-wider">
-                <span className="text-slate-400">Morale</span>
-                <span className={moraleVal >= 75 ? 'text-emerald-300' : moraleVal >= 45 ? 'text-amber-300' : 'text-red-400'}>
-                  {moraleVal}%
-                </span>
-              </div>
-              <div className="h-1.5 w-full bg-slate-900 border border-slate-700/80 overflow-hidden">
-                <div className={`h-full transition-all duration-300 ${moraleColor}`} style={{ width: `${moraleVal}%` }} />
-              </div>
-            </div>
-          </>
           {admiral && (
             <>
               <div className="hidden sm:block h-6 w-px bg-slate-700/70" />

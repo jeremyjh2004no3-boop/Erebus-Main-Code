@@ -356,7 +356,7 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
     },
     {
       id: 'vx_zephyr_orion', faction: 'vanati', name: 'Fleet Supercarrier & Command',
-      description: 'Unlocks Zephyr Fleet Carrier & Orion Command Battleship.',
+      description: 'Unlocks Zephyr Fleet Carrier & Orion Battleship.',
       tier: 4, branch: 'command', prereqs: ['vx_astra_deck', 'vx_altair_frame'], creditCost: 1050, alloyCost: 340, researchTime: 52,
       unlocksUnits: ['zephyr', 'orion'], effect: { fleetCapBonus: 16, shieldBonus: 0.12 },
     },

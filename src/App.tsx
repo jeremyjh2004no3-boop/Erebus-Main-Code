@@ -516,8 +516,9 @@ export default function App() {
       }
     }
 
+    const isCampaignBattle = Boolean(campaignRef.current);
     const cooldownRemaining = Math.max(0, Math.ceil(BATTLE_CONFIG.autoResolveMinElapsedSec - sim.elapsed));
-    const canEvalAr = !sim.winner && !sim.isDemo && pPower > 0 && ePower > 0;
+    const canEvalAr = isCampaignBattle && !sim.winner && !sim.isDemo && pPower > 0 && ePower > 0;
     const arRatio = canEvalAr ? (pPower >= ePower ? pPower / ePower : ePower / pPower) : 1;
     const arFavored = canEvalAr ? (pPower >= ePower ? sim.playerFaction : sim.enemyFaction) : null;
     const canAutoResolve = Boolean(canEvalAr && cooldownRemaining <= 0 && arRatio >= BATTLE_CONFIG.autoResolveRatio);
@@ -603,7 +604,7 @@ export default function App() {
       canAutoResolve,
       autoResolveFavored: arFavored,
       autoResolveRatio: arRatio,
-      autoResolveCooldownRemaining: !canEvalAr ? BATTLE_CONFIG.autoResolveMinElapsedSec : cooldownRemaining,
+      autoResolveCooldownRemaining: !canEvalAr ? 0 : cooldownRemaining,
     });
   }, []);
 
@@ -2157,7 +2158,7 @@ export default function App() {
             dirtyRef.current = true;
             if (simRef.current) pushHudSnapshot(simRef.current);
           }}
-          onAutoResolve={() => {
+          onAutoResolve={campaignRef.current ? () => {
             const sim = simRef.current;
             if (!sim) return;
             const win = sim.autoResolve();
@@ -2166,7 +2167,7 @@ export default function App() {
               pushHudSnapshot(sim);
               syncBodyState('battle', false, true);
             }
-          }}
+          } : undefined}
           onRecallGroup={(n) => {
             if (!simRef.current) return;
             simRef.current.recallControlGroup(n);

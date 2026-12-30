@@ -402,6 +402,197 @@ function thrusterCluster(
   }
 }
 
+type DronosEngineRig =
+  | 'stacked_quad'
+  | 'outboard_booms'
+  | 'underslung_pusher'
+  | 'dorsal_high_pack'
+  | 'asymmetric_offset'
+  | 'cruciform_ring'
+  | 'split_twin_bay'
+  | 'midship_vector';
+
+/**
+ * 8 completely distinct industrial engine placements so NO two Dronos classes share
+ * the same generic aft horizontal engine row. Every pod is physically braced to the hull.
+ */
+function mountDronosEngines(
+  rig: DronosEngineRig,
+  kit: HeroBuilderKit,
+  body: THREE.Group,
+  mats: ConceptMaterialPack,
+  L: number,
+  W: number,
+  baseR: number,
+  baseLen: number,
+  baseH: number,
+): void {
+  const hl = L * 0.5;
+  const hw = W * 0.5;
+
+  if (rig === 'stacked_quad') {
+    // Tall double-decker vertical thruster stacks flanking the stern corners
+    const stackH = baseH * 1.35 + baseR * 1.8;
+    for (const s of [-1, 1]) {
+      const sz = s * hw * 0.48;
+      box(body, baseLen * 0.9, stackH, baseR * 2.4, -hl * 0.88, 0.2, sz, mats.hullDark);
+      hazardBand(body, baseLen * 0.34, stackH * 0.9, baseR * 2.55, -hl * 0.82, 0.2, sz, mats, 2);
+      kit.addEngine(body, -hl * 0.96, baseR * 1.15, sz, baseR * 0.92, baseLen * 0.95);
+      kit.addEngine(body, -hl * 0.96, -baseR * 1.15, sz, baseR * 0.92, baseLen * 0.95);
+    }
+  } else if (rig === 'outboard_booms') {
+    // Heavy truss outrigger engine nacelles slung far outboard mid-aft
+    const ex = -hl * 0.52;
+    const ez = hw * 1.06 + baseR * 0.6;
+    for (const s of [-1, 1]) {
+      trussBeam(body, ex + baseLen * 0.1, 0.2, s * hw * 0.82, baseLen * 0.95, baseR * 1.1, hw * 0.52, 2, mats);
+      cyl(body, baseR * 1.24, baseR * 1.1, baseLen * 1.9, 8, ex, 0.2, s * ez, mats.hullDark, -Math.PI / 2);
+      cyl(body, baseR * 1.34, baseR * 1.34, baseLen * 0.24, 8, ex + baseLen * 0.3, 0.2, s * ez, mats.accent, -Math.PI / 2);
+      kit.addEngine(body, ex - baseLen * 0.92, 0.2, s * ez, baseR * 1.08, baseLen * 1.15);
+    }
+    // Small centerline maneuvering vernier tucked inside stern notch
+    kit.addEngine(body, -hl * 0.92, -0.2, 0, baseR * 0.72, baseLen * 0.75);
+  } else if (rig === 'underslung_pusher') {
+    // Colossal tugboat propulsion barge hanging DEEP BELOW the belly keel
+    const podY = -baseH * 0.68 - baseR * 0.95;
+    box(body, L * 0.34, Math.abs(podY) + baseR * 0.5, W * 0.62, -hl * 0.68, podY * 0.52, 0, mats.hullDark);
+    hazardBand(body, L * 0.14, baseR * 1.5, W * 0.68, -hl * 0.62, podY, 0, mats, 3);
+    kit.addEngine(body, -hl * 0.9, podY, -hw * 0.22, baseR * 1.18, baseLen * 1.2);
+    kit.addEngine(body, -hl * 0.9, podY, hw * 0.22, baseR * 1.18, baseLen * 1.2);
+    // High rear attitude vernier
+    kit.addEngine(body, -hl * 0.94, baseH * 0.38, 0, baseR * 0.68, baseLen * 0.72);
+  } else if (rig === 'dorsal_high_pack') {
+    // Raised high-clearance engine gantry riding ABOVE the stern deck (clear underside!)
+    const podY = baseH * 0.72 + baseR * 0.9;
+    box(body, L * 0.28, podY + baseR * 0.5, W * 0.58, -hl * 0.72, podY * 0.5, 0, mats.hullDark);
+    for (const s of [-1, 1]) {
+      box(body, baseLen * 1.35, baseR * 1.9, baseR * 2.1, -hl * 0.78, podY, s * hw * 0.32, mats.trim);
+      kit.addEngine(body, -hl * 0.96, podY, s * hw * 0.32, baseR * 1.05, baseLen * 1.12);
+    }
+    kit.addEngine(body, -hl * 0.94, podY + baseR * 0.55, 0, baseR * 0.86, baseLen * 0.95);
+  } else if (rig === 'asymmetric_offset') {
+    // Signature scrap-yard asymmetry: huge port main bell + high/low starboard staggered cluster
+    cyl(body, baseR * 1.65, baseR * 1.48, baseLen * 1.65, 10, -hl * 0.78, 0.3, hw * 0.42, mats.hullDark, -Math.PI / 2);
+    cyl(body, baseR * 1.76, baseR * 1.76, baseLen * 0.22, 10, -hl * 0.68, 0.3, hw * 0.42, mats.accent, -Math.PI / 2);
+    kit.addEngine(body, -hl * 0.96, 0.3, hw * 0.42, baseR * 1.42, baseLen * 1.35);
+
+    box(body, baseLen * 1.4, baseH * 0.95 + baseR * 1.6, baseR * 2.2, -hl * 0.8, -0.3, -hw * 0.46, mats.trim);
+    kit.addEngine(body, -hl * 0.98, baseR * 0.95, -hw * 0.46, baseR * 0.82, baseLen * 0.9);
+    kit.addEngine(body, -hl * 0.84, -baseR * 1.15, -hw * 0.48, baseR * 0.98, baseLen * 1.05);
+  } else if (rig === 'cruciform_ring') {
+    // Vertical diamond/cross thruster ring (top, bottom, port, starboard) around aft transom
+    const ry = baseH * 0.48 + baseR * 0.92;
+    const rz = hw * 0.46;
+    box(body, baseLen * 0.7, ry * 2.0, baseR * 1.4, -hl * 0.86, 0, 0, mats.hullDark);
+    box(body, baseLen * 0.7, baseR * 1.4, rz * 2.0, -hl * 0.86, 0, 0, mats.hullDark);
+    kit.addEngine(body, -hl * 0.96, ry, 0, baseR * 0.96, baseLen * 1.05);
+    kit.addEngine(body, -hl * 0.96, -ry, 0, baseR * 0.96, baseLen * 1.05);
+    kit.addEngine(body, -hl * 0.96, 0, rz, baseR * 0.92, baseLen * 0.96);
+    kit.addEngine(body, -hl * 0.96, 0, -rz, baseR * 0.92, baseLen * 0.96);
+  } else if (rig === 'split_twin_bay') {
+    // Staggered catamaran stern bays at different X depths & elevations
+    box(body, baseLen * 1.2, baseR * 2.3, baseR * 2.6, -hl * 0.86, baseR * 0.55, hw * 0.46, mats.hullDark);
+    kit.addEngine(body, -hl * 1.0, baseR * 0.55, hw * 0.46, baseR * 1.14, baseLen * 1.15);
+    box(body, baseLen * 1.2, baseR * 2.3, baseR * 2.6, -hl * 0.72, -baseR * 0.75, -hw * 0.46, mats.hullDark);
+    kit.addEngine(body, -hl * 0.86, -baseR * 0.75, -hw * 0.46, baseR * 1.14, baseLen * 1.15);
+    kit.addEngine(body, -hl * 0.92, 0.2, 0, baseR * 0.85, baseLen * 0.9);
+  } else {
+    // 'midship_vector' — vectored side pods tucked mid-hull on angled struts + compact stern pair
+    const mx = -hl * 0.26;
+    for (const s of [-1, 1]) {
+      const mz = s * (hw * 0.96 + baseR * 0.35);
+      box(body, baseLen * 0.9, baseR * 1.0, hw * 0.48, mx, -baseR * 0.35, s * hw * 0.76, mats.trim);
+      cyl(body, baseR * 1.05, baseR * 0.95, baseLen * 1.65, 8, mx, -baseR * 0.45, mz, mats.hullDark, -Math.PI / 2);
+      kit.addEngine(body, mx - baseLen * 0.8, -baseR * 0.45, mz, baseR * 0.92, baseLen * 1.0);
+      kit.addEngine(body, -hl * 0.95, baseR * 0.35, s * hw * 0.28, baseR * 0.78, baseLen * 0.82);
+    }
+  }
+}
+
+/** Deep trapezoidal industrial slag/ore hopper slung cleanly beneath the ship's belly. */
+function ventralHopper(
+  p: THREE.Object3D,
+  x: number,
+  yTop: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+  m: ConceptMaterialPack,
+  glows: THREE.Mesh[],
+): void {
+  box(p, w, h * 0.52, d, x, yTop - h * 0.24, z, m.hullDark);
+  box(p, w * 0.76, h * 0.54, d * 0.72, x, yTop - h * 0.72, z, m.trim);
+  hazardBand(p, w * 0.44, h * 0.34, d * 1.04, x, yTop - h * 0.32, z, m, 2);
+  const grate = box(p, w * 0.6, h * 0.16, d * 0.58, x, yTop - h * 1.02, z, m.energyAccent);
+  glows.push(grate);
+}
+
+/** Hanging cylindrical industrial reactor bell with orange heat collar below the hull. */
+function ventralReactorBell(
+  p: THREE.Object3D,
+  x: number,
+  yTop: number,
+  z: number,
+  r: number,
+  h: number,
+  m: ConceptMaterialPack,
+  glows: THREE.Mesh[],
+): void {
+  cyl(p, r * 1.16, r * 0.72, h, 8, x, yTop - h * 0.46, z, m.hullDark);
+  cyl(p, r * 1.08, r * 1.08, Math.max(0.5, h * 0.18), 8, x, yTop - h * 0.32, z, m.accent);
+  const core = cyl(p, r * 0.86, r * 0.86, Math.max(0.42, h * 0.16), 8, x, yTop - h * 0.68, z, m.energyAccent);
+  glows.push(core);
+  // Structural tie-ribs around the bell
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    box(p, r * 0.28, h * 0.88, r * 0.28, x + Math.cos(a) * r * 0.92, yTop - h * 0.46, z + Math.sin(a) * r * 0.92, m.trim);
+  }
+}
+
+/** Twin braced industrial mining-rig landing skids / structural drop-keels under the belly. */
+function ventralSkidKeel(
+  p: THREE.Object3D,
+  x: number,
+  yTop: number,
+  len: number,
+  depth: number,
+  span: number,
+  m: ConceptMaterialPack,
+): void {
+  for (const s of [-1, 1]) {
+    const sz = s * span * 0.5;
+    for (const sx of [-len * 0.32, len * 0.32]) {
+      box(p, Math.max(1.2, len * 0.12), depth * 0.88, Math.max(1.1, span * 0.12), x + sx, yTop - depth * 0.42, sz, m.trim);
+    }
+    box(p, len, Math.max(1.0, depth * 0.28), Math.max(1.6, span * 0.16), x, yTop - depth * 0.86, sz, m.hullDark);
+    box(p, len * 0.72, Math.max(0.4, depth * 0.16), Math.max(1.8, span * 0.18), x, yTop - depth * 0.88, sz, m.accent);
+  }
+  // Cross tie-beam bridging both skids
+  box(p, Math.max(1.6, len * 0.18), Math.max(0.9, depth * 0.24), span * 1.05, x, yTop - depth * 0.72, 0, m.trim);
+}
+
+/** Tall vertical cylindrical industrial ore / missile silo bank rising sharply upward. */
+function verticalSiloBank(
+  p: THREE.Object3D,
+  x: number,
+  yBase: number,
+  z: number,
+  r: number,
+  h: number,
+  count: number,
+  m: ConceptMaterialPack,
+  glows: THREE.Mesh[],
+): void {
+  for (let i = 0; i < count; i++) {
+    const ox = x + (count === 1 ? 0 : (i / (count - 1) - 0.5) * r * 2.5 * (count - 1));
+    cyl(p, r, r * 1.06, h, 8, ox, yBase + h * 0.34, z, i % 2 === 0 ? m.hullDark : m.hull);
+    cyl(p, r * 1.14, r * 1.14, Math.max(0.45, h * 0.12), 8, ox, yBase + h * 0.64, z, m.accent);
+    const cap = cyl(p, r * 0.65, r * 0.65, Math.max(0.32, h * 0.1), 8, ox, yBase + h * 0.86, z, m.energyAccent);
+    glows.push(cap);
+  }
+}
+
 // =========================================================================
 // HOME BASE & ORBITAL DEFENSE STATION
 // =========================================================================
@@ -524,11 +715,15 @@ function buildScythe(
   const visor = box(body, 0.9, 0.75, W * 0.26, hl * 0.38, 1.65, hw * 0.08, mats.windowGlow);
   glows.push(visor);
   hazardBand(body, L * 0.28, 1.15, W * 0.24, -hl * 0.14, 0.8, hw * 0.52, mats, 2);
-  // External ventral fuel cylinder + protruding twin autocannon barrels
-  tankPod(body, -hl * 0.16, -1.0, -hw * 0.18, L * 0.42, 0.65, mats);
+  // External ventral fuel cylinder + protruding twin autocannon barrels + vertical tail fin
+  tankPod(body, -hl * 0.16, -1.2, -hw * 0.18, L * 0.42, 0.72, mats);
+  box(body, L * 0.24, 2.2, 0.55, -hl * 0.32, -1.4, hw * 0.08, mats.accent, 0, 0, 0.32);
+  box(body, L * 0.22, 2.4, 0.55, -hl * 0.34, 1.9, -hw * 0.2, mats.trim, 0, 0, 0.36);
   box(body, L * 0.78, 0.65, 0.75, hl * 0.38, 0.1, hw * 0.42, mats.turretMetal);
   box(body, L * 0.62, 0.6, 0.7, hl * 0.3, 0.1, -hw * 0.3, mats.turretMetal);
-  thrusterCluster(kit, body, mats, -hl * 0.84, 0.2, [-hw * 0.18, hw * 0.28], [1.2, 1.05], 3.2);
+  // Staggered vertical/outboard shuttle nozzles
+  kit.addEngine(body, -hl * 0.72, 0.85, hw * 0.36, 1.15, 3.0);
+  kit.addEngine(body, -hl * 0.88, -0.55, -hw * 0.18, 1.25, 3.3);
 }
 
 function buildTorrent(
@@ -542,17 +737,21 @@ function buildTorrent(
   const W = unit.width;
   const hl = L * 0.5;
   const hw = W * 0.5;
-  // Twin-hull industrial ore lifter converted into a heavy torpedo bomber
-  box(body, L * 0.82, 2.8, W * 0.34, -hl * 0.04, 0.2, hw * 0.42, mats.hull);
-  box(body, L * 0.72, 2.4, W * 0.3, -hl * 0.1, 0.2, -hw * 0.4, mats.hullDark);
-  // Exposed girder cross-bridge joining twin hulls
-  box(body, L * 0.28, 1.5, W * 0.86, -hl * 0.18, 0.6, 0, mats.trim);
-  hazardBand(body, L * 0.42, 1.7, W * 0.36, hl * 0.04, 1.65, hw * 0.42, mats, 2);
-  missileRack(body, hl * 0.24, 1.35, -hw * 0.42, L * 0.46, 2.2, W * 0.36, 2, 2, mats, glows);
+  // Twin-hull industrial ore lifter converted into a heavy torpedo bomber (stepped vertically!)
+  box(body, L * 0.82, 2.8, W * 0.34, -hl * 0.04, 0.85, hw * 0.42, mats.hull);
+  box(body, L * 0.72, 2.4, W * 0.3, -hl * 0.1, -0.85, -hw * 0.4, mats.hullDark);
+  // Exposed girder cross-bridge joining offset-height twin hulls + underslung torpedo cradle
+  box(body, L * 0.28, 2.8, W * 0.86, -hl * 0.18, 0.2, 0, mats.trim);
+  ventralHopper(body, hl * 0.06, -0.8, 0, L * 0.36, 2.1, W * 0.38, mats, glows);
+  hazardBand(body, L * 0.42, 1.7, W * 0.36, hl * 0.04, 2.3, hw * 0.42, mats, 2);
+  missileRack(body, hl * 0.24, 0.65, -hw * 0.42, L * 0.46, 2.2, W * 0.36, 2, 2, mats, glows);
   tankPod(body, -hl * 0.28, -1.0, hw * 0.42, L * 0.44, 0.72, mats);
-  const visor = box(body, 0.9, 0.8, W * 0.22, hl * 0.46, 1.5, hw * 0.42, mats.windowGlow);
+  const visor = box(body, 0.9, 0.8, W * 0.22, hl * 0.46, 2.1, hw * 0.42, mats.windowGlow);
   glows.push(visor);
-  thrusterCluster(kit, body, mats, -hl * 0.86, 0.2, [-hw * 0.38, hw * 0.06, hw * 0.44], [1.25, 1.35, 1.2], 3.5);
+  // Diagonal stepped triple nozzles matching hull elevation offset
+  kit.addEngine(body, -hl * 0.84, 0.85, hw * 0.42, 1.25, 3.5);
+  kit.addEngine(body, -hl * 0.78, -0.95, -hw * 0.4, 1.32, 3.6);
+  kit.addEngine(body, -hl * 0.66, -1.65, 0, 1.05, 3.1);
 }
 
 // =========================================================================
@@ -570,16 +769,17 @@ function buildSentry(
   const W = unit.width;
   const hl = L * 0.5;
   const hw = W * 0.5;
-  // Squat armored industrial tugboat hull
-  box(body, L * 0.84, 4.6, W * 0.72, -hl * 0.06, 0, 0, mats.hull);
-  ramBumper(body, hl * 0.78, 0.2, 0, 5.2, W * 0.86, L * 0.22, mats);
+  // Squat armored industrial tugboat hull with DEEP underslung pusher pod & dorsal radar mast
+  box(body, L * 0.84, 4.6, W * 0.72, -hl * 0.06, 0.4, 0, mats.hull);
+  ramBumper(body, hl * 0.78, 0.4, 0, 5.2, W * 0.86, L * 0.22, mats);
+  ventralSkidKeel(body, -hl * 0.06, -1.6, L * 0.66, 3.8, W * 0.66, mats);
   // Offset radar deckhouse & propellant drums strapped to port flank
-  cargoCrate(body, L * 0.48, 2.4, W * 0.48, -hl * 0.18, 3.2, -hw * 0.14, mats);
-  tankPod(body, -hl * 0.12, 0.4, hw * 0.62, L * 0.54, 1.35, mats);
-  sidePipe(body, -hl * 0.08, 1.2, -hw * 0.58, L * 0.66, 0.55, mats);
-  kit.addRadarDish(body, -hl * 0.26, 4.6, hw * 0.24, 0.66);
-  smelterStack(body, -hl * 0.62, 2.2, -hw * 0.38, 0.95, 4.5, mats, glows);
-  thrusterCluster(kit, body, mats, -hl * 0.92, 0.2, [-hw * 0.3, hw * 0.2], [1.75, 2.05], 4.2);
+  cargoCrate(body, L * 0.48, 2.4, W * 0.48, -hl * 0.18, 3.6, -hw * 0.14, mats);
+  tankPod(body, -hl * 0.12, 0.4, hw * 0.66, L * 0.54, 1.4, mats);
+  sidePipe(body, -hl * 0.08, 1.4, -hw * 0.58, L * 0.66, 0.55, mats);
+  kit.addRadarDish(body, -hl * 0.26, 4.4, hw * 0.24, 0.72);
+  smelterStack(body, -hl * 0.62, 2.0, -hw * 0.38, 0.95, 5.6, mats, glows);
+  mountDronosEngines('underslung_pusher', kit, body, mats, L, W, 1.65, 4.2, 4.2);
 }
 
 function buildStrikerCorvette(
@@ -593,14 +793,15 @@ function buildStrikerCorvette(
   const W = unit.width;
   const hl = L * 0.5;
   const hw = W * 0.5;
-  // Split-frame industrial cutter — starb. spine boom & port cargo missile pod
+  // Split-frame vertical industrial cutter — high dorsal boom & hanging ventral reactor
   box(body, L * 0.88, 4.2, W * 0.56, -hl * 0.04, 0, -hw * 0.06, mats.hull);
   trussBeam(body, hl * 0.22, 0.4, hw * 0.36, L * 0.66, 3.0, 2.6, 3, mats);
   railBoom(body, hl * 0.56, 0.6, hw * 0.36, L * 0.64, 1.0, 1.15, mats, glows);
-  cargoCrate(body, L * 0.42, 2.2, W * 0.4, -hl * 0.14, 2.9, -hw * 0.14, mats);
-  missileRack(body, -hl * 0.24, 1.8, -hw * 0.62, L * 0.3, 3.2, W * 0.38, 2, 2, mats, glows);
-  tankPod(body, -hl * 0.36, -0.6, hw * 0.34, L * 0.4, 1.1, mats);
-  thrusterCluster(kit, body, mats, -hl * 0.92, 0.2, [-hw * 0.32, hw * 0.32], [1.85, 1.6], 4.4);
+  ventralReactorBell(body, -hl * 0.1, -1.8, -hw * 0.06, 2.5, 4.6, mats, glows);
+  cargoCrate(body, L * 0.42, 2.4, W * 0.4, -hl * 0.14, 3.0, -hw * 0.14, mats);
+  missileRack(body, -hl * 0.24, 1.8, -hw * 0.66, L * 0.3, 3.4, W * 0.38, 2, 2, mats, glows);
+  tankPod(body, -hl * 0.36, -0.6, hw * 0.34, L * 0.4, 1.15, mats);
+  mountDronosEngines('outboard_booms', kit, body, mats, L, W, 1.45, 4.0, 3.8);
 }
 
 // =========================================================================
@@ -627,7 +828,7 @@ function buildFrigateBase(
   // External fuel drum strapped opposite the truss
   tankPod(body, -hl * 0.04, -0.4, variant === 'hunter' ? hw * 0.48 : -hw * 0.48, L * 0.38, 1.6, mats);
   sidePipe(body, -hl * 0.2, 1.4, variant === 'hunter' ? hw * 0.52 : -hw * 0.52, L * 0.58, 0.62, mats);
-  smelterStack(body, -hl * 0.62, 3.4, -hw * 0.36, 1.3, 6.2, mats, glows);
+  smelterStack(body, -hl * 0.62, 2.0, -hw * 0.36, 1.3, 6.8, mats, glows);
 
   if (variant === 'lance') {
     // Open-truss railgun crane frigate
@@ -665,8 +866,8 @@ function buildFrigateBase(
     trussBeam(body, hl * 0.46, 0.4, -hw * 0.38, L * 0.52, 2.8, 2.8, 3, mats);
     box(body, L * 0.42, 2.6, 2.8, hl * 0.42, 0.4, hw * 0.38, mats.trim);
     hazardBand(body, L * 0.2, 4.6, W * 0.56, hl * 0.18, 0.2, 0, mats, 2);
-    kit.addRadarDish(body, hl * 0.14, 4.8, hw * 0.18, 0.85);
-    craneJib(body, -hl * 0.38, 3.0, hw * 0.28, 10, 10, 0.4, mats, glows);
+    kit.addRadarDish(body, hl * 0.14, 2.3, hw * 0.18, 0.85);
+    craneJib(body, -hl * 0.38, 2.0, hw * 0.28, 10, 10, 0.4, mats, glows);
   } else if (variant === 'volley') {
     // Wide bolted gantry shoulders carrying asymmetrical missile silos
     box(body, L * 0.38, 4.6, W * 0.54, hl * 0.28, 0, 0, mats.hull);
@@ -679,10 +880,33 @@ function buildFrigateBase(
     cargoCrate(body, L * 0.42, 4.2, W * 0.32, -hl * 0.14, 1.0, -hw * 0.74, mats);
   }
 
+  // Distinct ventral architecture + dorsal verticality + unique engine rig per frigate variant!
+  if (variant === 'lance') {
+    ventralSkidKeel(body, 0, -2.0, L * 0.68, 5.2, W * 0.62, mats);
+    verticalSiloBank(body, -hl * 0.58, 2.2, hw * 0.32, 1.5, 6.8, 2, mats, glows);
+    mountDronosEngines('outboard_booms', kit, body, mats, L, W, 1.8, 4.6, 4.8);
+  } else if (variant === 'gunship') {
+    ventralHopper(body, hl * 0.14, -2.0, 0, L * 0.42, 5.6, W * 0.52, mats, glows);
+    mountDronosEngines('stacked_quad', kit, body, mats, L, W, 1.75, 4.8, 5.0);
+  } else if (variant === 'bombard') {
+    ventralReactorBell(body, -hl * 0.18, -2.2, hw * 0.08, 3.8, 6.4, mats, glows);
+    verticalSiloBank(body, -hl * 0.62, 2.2, -hw * 0.18, 1.75, 8.6, 2, mats, glows);
+    mountDronosEngines('underslung_pusher', kit, body, mats, L, W, 1.95, 5.2, 5.0);
+  } else if (variant === 'hunter') {
+    ventralSkidKeel(body, hl * 0.06, -1.8, L * 0.56, 4.8, W * 0.72, mats);
+    mountDronosEngines('asymmetric_offset', kit, body, mats, L, W, 1.85, 4.8, 4.8);
+  } else if (variant === 'volley') {
+    ventralHopper(body, -hl * 0.14, -2.0, -hw * 0.08, L * 0.38, 5.0, W * 0.6, mats, glows);
+    verticalSiloBank(body, -hl * 0.58, 2.2, hw * 0.3, 1.8, 8.0, 2, mats, glows);
+    mountDronosEngines('cruciform_ring', kit, body, mats, L, W, 1.7, 4.8, 5.2);
+  } else {
+    ventralReactorBell(body, hl * 0.18, -2.2, 0, 4.0, 6.8, mats, glows);
+    mountDronosEngines('dorsal_high_pack', kit, body, mats, L, W, 1.85, 5.0, 5.0);
+  }
+
   // Offset upper deckhouse & braced bridge
   cargoCrate(body, L * 0.38, 2.2, W * 0.44, -hl * 0.36, 3.4, hw * 0.08, mats, true);
-  industrialBridge(body, -hl * 0.44, 4.4, hw * 0.12, 0.68, mats, glows, false);
-  thrusterCluster(kit, body, mats, -hl * 0.92, 0.2, [-hw * 0.42, -hw * 0.04, hw * 0.38], [1.9, 2.45, 2.0], 5.0);
+  industrialBridge(body, -hl * 0.44, 3.8, hw * 0.12, 0.68, mats, glows, false);
 }
 
 // =========================================================================
@@ -731,12 +955,30 @@ function buildDestroyerBase(
   } else if (variant === 'blast') {
     hazardBand(body, L * 0.54, 6.0, W * 0.26, hl * 0.14, 1.0, hw * 0.82, mats, 4);
     hazardBand(body, L * 0.46, 5.2, W * 0.24, hl * 0.04, 0.8, -hw * 0.78, mats, 3);
-    cyl(body, 5.8, 6.6, 3.2, 8, hl * 0.14, 5.2, hw * 0.06, mats.trim);
-    craneJib(body, -hl * 0.28, 4.6, hw * 0.46, 12, 12, 0.9, mats, glows);
+    cyl(body, 5.8, 6.6, 3.2, 8, hl * 0.14, 4.2, hw * 0.06, mats.trim);
+    craneJib(body, -hl * 0.28, 2.6, hw * 0.46, 12, 12, 0.9, mats, glows);
   }
 
-  industrialBridge(body, -hl * 0.46, 4.8, -hw * 0.08, 0.84, mats, glows, true);
-  thrusterCluster(kit, body, mats, -hl * 0.96, 0.4, [-hw * 0.5, -hw * 0.12, hw * 0.24, hw * 0.56], [2.2, 2.9, 2.5, 2.1], 6.0);
+  if (variant === 'barrage') {
+    ventralHopper(body, -hl * 0.06, -2.6, 0, L * 0.48, 6.4, W * 0.56, mats, glows);
+    verticalSiloBank(body, -hl * 0.6, 2.8, hw * 0.38, 2.2, 10.6, 2, mats, glows);
+    mountDronosEngines('stacked_quad', kit, body, mats, L, W, 2.25, 5.8, 6.2);
+  } else if (variant === 'hammer') {
+    ventralSkidKeel(body, hl * 0.08, -2.6, L * 0.72, 6.8, W * 0.68, mats);
+    mountDronosEngines('dorsal_high_pack', kit, body, mats, L, W, 2.35, 6.0, 6.4);
+  } else if (variant === 'slagger') {
+    ventralReactorBell(body, hl * 0.02, -2.8, hw * 0.06, 5.2, 8.6, mats, glows);
+    mountDronosEngines('cruciform_ring', kit, body, mats, L, W, 2.2, 5.8, 6.8);
+  } else if (variant === 'railgun') {
+    ventralSkidKeel(body, -hl * 0.14, -2.6, L * 0.58, 6.2, W * 0.62, mats);
+    verticalSiloBank(body, -hl * 0.6, 2.8, -hw * 0.32, 2.0, 11.4, 2, mats, glows);
+    mountDronosEngines('midship_vector', kit, body, mats, L, W, 2.15, 5.8, 6.4);
+  } else {
+    ventralHopper(body, hl * 0.12, -2.8, -hw * 0.06, L * 0.42, 7.2, W * 0.58, mats, glows);
+    mountDronosEngines('asymmetric_offset', kit, body, mats, L, W, 2.3, 6.0, 6.6);
+  }
+
+  industrialBridge(body, -hl * 0.46, 2.6, -hw * 0.08, 0.84, mats, glows, true);
 }
 
 // =========================================================================
@@ -783,14 +1025,32 @@ function buildCruiserBase(
     ramBumper(body, hl * 0.68, 0.8, 0, 8.2, W * 0.96, L * 0.22, mats);
     box(body, L * 0.38, 3.8, W * 0.68, hl * 0.22, 5.8, 0, mats.hullDark);
     cyl(body, 4.8, 5.6, 3.2, 8, hl * 0.24, 7.8, 0, mats.trim);
-    craneJib(body, -hl * 0.36, 5.8, hw * 0.42, 14, 14, 0.5, mats, glows);
+    craneJib(body, -hl * 0.36, 4.8, hw * 0.42, 14, 14, 0.5, mats, glows);
   } else if (variant === 'striker') {
     railBoom(body, hl * 0.86, 0.8, hw * 0.36, L * 0.76, 1.6, 1.85, mats, glows);
     railBoom(body, hl * 0.74, 0.8, -hw * 0.38, L * 0.64, 1.5, 1.65, mats, glows);
   }
 
-  industrialBridge(body, -hl * 0.44, 5.6, -hw * 0.14, 0.98, mats, glows, true);
-  thrusterCluster(kit, body, mats, -hl * 0.96, 0.6, [-hw * 0.54, -hw * 0.16, hw * 0.22, hw * 0.58], [2.6, 3.2, 2.9, 2.5], 6.8);
+  if (variant === 'broadside') {
+    ventralHopper(body, 0, -3.4, hw * 0.04, L * 0.56, 7.8, W * 0.62, mats, glows);
+    mountDronosEngines('split_twin_bay', kit, body, mats, L, W, 2.6, 6.6, 7.2);
+  } else if (variant === 'torpedo') {
+    ventralSkidKeel(body, -hl * 0.04, -3.2, L * 0.74, 7.4, W * 0.72, mats);
+    verticalSiloBank(body, -hl * 0.56, 3.2, hw * 0.38, 2.5, 12.6, 2, mats, glows);
+    mountDronosEngines('outboard_booms', kit, body, mats, L, W, 2.5, 6.6, 7.2);
+  } else if (variant === 'thermal') {
+    ventralReactorBell(body, hl * 0.08, -3.4, 0, 6.2, 10.2, mats, glows);
+    mountDronosEngines('underslung_pusher', kit, body, mats, L, W, 2.65, 6.8, 7.4);
+  } else if (variant === 'siege') {
+    ventralHopper(body, -hl * 0.12, -3.4, 0, L * 0.5, 8.8, W * 0.68, mats, glows);
+    verticalSiloBank(body, -hl * 0.56, 3.2, -hw * 0.36, 2.6, 13.8, 2, mats, glows);
+    mountDronosEngines('stacked_quad', kit, body, mats, L, W, 2.5, 6.8, 7.8);
+  } else {
+    ventralSkidKeel(body, hl * 0.04, -3.2, L * 0.68, 7.2, W * 0.64, mats);
+    mountDronosEngines('midship_vector', kit, body, mats, L, W, 2.45, 6.5, 7.2);
+  }
+
+  industrialBridge(body, -hl * 0.44, 4.8, -hw * 0.14, 0.98, mats, glows, true);
 }
 
 // =========================================================================
@@ -833,25 +1093,46 @@ function buildBattlecruiserBase(
   } else if (variant === 'sniper') {
     trussBeam(body, hl * 0.72, 1.4, hw * 0.08, L * 0.62, 4.6, 5.4, 4, mats);
     railBoom(body, hl * 0.96, 1.6, hw * 0.08, L * 1.02, 2.5, 2.6, mats, glows);
-    kit.addRadarDish(body, hl * 0.14, 9.0, -hw * 0.28, 1.3);
+    kit.addRadarDish(body, hl * 0.14, 7.6, -hw * 0.28, 1.3);
   } else if (variant === 'blaster') {
     ramBumper(body, hl * 0.78, 0.8, hw * 0.34, 8.6, W * 0.3, L * 0.22, mats);
     ramBumper(body, hl * 0.74, 0.8, -hw * 0.32, 8.6, W * 0.3, L * 0.22, mats);
-    cyl(body, 7.6, 8.8, 4.8, 8, hl * 0.2, 8.6, 0, mats.trim);
+    cyl(body, 7.6, 8.8, 4.8, 8, hl * 0.2, 7.6, 0, mats.trim);
   } else if (variant === 'launcher') {
     missileRack(body, hl * 0.02, 2.8, hw * 0.94, L * 0.56, 7.8, W * 0.42, 3, 4, mats, glows);
     missileRack(body, -hl * 0.1, 2.2, -hw * 0.9, L * 0.46, 6.6, W * 0.38, 3, 3, mats, glows);
   } else if (variant === 'foundry') {
     for (const sx of [-hl * 0.36, -hl * 0.14]) {
-      smelterStack(body, sx, 7.6, hw * 0.38, 2.3, 12.0, mats, glows);
-      smelterStack(body, sx, 7.6, -hw * 0.34, 2.0, 10.2, mats, glows);
+      smelterStack(body, sx, 6.0, hw * 0.38, 2.3, 13.4, mats, glows);
+      smelterStack(body, sx, 6.0, -hw * 0.34, 2.0, 11.6, mats, glows);
     }
     furnacePod(body, hl * 0.26, 2.2, hw * 0.76, L * 0.4, 6.8, W * 0.34, mats, glows);
-    craneJib(body, hl * 0.16, 7.2, -hw * 0.38, 18, 20, 2.2, mats, glows);
+    craneJib(body, hl * 0.16, 6.2, -hw * 0.38, 18, 20, 2.2, mats, glows);
   }
 
-  industrialBridge(body, -hl * 0.46, 7.6, -hw * 0.14, 1.24, mats, glows, true);
-  thrusterCluster(kit, body, mats, -hl * 0.96, 0.8, [-hw * 0.58, -hw * 0.24, hw * 0.14, hw * 0.52], [3.2, 3.8, 3.4, 3.0], 8.2);
+  if (variant === 'canoneer') {
+    ventralReactorBell(body, hl * 0.06, -4.4, hw * 0.06, 7.2, 11.4, mats, glows);
+    mountDronosEngines('cruciform_ring', kit, body, mats, L, W, 3.0, 8.0, 9.2);
+  } else if (variant === 'furnace') {
+    ventralHopper(body, -hl * 0.06, -4.6, 0, L * 0.54, 10.6, W * 0.66, mats, glows);
+    mountDronosEngines('asymmetric_offset', kit, body, mats, L, W, 3.15, 8.2, 9.6);
+  } else if (variant === 'sniper') {
+    ventralSkidKeel(body, -hl * 0.1, -4.4, L * 0.72, 9.4, W * 0.68, mats);
+    verticalSiloBank(body, -hl * 0.62, 4.6, -hw * 0.36, 2.8, 15.2, 2, mats, glows);
+    mountDronosEngines('outboard_booms', kit, body, mats, L, W, 2.95, 8.0, 9.4);
+  } else if (variant === 'blaster') {
+    ventralHopper(body, hl * 0.12, -4.6, hw * 0.06, L * 0.48, 11.0, W * 0.64, mats, glows);
+    mountDronosEngines('stacked_quad', kit, body, mats, L, W, 2.95, 8.0, 9.8);
+  } else if (variant === 'launcher') {
+    ventralSkidKeel(body, -hl * 0.04, -4.4, L * 0.78, 9.2, W * 0.78, mats);
+    verticalSiloBank(body, -hl * 0.58, 4.6, hw * 0.38, 3.0, 16.0, 2, mats, glows);
+    mountDronosEngines('dorsal_high_pack', kit, body, mats, L, W, 3.05, 8.2, 9.6);
+  } else {
+    ventralReactorBell(body, -hl * 0.12, -4.6, -hw * 0.06, 7.6, 12.2, mats, glows);
+    mountDronosEngines('split_twin_bay', kit, body, mats, L, W, 3.1, 8.2, 9.6);
+  }
+
+  industrialBridge(body, -hl * 0.46, 6.4, -hw * 0.14, 1.24, mats, glows, true);
 }
 
 // =========================================================================
@@ -880,9 +1161,10 @@ function buildDreadnoughtSwarm(
   missileRack(body, hl * 0.08, 2.8, hw * 0.96, L * 0.58, 8.8, W * 0.38, 3, 4, mats, glows);
   missileRack(body, -hl * 0.04, 2.6, -hw * 0.94, L * 0.54, 8.4, W * 0.36, 3, 4, mats, glows);
   tankPod(body, -hl * 0.42, -2.0, hw * 0.88, L * 0.32, 3.0, mats, 2, 6.0);
-  kit.addVentralKeel(body, L * 0.82, 7.6, W * 0.46, -hl * 0.04, -6.2);
-  industrialBridge(body, -hl * 0.48, 8.8, -hw * 0.1, 1.44, mats, glows, true);
-  thrusterCluster(kit, body, mats, -hl * 0.98, 1.0, [-hw * 0.62, -hw * 0.3, 0, hw * 0.32, hw * 0.6], [3.5, 4.2, 4.4, 4.0, 3.3], 9.4);
+  ventralHopper(body, -hl * 0.04, -5.6, 0, L * 0.56, 11.4, W * 0.68, mats, glows);
+  verticalSiloBank(body, -hl * 0.64, 5.8, hw * 0.42, 3.2, 17.5, 2, mats, glows);
+  industrialBridge(body, -hl * 0.48, 7.6, -hw * 0.1, 1.44, mats, glows, true);
+  mountDronosEngines('stacked_quad', kit, body, mats, L, W, 3.45, 9.4, 11.4);
 }
 
 /** SOLE TRUE FLEET CARRIER: CAR-28 'FORGE' — Flat industrial flight deck on girder pilings + cranes & gantry island. */
@@ -945,8 +1227,9 @@ function buildForgeCarrier(
 
   // Port catapult gantry rail
   box(body, L * 0.56, 2.2, 3.2, hl * 0.22, 8.2, -hw * 0.7, mats.accent);
-  kit.addVentralKeel(body, L * 0.82, 6.8, W * 0.48, -hl * 0.04, -6.4);
-  thrusterCluster(kit, body, mats, -hl * 0.96, -0.4, [-hw * 0.52, -hw * 0.18, hw * 0.2, hw * 0.54], [3.6, 4.2, 4.2, 3.4], 9.4);
+  ventralReactorBell(body, hl * 0.04, -5.8, hw * 0.06, 8.4, 13.0, mats, glows);
+  ventralSkidKeel(body, -hl * 0.08, -5.8, L * 0.78, 10.6, W * 0.74, mats);
+  mountDronosEngines('outboard_booms', kit, body, mats, L, W, 3.5, 9.4, 10.8);
 }
 
 function buildDreadnoughtColossus(
@@ -972,9 +1255,10 @@ function buildDreadnoughtColossus(
   tankPod(body, -hl * 0.46, -2.0, -hw * 0.92, L * 0.34, 3.2, mats, 2, 6.2);
   craneJib(body, hl * 0.18, 9.0, -hw * 0.44, 18, 22, 1.9, mats, glows);
   kit.addBroadsideCasemates(body, -hl * 0.58, hl * 0.48, 1.6, hw * 0.96, 6, 1.15);
-  kit.addVentralKeel(body, L * 0.84, 8.2, W * 0.5, -hl * 0.04, -7.2);
-  industrialBridge(body, -hl * 0.46, 9.8, hw * 0.08, 1.56, mats, glows, true);
-  thrusterCluster(kit, body, mats, -hl * 0.98, 1.2, [-hw * 0.66, -hw * 0.34, 0, hw * 0.34, hw * 0.66], [3.8, 4.6, 4.8, 4.6, 3.6], 10.4);
+  ventralHopper(body, -hl * 0.04, -6.4, 0, L * 0.58, 13.4, W * 0.72, mats, glows);
+  verticalSiloBank(body, -hl * 0.66, 6.0, -hw * 0.44, 3.4, 19.0, 2, mats, glows);
+  industrialBridge(body, -hl * 0.46, 8.4, hw * 0.08, 1.56, mats, glows, true);
+  mountDronosEngines('asymmetric_offset', kit, body, mats, L, W, 3.7, 10.2, 12.6);
 }
 
 /** APEX SUPER-DREADNOUGHT: DRN-30 'MONOLITH' — Brutalist orbital smelter citadel with Slag Lance canyon. */
@@ -1009,13 +1293,14 @@ function buildDreadnoughtMonolith(
   tankPod(body, -hl * 0.52, -2.4, hw * 0.96, L * 0.34, 3.4, mats, 2, 6.4);
   sidePipe(body, -hl * 0.1, 6.2, -hw * 0.76, L * 0.8, 1.45, mats);
   // Tall monolithic foundry citadel bridge with 4 towering stacks & gantry cranes
-  industrialBridge(body, -hl * 0.42, 14.8, hw * 0.08, 1.88, mats, glows, true);
-  smelterStack(body, -hl * 0.58, 14.4, -hw * 0.36, 3.2, 19.0, mats, glows);
-  smelterStack(body, -hl * 0.58, 14.4, hw * 0.44, 3.4, 21.0, mats, glows);
-  craneJib(body, hl * 0.16, 11.4, -hw * 0.46, 22, 26, 2.3, mats, glows);
-  kit.addVentralKeel(body, L * 0.86, 9.4, W * 0.54, -hl * 0.04, -8.2);
-  kit.addBroadsideCasemates(body, -hl * 0.6, hl * 0.46, 1.8, hw * 0.98, 7, 1.25);
-  thrusterCluster(kit, body, mats, -hl * 0.98, 1.4, [-hw * 0.68, -hw * 0.36, 0, hw * 0.36, hw * 0.68], [4.2, 5.0, 5.4, 5.0, 4.0], 11.8);
+  industrialBridge(body, -hl * 0.42, 13.6, hw * 0.08, 1.88, mats, glows, true);
+  smelterStack(body, -hl * 0.58, 13.2, -hw * 0.36, 3.2, 20.0, mats, glows);
+  smelterStack(body, -hl * 0.58, 13.2, hw * 0.44, 3.4, 22.0, mats, glows);
+  craneJib(body, hl * 0.16, 10.0, -hw * 0.46, 22, 26, 2.3, mats, glows);
+  ventralReactorBell(body, hl * 0.06, -7.2, 0, 10.2, 15.8, mats, glows);
+  ventralSkidKeel(body, -hl * 0.06, -7.2, L * 0.82, 12.6, W * 0.8, mats);
+  // Keep vertical gantry silhouette unmistakable from every angle
+  mountDronosEngines('cruciform_ring', kit, body, mats, L, W, 4.0, 11.4, 14.4);
 }
 
 // =========================================================================

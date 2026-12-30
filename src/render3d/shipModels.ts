@@ -31,6 +31,7 @@ import {
 } from './xyntariaExpansionEscorts';
 import { DRONOS_SHIP_BUILDERS, getDronosShipTurretDeckY } from './dronosShipModels';
 import { COMMAND_SHIP_BUILDERS, getCommandShipTurretDeckY } from './commandShipModels';
+import { applyUniqueShipArchitecture } from './shipArchetypeDetail';
 
 export interface ShipTurretRig {
   pivot: THREE.Group;
@@ -4064,6 +4065,17 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       }
     }
   }
+
+  // Add deterministic verticality, ventral keels/reactor bells, lateral pods, and diverse auxiliary engines
+  applyUniqueShipArchitecture(
+    rawUnit,
+    faction,
+    body,
+    mats,
+    engineGlows,
+    (parent, x, y, z, r, len) => addEngineNozzle(parent, x, y, z, r, len, mats, engineGlows),
+    turrets.map((t) => ({ x: t.pivot.position.x, z: t.pivot.position.z })),
+  );
 
   // Apply uniform imposing scale factor (2.9x capitals, 2.0x escorts, 1.0x starfighters)
   body.scale.setScalar(shipScale);

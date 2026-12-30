@@ -258,7 +258,7 @@ export const CONCEPT_SHIPS: Record<string, UnitDef> = {
   orion: {
     id: 'orion',
     faction: 'vanati',
-    name: 'Orion Command Battleship',
+    name: 'Orion Battleship',
     role: 'Admiral Flagship',
     shipClass: 'capital',
     cost: 790,
