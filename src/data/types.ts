@@ -181,6 +181,8 @@ export interface WeaponDef {
   splashRadius: number;
   /** Can point defense shoot this projectile down? */
   interceptable: boolean;
+  /** True for dedicated PD/CIWS/flak turrets authorized to target and damage starfighters */
+  isAntiFighter?: boolean;
   /** Fires this many shots in a tight burst */
   burstCount: number;
   /** Burst delay in seconds */

@@ -1,4 +1,4 @@
-import type { CampaignState, FactionId, SectorDef, StrategicFleet } from '../data/types';
+import type { CampaignState, FactionId, SectorDef, StrategicFleet, StructureDef } from '../data/types';
 import { ECONOMY_CONFIG, getUnitEffectiveCost } from '../data/economyConfig';
 import { GALAXY_SECTORS, SECTOR_BY_ID } from '../data/galaxy';
 import { getMoonsForSector } from '../data/moons';
@@ -6,14 +6,19 @@ import { STRUCTURES } from '../data/structures';
 import { areTechPrereqsMet, isUnitUnlocked, TECH_TREE } from '../data/techTree';
 import { UNITS } from '../data/units';
 import {
+  buyAlloysWithCredits,
   captureMoonOrder,
+  combineFleetsInSector,
   findAvailableAdmiralFleet,
+  fortifySectorWithAlloys,
   moveFleetToSector,
   queueMoonUpgrade,
   queueResearch,
   queueStructureBuild,
   queueUnitBuild,
   recruitAdmiral,
+  repairFleetWithAlloys,
+  toggleFleetBlockade,
   tradeAlloysForCredits,
 } from '../engine/campaign';
 import {
@@ -27,6 +32,7 @@ import {
   calculateFactionFleetCap,
   calculateFactionFleetSupply,
   calculateFactionIncomeBreakdown,
+  calculateFactionStorageCaps,
   calculateFleetSupplyUsed,
   canMoveFleetAlongLane,
   countOwnedAndQueuedUnit,
@@ -78,6 +84,109 @@ function localHostilePower(state: CampaignState, faction: FactionId, sectorId: s
   return total;
 }
 
+function sectorDefenseAndFleetPower(state: CampaignState, faction: FactionId, sectorId: string): number {
+  const sec = state.sectors[sectorId];
+  let total = 0;
+  for (const f of state.fleets) {
+    if (f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId && f.ships.length > 0) {
+      total += fleetPower(f);
+    }
+  }
+  if (sec && sec.owner === faction) {
+    if (sec.hasBase) total += 120 * Math.max(0.25, sec.baseHpRatio ?? 1);
+    total += sec.structures.filter((s) => s === 'defense_station').length * 40;
+  }
+  return total;
+}
+
+function adjacentExploredHostilePower(state: CampaignState, faction: FactionId, sectorId: string): number {
+  const secDef = SECTOR_BY_ID[sectorId];
+  if (!secDef) return 0;
+  let maxPow = 0;
+  for (const nb of secDef.neighbors) {
+    const nbSec = state.sectors[nb];
+    if (!nbSec || !nbSec.exploredBy?.[faction]) continue;
+    let nbPow = 0;
+    for (const f of state.fleets) {
+      if (f.faction !== faction && f.sectorId === nb && !f.movingToSectorId && f.ships.length > 0) {
+        nbPow += fleetPower(f);
+      }
+    }
+    if (nbPow > maxPow) maxPow = nbPow;
+  }
+  return maxPow;
+}
+
+function hasRepairDock(state: CampaignState, faction: FactionId, sectorId: string): boolean {
+  const sec = state.sectors[sectorId];
+  if (!sec || sec.owner !== faction) return false;
+  return Boolean(sec.hasBase || sec.structures.includes('orbital_shipyard') || sec.structures.includes('repair_bay'));
+}
+
+function sectorHasFrontierUnrest(state: CampaignState, faction: FactionId, sectorId: string): boolean {
+  const secDef = SECTOR_BY_ID[sectorId];
+  const sec = state.sectors[sectorId];
+  if (!secDef || !sec || sec.owner !== faction) return false;
+  if (sec.captureProgress > 0) return true;
+  const hasFrontierBorder = secDef.neighbors.some((nb) => state.sectors[nb]?.owner !== faction);
+  if (!hasFrontierBorder) return false;
+  return getMoonsForSector(sectorId).some((m) => {
+    const ms = state.moons?.[m.id];
+    return ms && ms.owner === faction && ms.unrestTimer > 4;
+  });
+}
+
+/**
+ * Finds the first hyperlane step toward a sector matching `predicate` within `maxHops`,
+ * preventing fleets from sprinting across the entire galaxy on blind long-range marches.
+ */
+function findNextHopBounded(
+  state: CampaignState,
+  faction: FactionId,
+  fromSectorId: string,
+  predicate: (sectorId: string) => boolean,
+  maxHops = 3,
+  ownedOnlyTransit = false
+): string | null {
+  const startDef = SECTOR_BY_ID[fromSectorId];
+  if (!startDef) return null;
+  const visited = new Set<string>([fromSectorId]);
+  const queue: Array<{ id: string; firstStep: string; dist: number }> = [];
+
+  for (const nb of startDef.neighbors) {
+    if (!canMoveFleetAlongLane(state, faction, fromSectorId, nb).allowed) continue;
+    if (predicate(nb)) return nb;
+    if (maxHops > 1) {
+      const nbOwned = state.sectors[nb]?.owner === faction;
+      if (!ownedOnlyTransit || nbOwned) {
+        visited.add(nb);
+        queue.push({ id: nb, firstStep: nb, dist: 1 });
+      }
+    }
+  }
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur.dist >= maxHops) continue;
+    const curDef = SECTOR_BY_ID[cur.id];
+    if (!curDef) continue;
+    for (const nb of curDef.neighbors) {
+      if (visited.has(nb)) continue;
+      if (!canMoveFleetAlongLane(state, faction, cur.id, nb).allowed) continue;
+      if (predicate(nb)) return cur.firstStep;
+      const nbSec = state.sectors[nb];
+      const canTraverse = ownedOnlyTransit
+        ? nbSec?.owner === faction
+        : nbSec?.owner === faction || nbSec?.exploredBy?.[faction];
+      if (canTraverse) {
+        visited.add(nb);
+        queue.push({ id: nb, firstStep: cur.firstStep, dist: cur.dist + 1 });
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Fair Strategic AI obeying the EXACT SAME economy, alloys, upkeep, fleet cap,
  * fog of war, capital build slots, moon rules, lane-border movement, planetary
@@ -117,22 +226,30 @@ export class StrategicAI {
     const moonDefs = getMoonsForSector(secDef.id);
     const moonBonus = moonDefs.length * 10;
 
-    // Border & exposure evaluation
+    // Border, pocket consolidation & salient overextension evaluation
     const ownedNeighbors = secDef.neighbors.filter((nb) => state.sectors[nb]?.owner === aiFaction).length;
     const enemyNeighbors = secDef.neighbors.filter((nb) => {
       const own = state.sectors[nb]?.owner;
       return own !== null && own !== aiFaction;
     }).length;
-    const exposurePenalty = enemyNeighbors * (personality === 'cautious' ? 14 : 6);
+    const exposurePenalty = enemyNeighbors * (personality === 'cautious' ? 15 : 7);
+    const salientPenalty =
+      sec.owner !== aiFaction && ownedNeighbors <= 1 && enemyNeighbors >= 2
+        ? personality === 'cautious' ? 38 : 22
+        : 0;
+    const consolidateBonus = sec.owner !== aiFaction && ownedNeighbors >= 2 ? 16 : 0;
 
     let ownershipScore = 0;
     if (sec.owner === null) ownershipScore = 32;
-    else if (sec.owner !== aiFaction) ownershipScore = personality === 'aggressive' ? 42 : 24;
+    else if (sec.owner !== aiFaction) ownershipScore = personality === 'aggressive' ? 40 : 24;
     else ownershipScore = -50;
 
-    // Urgency if an owned world is being captured by a rival fleet
+    // Urgency if an owned world is being captured or recovering from partial hostile capture
     const reliefBonus =
-      sec.owner === aiFaction && sec.capturingFaction && sec.capturingFaction !== aiFaction ? 110 : 0;
+      sec.owner === aiFaction &&
+      ((sec.capturingFaction && sec.capturingFaction !== aiFaction) || sec.captureProgress > 15)
+        ? 115
+        : 0;
 
     // Enemy threat only counts if explored (fair fog of war!)
     let enemyThreat = 0;
@@ -148,10 +265,21 @@ export class StrategicAI {
     }
 
     const fromMatch = secDef.id === fromSectorId ? -20 : 0;
-    const adjacencyBonus = ownedNeighbors * 8;
+    const adjacencyBonus = ownedNeighbors * 9;
     const threatPenalty = enemyThreat * (personality === 'cautious' ? 0.52 : 0.3);
 
-    return incomeScore + moonBonus + ownershipScore + reliefBonus + adjacencyBonus + fromMatch - exposurePenalty - threatPenalty;
+    return (
+      incomeScore +
+      moonBonus +
+      ownershipScore +
+      reliefBonus +
+      adjacencyBonus +
+      consolidateBonus +
+      fromMatch -
+      exposurePenalty -
+      salientPenalty -
+      threatPenalty
+    );
   }
 
   public update(state: CampaignState, dt: number, aiFactionArg?: FactionId): void {
@@ -162,10 +290,10 @@ export class StrategicAI {
     const personality: 'aggressive' | 'cautious' = state.aiPersonality ?? 'aggressive';
     const baseInterval = state.difficulty === 'hard' ? 1.2 : state.difficulty === 'normal' ? 1.85 : 2.8;
     // Slight deterministic jitter so updates never spike with other timers
-    this.decisionTimer = baseInterval + (Math.sin(state.elapsedTime * 1.7) * 0.2);
+    this.decisionTimer = baseInterval + Math.sin(state.elapsedTime * 1.7) * 0.2;
 
     const aiFaction: FactionId = aiFactionArg ?? (state.playerFaction === 'thanaric' ? 'vanati' : 'thanaric');
-    const homeId =
+    const defaultHomeId =
       aiFaction === 'thanaric'
         ? 'thanaric_prime'
         : aiFaction === 'xyntaria'
@@ -173,24 +301,81 @@ export class StrategicAI {
           : aiFaction === 'dronos'
             ? 'dronos_prime'
             : 'vanati_prime';
+
+    const ownedSectors = GALAXY_SECTORS.filter((s) => state.sectors[s.id]?.owner === aiFaction);
+    const allAiFleets = state.fleets.filter((f) => f.faction === aiFaction && f.ships.length > 0);
+    if (ownedSectors.length === 0 && allAiFleets.length === 0) return;
+
+    // Dynamically pick fallback capital if original homeworld was lost so AI never freezes mid-war!
+    const capitalDef =
+      (state.sectors[defaultHomeId]?.owner === aiFaction ? SECTOR_BY_ID[defaultHomeId] : undefined) ??
+      ownedSectors.find((s) => state.sectors[s.id]?.hasBase) ??
+      ownedSectors.find((s) => state.sectors[s.id]?.structures.includes('orbital_shipyard')) ??
+      [...ownedSectors].sort((a, b) => b.income - a.income)[0];
+    const homeId = capitalDef?.id ?? defaultHomeId;
     const home = state.sectors[homeId];
-    if (!home || home.owner !== aiFaction) return;
 
     const income = calculateFactionIncomeBreakdown(state, aiFaction);
-    // Sell surplus Aluminum/Alloys when Credit reserves dip low so AI keeps expanding smoothly
+    const caps = calculateFactionStorageCaps(state, aiFaction);
+
+    // Balance treasury & alloy reserves cleanly
     if (state.credits[aiFaction] < 240 && (state.alloys?.[aiFaction] ?? 0) >= 240) {
       tradeAlloysForCredits(state, aiFaction, ECONOMY_CONFIG.alloyActions.sellBulkAmount);
     } else if (state.credits[aiFaction] < 180 && (state.alloys?.[aiFaction] ?? 0) >= 120) {
       tradeAlloysForCredits(state, aiFaction, ECONOMY_CONFIG.alloyActions.sellSmallAmount);
+    } else if (
+      state.credits[aiFaction] > caps.creditCap * 0.85 &&
+      (state.alloys?.[aiFaction] ?? 0) < Math.min(180, caps.alloyCap * 0.65)
+    ) {
+      buyAlloysWithCredits(state, aiFaction);
     }
+
     const credits = state.credits[aiFaction];
     const alloys = state.alloys?.[aiFaction] ?? 0;
     let econPlan = 'Balanced expansion';
 
-    // 1. Structures — aggressively develop mining, forward shipyards & border defenses (up to 2/tick)
-    const ownedSectors = GALAXY_SECTORS.filter((s) => state.sectors[s.id]?.owner === aiFaction);
+    // Consolidate any splintered idle AI fleets sitting in the same sector
+    const idleCountBySector = new Map<string, number>();
+    for (const f of allAiFleets) {
+      if (!f.movingToSectorId && !f.delegated) {
+        idleCountBySector.set(f.sectorId, (idleCountBySector.get(f.sectorId) ?? 0) + 1);
+      }
+    }
+    for (const [secId, cnt] of idleCountBySector.entries()) {
+      if (cnt > 1) {
+        combineFleetsInSector(state, aiFaction, secId);
+      }
+    }
+
+    // Emergency fortification & field repair using Alloys when border defenses or hulls take damage
+    if (alloys >= ECONOMY_CONFIG.alloyActions.fortifyBaseCost + 35) {
+      const damagedBaseSec = ownedSectors.find((s) => {
+        const sc = state.sectors[s.id];
+        return sc && sc.hasBase && (sc.baseHpRatio ?? 1) < 0.72;
+      });
+      if (damagedBaseSec) {
+        if (!fortifySectorWithAlloys(state, aiFaction, damagedBaseSec.id)) {
+          econPlan = `Fortifying base at ${damagedBaseSec.name}`;
+        }
+      }
+    }
+
+    // 1. Structures — develop defense-in-depth, repair docks, economy & intel (up to 2/tick)
+    // Prioritize border/high-richness worlds first instead of blindly looping map array order
+    const devOrder = [...ownedSectors].sort((a, b) => {
+      const aBorder = a.neighbors.some((nb) => {
+        const own = state.sectors[nb]?.owner;
+        return own !== null && own !== aiFaction;
+      });
+      const bBorder = b.neighbors.some((nb) => {
+        const own = state.sectors[nb]?.owner;
+        return own !== null && own !== aiFaction;
+      });
+      return Number(bBorder) - Number(aBorder) || b.income - a.income;
+    });
+
     let builtStructures = 0;
-    for (const secDef of ownedSectors) {
+    for (const secDef of devOrder) {
       if (builtStructures >= 2) break;
       const sec = state.sectors[secDef.id];
       if (!sec || sec.isBesieged) continue;
@@ -200,38 +385,83 @@ export class StrategicAI {
 
       const curCredits = state.credits[aiFaction];
       const curAlloys = state.alloys?.[aiFaction] ?? 0;
+      const ownedNbCount = secDef.neighbors.filter((nb) => state.sectors[nb]?.owner === aiFaction).length;
       const isBorder = secDef.neighbors.some((nb) => {
         const own = state.sectors[nb]?.owner;
         return own !== null && own !== aiFaction;
       });
-      if (isBorder && !sec.structures.includes('defense_station') && curCredits >= STRUCTURES.defense_station.cost && curAlloys >= STRUCTURES.defense_station.alloyCost) {
-        queueStructureBuild(state, aiFaction, 'defense_station', secDef.id);
-        econPlan = `Fortifying ${secDef.name}`;
-        builtStructures++;
+
+      const tryBuild = (stId: StructureDef['id'], label: string): boolean => {
+        const def = STRUCTURES[stId];
+        if (!def || curCredits < def.cost || curAlloys < def.alloyCost) return false;
+        if (!queueStructureBuild(state, aiFaction, stId, secDef.id)) {
+          econPlan = `${label} at ${secDef.name}`;
+          builtStructures++;
+          return true;
+        }
+        return false;
+      };
+
+      if (isBorder && !sec.structures.includes('defense_station') && tryBuild('defense_station', 'Defense Station')) {
         continue;
       }
-      if (!sec.structures.includes('mining_station') && curCredits >= STRUCTURES.mining_station.cost && curAlloys >= STRUCTURES.mining_station.alloyCost) {
-        queueStructureBuild(state, aiFaction, 'mining_station', secDef.id);
-        econPlan = `Mining at ${secDef.name}`;
-        builtStructures++;
+      if (!sec.structures.includes('mining_station') && tryBuild('mining_station', 'Mining Station')) {
         continue;
       }
-      if (!sec.structures.includes('orbital_shipyard') && secDef.richness !== 'low' && curCredits >= STRUCTURES.orbital_shipyard.cost && curAlloys >= STRUCTURES.orbital_shipyard.alloyCost) {
-        queueStructureBuild(state, aiFaction, 'orbital_shipyard', secDef.id);
-        econPlan = `Shipyard at ${secDef.name}`;
-        builtStructures++;
+      if (
+        isBorder &&
+        sec.structures.includes('defense_station') &&
+        !sec.structures.includes('shield_generator') &&
+        tryBuild('shield_generator', 'Aegis Shield')
+      ) {
         continue;
       }
-      if (!sec.structures.includes('military_academy') && secDef.richness !== 'low' && curCredits >= STRUCTURES.military_academy.cost && curAlloys >= STRUCTURES.military_academy.alloyCost) {
-        queueStructureBuild(state, aiFaction, 'military_academy', secDef.id);
-        econPlan = `Academy at ${secDef.name}`;
-        builtStructures++;
+      if (
+        !sec.structures.includes('orbital_shipyard') &&
+        secDef.richness !== 'low' &&
+        tryBuild('orbital_shipyard', 'Orbital Shipyard')
+      ) {
         continue;
       }
-      if (!sec.structures.includes('sensor_array') && curCredits >= STRUCTURES.sensor_array.cost && curAlloys >= STRUCTURES.sensor_array.alloyCost) {
-        queueStructureBuild(state, aiFaction, 'sensor_array', secDef.id);
-        econPlan = `Sensors at ${secDef.name}`;
-        builtStructures++;
+      if (
+        isBorder &&
+        (sec.hasBase || sec.structures.includes('orbital_shipyard')) &&
+        !sec.structures.includes('repair_bay') &&
+        tryBuild('repair_bay', 'Repair Dock')
+      ) {
+        continue;
+      }
+      if (
+        !sec.structures.includes('military_academy') &&
+        secDef.richness !== 'low' &&
+        tryBuild('military_academy', 'Military Academy')
+      ) {
+        continue;
+      }
+      if (
+        !isBorder &&
+        ownedNbCount >= 2 &&
+        !sec.structures.includes('trade_hub') &&
+        tryBuild('trade_hub', 'Trade Relay')
+      ) {
+        continue;
+      }
+      if (
+        !isBorder &&
+        !sec.structures.includes('research_lab') &&
+        tryBuild('research_lab', 'Research Nexus')
+      ) {
+        continue;
+      }
+      if (
+        (curCredits > caps.creditCap * 0.72 || curAlloys > caps.alloyCap * 0.72) &&
+        !sec.structures.includes('storage_vault') &&
+        tryBuild('storage_vault', 'Supply Vault')
+      ) {
+        continue;
+      }
+      if (!sec.structures.includes('sensor_array') && tryBuild('sensor_array', 'Sensors')) {
+        continue;
       }
     }
 
@@ -256,7 +486,7 @@ export class StrategicAI {
       }
     }
 
-    // 3. Moon upgrades (5 levels) when surplus allows
+    // 3. Moon upgrades (5 levels) when surplus allows (favor interior / stable moons)
     if (credits >= ECONOMY_CONFIG.moons.upgradeCreditCost + 120 && alloys >= ECONOMY_CONFIG.moons.upgradeAlloyCost + 25) {
       for (const secDef of ownedSectors) {
         if (state.sectors[secDef.id]?.isBesieged) continue;
@@ -273,27 +503,24 @@ export class StrategicAI {
       }
     }
 
-    // 4. Recruit Admirals & build ships strictly obeying per-Admiral command limits
+    // 4. Recruit Admirals & build ships strictly obeying per-Admiral command limits across safe shipyards
     const cap = calculateFactionFleetCap(state, aiFaction);
     const used = calculateFactionFleetSupply(state, aiFaction);
     const reserveCredits = personality === 'cautious' ? 280 : 140;
     const canSustainUpkeep = income.netCredits > (personality === 'cautious' ? 2.5 : 0.8) || credits > reserveCredits + 220;
 
-    // Choose primary recruitment/shipyard planet
-    const forwardShipyard = ownedSectors.find(
-      (s) =>
-        s.id !== homeId &&
-        !state.sectors[s.id]?.isBesieged &&
-        state.sectors[s.id]?.structures.includes('orbital_shipyard')
-    );
+    const shipyardSectors = ownedSectors.filter((s) => {
+      const sc = state.sectors[s.id];
+      return sc && !sc.isBesieged && (sc.hasBase || sc.structures.includes('orbital_shipyard'));
+    });
+    const forwardShipyard = shipyardSectors.find((s) => s.id !== homeId);
     const buildHome =
       forwardShipyard && Math.random() < 0.55
         ? forwardShipyard.id
-        : !home.isBesieged
-        ? homeId
-        : forwardShipyard?.id ?? homeId;
+        : home && !home.isBesieged
+          ? homeId
+          : forwardShipyard?.id ?? homeId;
 
-    // Recruit a new Admiral if no Admiral is at an Academy/Home sector OR faction is nearly at its command point cap
     const academySector = ownedSectors.find(
       (s) =>
         !state.sectors[s.id]?.isBesieged &&
@@ -350,7 +577,10 @@ export class StrategicAI {
       }
     }
 
-    if (canSustainUpkeep && !state.sectors[buildHome]?.isBesieged && state.buildQueues[aiFaction].filter((q) => q.kind === 'unit').length < 4) {
+    const buildTargets = [buildHome, ...shipyardSectors.map((s) => s.id).filter((id) => id !== buildHome)].slice(0, 2);
+    for (const yardId of buildTargets) {
+      if (!canSustainUpkeep || state.sectors[yardId]?.isBesieged) continue;
+      if (state.buildQueues[aiFaction].filter((q) => q.kind === 'unit').length >= 4) break;
       const unlockedList = Object.values(UNITS).filter(
         (u) =>
           u.faction === aiFaction &&
@@ -363,7 +593,7 @@ export class StrategicAI {
       const affordable = unlockedList.filter((u) => {
         const price = getUnitEffectiveCost(u, countOwnedAndQueuedUnit(state, aiFaction, u.id));
         const sup = ECONOMY_CONFIG.supplyOverrides[u.id] ?? u.fleetSupply;
-        const { fleet: host } = findAvailableAdmiralFleet(state, aiFaction, buildHome, sup);
+        const { fleet: host } = findAvailableAdmiralFleet(state, aiFaction, yardId, sup);
         return (
           Boolean(host) &&
           state.credits[aiFaction] >= price.credits &&
@@ -371,7 +601,6 @@ export class StrategicAI {
         );
       });
       if (affordable.length > 0) {
-        // Counter scouted enemy fleet mix
         affordable.sort((a, b) => {
           const score = (u: typeof a) => {
             let v = u.threatRating;
@@ -383,14 +612,14 @@ export class StrategicAI {
           };
           return score(b) - score(a);
         });
-        queueUnitBuild(state, aiFaction, affordable[0].id, buildHome);
+        queueUnitBuild(state, aiFaction, affordable[0].id, yardId);
         econPlan = `Building ${affordable[0].name}`;
       }
     }
 
     // 5. Assign fleet roles: Home Guard, Defense, Attack
-    const allAiFleets = state.fleets.filter((f) => f.faction === aiFaction && f.ships.length > 0);
-    const liveIds = new Set(allAiFleets.map((f) => f.id));
+    const refreshedFleets = state.fleets.filter((f) => f.faction === aiFaction && f.ships.length > 0);
+    const liveIds = new Set(refreshedFleets.map((f) => f.id));
     for (const id of this.fleetRoles.keys()) {
       if (!liveIds.has(id)) this.fleetRoles.delete(id);
     }
@@ -401,15 +630,14 @@ export class StrategicAI {
     let topTarget: string | null = null;
     let summary = 'Holding territory';
 
-    // Identify any owned sector currently being captured needing urgent interception
+    // Identify any owned sector needing urgent interception or capture recovery
     const besiegedOwned =
       ownedSectors.find((s) => {
         const sc = state.sectors[s.id];
-        return sc && sc.capturingFaction && sc.capturingFaction !== aiFaction;
+        return sc && ((sc.capturingFaction && sc.capturingFaction !== aiFaction) || sc.captureProgress > 20);
       }) ?? null;
 
-    // Assign roles cleanly — keep leaner home guard so main fleets expand aggressively across 46 worlds
-    const sortedByPower = [...allAiFleets].sort((a, b) => fleetPower(b) - fleetPower(a));
+    const sortedByPower = [...refreshedFleets].sort((a, b) => fleetPower(b) - fleetPower(a));
     sortedByPower.forEach((f, idx) => {
       if (f.sectorId === homeId && sortedByPower.length > 2 && idx === sortedByPower.length - 1 && f.ships.length <= 3) {
         this.fleetRoles.set(f.id, 'home_guard');
@@ -422,22 +650,22 @@ export class StrategicAI {
       }
     });
 
-    for (const fleet of allAiFleets) {
+    for (const fleet of refreshedFleets) {
       const role = this.fleetRoles.get(fleet.id) ?? 'attack';
       if (role === 'home_guard') homeGuardCount++;
       else if (role === 'defense') defenseCount++;
       else attackCount++;
     }
 
-    // 6. Execute movement & moon raids/captures for idle fleets strictly obeying lane-border rules
-    const idleFleets = allAiFleets.filter((f) => !f.movingToSectorId);
+    // 6. Execute movement, stabilization & moon captures obeying lane-border rules
+    const idleFleets = refreshedFleets.filter((f) => !f.movingToSectorId);
     for (const fleet of idleFleets) {
       const role = this.fleetRoles.get(fleet.id) ?? 'attack';
       const secDef = SECTOR_BY_ID[fleet.sectorId];
       if (!secDef) continue;
       const avgHull = fleet.ships.reduce((a, s) => a + s.hullRatio, 0) / Math.max(1, fleet.ships.length);
 
-      // Capture unowned/hostile moons at current world (raids removed)
+      // Capture unowned/hostile moons at current world
       const localMoons = getMoonsForSector(fleet.sectorId);
       const targetMoon = localMoons.find((m) => {
         const ms = state.moons?.[m.id];
@@ -449,8 +677,13 @@ export class StrategicAI {
         continue;
       }
 
-      // If already orbiting a neutral or enemy planet, STAY FIRM until capture/siege completes!
-      // Only retreat if hostile power present puts defeat odds at 80% or worse.
+      // Emergency field repair if heavily damaged and surplus alloys exist
+      if (avgHull < 0.55 && (state.alloys?.[aiFaction] ?? 0) >= ECONOMY_CONFIG.alloyActions.fieldRepairCost + 110) {
+        repairFleetWithAlloys(state, fleet.id);
+      }
+
+      // If already orbiting a neutral or enemy planet, STAY FIRM until capture/siege completes
+      // unless defeat odds are >= 80%
       const curSec = state.sectors[fleet.sectorId];
       const myPow = fleetPower(fleet);
       if (curSec && curSec.owner !== aiFaction) {
@@ -470,29 +703,48 @@ export class StrategicAI {
         continue;
       }
 
-      // On friendly worlds, battered fleets stay docked unless relieved or moving on safe targets
-      if (avgHull < 0.35 && fleet.sectorId !== homeId && state.difficulty !== 'easy') {
-        const safeStep = secDef.neighbors.find((nb) => {
-          const check = canMoveFleetAlongLane(state, aiFaction, fleet.sectorId, nb);
-          return check.allowed && (nb === homeId || state.sectors[nb]?.owner === aiFaction);
-        });
-        if (safeStep) {
-          moveFleetToSector(state, fleet.id, safeStep);
-          summary = `Pulling fleet back to ${SECTOR_BY_ID[safeStep]?.name ?? safeStep}`;
+      // On friendly worlds, battered fleets repair at nearest dock instead of pushing into battle half-dead
+      const repairThreshold = personality === 'cautious' ? 0.68 : 0.52;
+      if (avgHull < repairThreshold && state.difficulty !== 'easy') {
+        if (hasRepairDock(state, aiFaction, fleet.sectorId)) {
+          summary = `Repairing fleet at ${secDef.name}`;
+          continue;
+        }
+        const dockStep = findNextHopBounded(
+          state,
+          aiFaction,
+          fleet.sectorId,
+          (id) => hasRepairDock(state, aiFaction, id),
+          3,
+          true
+        );
+        if (dockStep) {
+          moveFleetToSector(state, fleet.id, dockStep);
+          summary = `Pulling battered fleet toward dock (${SECTOR_BY_ID[dockStep]?.name ?? dockStep})`;
           continue;
         }
       }
 
-      // Relieve besieged owned neighbor
+      // Stabilize newly captured frontier sectors showing unrest or lingering hostile capture progress
+      if (curSec && curSec.owner === aiFaction && sectorHasFrontierUnrest(state, aiFaction, fleet.sectorId)) {
+        const adjThreat = adjacentExploredHostilePower(state, aiFaction, fleet.sectorId);
+        if (!curSec.hasBase && (curSec.captureProgress > 0 || adjThreat >= myPow * 0.65)) {
+          toggleFleetBlockade(state, fleet.id, true);
+          summary = `Stabilizing frontier at ${secDef.name}`;
+          continue;
+        }
+      }
+
+      // Relieve besieged owned world within 3 hops
       if (besiegedOwned) {
-        const towardRelief = secDef.neighbors.find((nb) => {
-          if (nb === besiegedOwned.id) return canMoveFleetAlongLane(state, aiFaction, fleet.sectorId, nb).allowed;
-          return (
-            state.sectors[nb]?.owner === aiFaction &&
-            SECTOR_BY_ID[nb]?.neighbors.includes(besiegedOwned.id) &&
-            canMoveFleetAlongLane(state, aiFaction, fleet.sectorId, nb).allowed
-          );
-        });
+        const towardRelief = findNextHopBounded(
+          state,
+          aiFaction,
+          fleet.sectorId,
+          (id) => id === besiegedOwned.id,
+          3,
+          true
+        );
         if (towardRelief) {
           moveFleetToSector(state, fleet.id, towardRelief);
           topTarget = besiegedOwned.name;
@@ -501,9 +753,9 @@ export class StrategicAI {
         }
       }
 
-      // Home guard only stays pinned when owning a single world or facing direct invasion
+      // Home guard only stays pinned when owning <= 2 worlds or facing direct invasion
       if (role === 'home_guard' && !besiegedOwned && ownedSectors.length > 2 && fleet.ships.length < 4) {
-        summary = 'Guarding home sector';
+        summary = 'Guarding capital sector';
         continue;
       }
 
@@ -514,22 +766,24 @@ export class StrategicAI {
       if (allowedNeighbors.length === 0) continue;
 
       const hasAdjacentNeutral = allowedNeighbors.some((nb) => state.sectors[nb.id]?.owner === null);
-      // Dispatch rapid expansion detachments (2-3 ships) toward adjacent neutral worlds!
-      const minAttackShips = hasAdjacentNeutral && personality === 'aggressive'
-        ? 2
-        : state.difficulty === 'hard'
-        ? personality === 'aggressive' ? 3 : 4
-        : state.difficulty === 'normal'
-        ? personality === 'aggressive' ? 3 : 5
-        : 5;
+      const minAttackShips =
+        hasAdjacentNeutral && personality === 'aggressive'
+          ? 2
+          : state.difficulty === 'hard'
+            ? personality === 'aggressive' ? 3 : 4
+            : state.difficulty === 'normal'
+              ? personality === 'aggressive' ? 3 : 5
+              : 5;
 
-      if (fleet.ships.length < minAttackShips) {
-        const hasHostileNeighbor = secDef.neighbors.some((nb) => {
-          const own = state.sectors[nb]?.owner;
-          return own !== null && own !== aiFaction;
-        });
+      const adjThreatHere = adjacentExploredHostilePower(state, aiFaction, fleet.sectorId);
+      const hasHostileNeighbor = secDef.neighbors.some((nb) => {
+        const own = state.sectors[nb]?.owner;
+        return own !== null && own !== aiFaction;
+      });
+
+      if (fleet.ships.length < minAttackShips || (personality === 'cautious' && adjThreatHere > myPow * 1.45 && !hasAdjacentNeutral)) {
         if (hasHostileNeighbor) {
-          fleet.blockading = true;
+          toggleFleetBlockade(state, fleet.id, true);
           summary = `Blockading lanes from ${secDef.name}`;
         } else {
           summary = `Massing fleet (${fleet.ships.length}/${minAttackShips})`;
@@ -537,22 +791,54 @@ export class StrategicAI {
         continue;
       }
 
+      // If interior fleet has no hostile/neutral neighbors and no besieged sectors, move toward nearest unstable/frontier owned sector (<= 3 hops)
+      const hasDirectFrontierTarget = allowedNeighbors.some((nb) => {
+        const nbSec = state.sectors[nb.id];
+        return !nbSec || nbSec.owner !== aiFaction;
+      });
+      if (!hasDirectFrontierTarget) {
+        const towardFrontier = findNextHopBounded(
+          state,
+          aiFaction,
+          fleet.sectorId,
+          (id) => {
+            const sDef = SECTOR_BY_ID[id];
+            const sc = state.sectors[id];
+            if (!sDef || !sc) return false;
+            if (sc.owner !== aiFaction) return true;
+            return (
+              sectorHasFrontierUnrest(state, aiFaction, id) ||
+              sDef.neighbors.some((n) => state.sectors[n]?.owner !== aiFaction)
+            );
+          },
+          3,
+          true
+        );
+        if (towardFrontier) {
+          moveFleetToSector(state, fleet.id, towardFrontier);
+          topTarget = SECTOR_BY_ID[towardFrontier]?.name ?? null;
+          summary = `Reinforcing border via ${SECTOR_BY_ID[towardFrontier]?.name ?? towardFrontier}`;
+          continue;
+        }
+      }
+
       const scored = allowedNeighbors
         .map((nb) => {
           let score = this.scoreSectorTarget(state, aiFaction, nb, fleet.sectorId, personality);
           const nbState = state.sectors[nb.id];
-          // Only avoid targets with >= 80% defeat odds (enemy power >= 4x ours)
           if (nbState?.exploredBy?.[aiFaction] && nbState.owner !== aiFaction) {
             const defPow = localHostilePower(state, aiFaction, nb.id);
             if (isDefeatOdds80(myPow, defPow) && state.difficulty !== 'easy') {
               score -= 180;
             }
           }
-          // Cut supply lines by favoring exposed border worlds with moons
+          // Prefer stabilizing allied/threatened border worlds over leaving exposed rear
+          if (nbState?.owner === aiFaction && sectorHasFrontierUnrest(state, aiFaction, nb.id)) {
+            score += 48;
+          }
           if (nbState?.owner !== null && nbState?.owner !== aiFaction && getMoonsForSector(nb.id).length > 0) {
             score += 18;
           }
-          // Extra drive to grab untouched neutral worlds rapidly
           if (nbState?.owner === null) {
             score += personality === 'aggressive' ? 28 : 14;
           }
@@ -568,8 +854,8 @@ export class StrategicAI {
           state.sectors[best.nb.id]?.owner === null
             ? `Expanding to ${best.nb.name}`
             : state.sectors[best.nb.id]?.owner !== aiFaction
-            ? `Assaulting ${best.nb.name}`
-            : `Repositioning to ${best.nb.name}`;
+              ? `Assaulting ${best.nb.name}`
+              : `Consolidating ${best.nb.name}`;
       }
     }
 
@@ -588,8 +874,8 @@ export class StrategicAI {
 
   /**
    * Autonomous Bannerlord-style vassal AI for player fleets where `fleet.delegated === true`.
-   * Each delegated Admiral acts independently: builds ships into their own fleet up to
-   * their command point limit, captures/raids moons, relieves besieged allies, and expands!
+   * Consolidates border stability, repairs damaged hulls, reinforces understrength garrisons,
+   * and expands cleanly along nearby connected lanes rather than rushing faraway planets.
    */
   private delegatedTimer = 1.6;
 
@@ -613,10 +899,12 @@ export class StrategicAI {
           : pf === 'dronos'
             ? 'dronos_prime'
             : 'vanati_prime';
-    const besiegedOwned =
+
+    // Prioritize friendly worlds actively being captured or with lingering hostile capture progress
+    const unstableOwned =
       GALAXY_SECTORS.find((s) => {
         const sc = state.sectors[s.id];
-        return sc?.owner === pf && sc.capturingFaction && sc.capturingFaction !== pf;
+        return sc?.owner === pf && ((sc.capturingFaction && sc.capturingFaction !== pf) || sc.captureProgress > 15);
       }) ?? null;
 
     for (const fleet of delegatedFleets) {
@@ -631,19 +919,17 @@ export class StrategicAI {
       const capRatio = cap > 0 ? used / cap : 0;
       const atCombatPower = capRatio >= 0.7;
 
-      const hasExistingBuilds = state.buildQueues[pf].some(
+      const queuedForFleet = state.buildQueues[pf].filter(
         (q) => q.kind === 'unit' && q.targetFleetId === fleet.id
       );
 
-      // Only queue new ships while under cap (if already >= 70% power and away from danger,
-      // prefer pushing out unless a ship is affordable right now to top up at a shipyard).
       if (
         sec.owner === pf &&
         !sec.isBesieged &&
         (sec.hasBase || sec.structures.includes('orbital_shipyard')) &&
         used < cap &&
-        state.buildQueues[pf].filter((q) => q.kind === 'unit' && q.targetFleetId === fleet.id).length < 2 &&
-        (!atCombatPower || hasExistingBuilds)
+        queuedForFleet.length < 2 &&
+        (!atCombatPower || queuedForFleet.length > 0)
       ) {
         const candidates = Object.values(UNITS).filter((u) => {
           if (u.faction !== pf || u.isStarfighter || u.isCommandShip) return false;
@@ -673,18 +959,19 @@ export class StrategicAI {
         continue;
       }
 
-      // 3. HOLD ORBIT while any ship is actively under construction for this delegated fleet!
+      // 3. HOLD ORBIT while any ship is actively under construction at this planet for this delegated fleet
       const hasPendingBuilds = state.buildQueues[pf].some(
-        (q) => q.kind === 'unit' && q.targetFleetId === fleet.id
+        (q) => q.kind === 'unit' && q.targetFleetId === fleet.id && q.sectorId === fleet.sectorId
       );
       if (hasPendingBuilds) {
         continue;
       }
 
       const myPow = fleetPower(fleet);
+      const avgHull = fleet.ships.reduce((a, s) => a + s.hullRatio, 0) / Math.max(1, fleet.ships.length);
 
-      // 4. FIRM HOLD on neutral or enemy planets! Never leave before capturing/sieging completes,
-      // unless hostile power present puts defeat odds at 80% or worse (enemy >= 4x our power).
+      // 4. FIRM HOLD on neutral or enemy planets until capture/siege completes
+      // (unless hostile power puts defeat odds >= 80%).
       if (sec.owner !== pf) {
         const localDef = localHostilePower(state, pf, fleet.sectorId);
         if (isDefeatOdds80(myPow, localDef)) {
@@ -697,27 +984,83 @@ export class StrategicAI {
             continue;
           }
         }
-        // Hold firm in orbit until the planet is captured / siege is won
         continue;
       }
 
-      // 5. Relieve besieged friendly worlds
-      if (besiegedOwned) {
-        const toward = secDef.neighbors.find((nb) => {
-          if (nb === besiegedOwned.id) return canMoveFleetAlongLane(state, pf, fleet.sectorId, nb).allowed;
-          return (
-            state.sectors[nb]?.owner === pf &&
-            SECTOR_BY_ID[nb]?.neighbors.includes(besiegedOwned.id) &&
-            canMoveFleetAlongLane(state, pf, fleet.sectorId, nb).allowed
-          );
-        });
-        if (toward) {
-          moveFleetToSector(state, fleet.id, toward, undefined, true);
+      // 5. Consolidate hull integrity before new campaigns: repair at dock or fall back up to 3 hops
+      if (avgHull < 0.62) {
+        if (hasRepairDock(state, pf, fleet.sectorId)) {
+          continue;
+        }
+        const dockStep = findNextHopBounded(
+          state,
+          pf,
+          fleet.sectorId,
+          (id) => hasRepairDock(state, pf, id),
+          3,
+          true
+        );
+        if (dockStep) {
+          moveFleetToSector(state, fleet.id, dockStep, undefined, true);
           continue;
         }
       }
 
-      // 6. Autonomous expansion / assault along valid hyperlanes
+      // 6. Stabilize current frontier planet first if it is newly flipped with moon unrest,
+      // partial hostile capture progress, or strong adjacent hostile stacks
+      const adjEnemyPowHere = adjacentExploredHostilePower(state, pf, fleet.sectorId);
+      const isFrontierHere = secDef.neighbors.some((nb) => {
+        const own = state.sectors[nb]?.owner;
+        return own !== null && own !== pf;
+      });
+      if (
+        sectorHasFrontierUnrest(state, pf, fleet.sectorId) &&
+        !sec.hasBase &&
+        (sec.captureProgress > 0 || !sec.structures.includes('defense_station') || adjEnemyPowHere >= myPow * 0.65)
+      ) {
+        toggleFleetBlockade(state, fleet.id, true, true);
+        continue;
+      }
+      if (isFrontierHere && !sec.hasBase && !sec.structures.includes('defense_station') && adjEnemyPowHere > myPow * 1.25) {
+        toggleFleetBlockade(state, fleet.id, true, true);
+        continue;
+      }
+
+      // 7. Relieve besieged / destabilized owned worlds within 3 hops
+      if (unstableOwned && unstableOwned.id !== fleet.sectorId) {
+        const towardRelief = findNextHopBounded(
+          state,
+          pf,
+          fleet.sectorId,
+          (id) => id === unstableOwned.id,
+          3,
+          true
+        );
+        if (towardRelief) {
+          moveFleetToSector(state, fleet.id, towardRelief, undefined, true);
+          continue;
+        }
+      }
+
+      // 8. Stabilize adjacent friendly border worlds with unrest or threatened unfortified borders
+      const adjacentNeed = secDef.neighbors
+        .map((id) => SECTOR_BY_ID[id])
+        .filter((nb): nb is SectorDef => {
+          if (!nb) return false;
+          const nbSec = state.sectors[nb.id];
+          if (!nbSec || nbSec.owner !== pf) return false;
+          if (!canMoveFleetAlongLane(state, pf, fleet.sectorId, nb.id).allowed) return false;
+          const localDef = sectorDefenseAndFleetPower(state, pf, nb.id);
+          const adjThreat = adjacentExploredHostilePower(state, pf, nb.id);
+          return sectorHasFrontierUnrest(state, pf, nb.id) || (adjThreat > localDef * 1.15 && localDef < myPow * 1.4);
+        })
+        .sort((a, b) => (state.sectors[b.id]?.captureProgress ?? 0) - (state.sectors[a.id]?.captureProgress ?? 0));
+      if (adjacentNeed.length > 0 && !isFrontierHere) {
+        moveFleetToSector(state, fleet.id, adjacentNeed[0].id, undefined, true);
+        continue;
+      }
+
+      // 9. Autonomous consolidation & nearby expansion along valid hyperlanes (never rush faraway planets)
       const allowedNeighbors = secDef.neighbors
         .map((id) => SECTOR_BY_ID[id])
         .filter((nb): nb is SectorDef => Boolean(nb) && canMoveFleetAlongLane(state, pf, fleet.sectorId, nb.id).allowed);
@@ -733,49 +1076,67 @@ export class StrategicAI {
         );
       });
 
-      // When surrounded by friendly worlds, route via BFS directly toward the nearest neutral planet,
-      // enemy planet, or hostile fleet (firm commitment to capture & fight).
+      // When in safe interior territory, step toward the nearest threatened border or close frontier (max 3 hops)
+      // instead of running blind 8-hop sprints across the map.
       if (!nonFriendlyNeighbor) {
-        const visited = new Set<string>([fleet.sectorId]);
-        const queue: Array<{ id: string; firstStep: string }> = [];
-        for (const nb of allowedNeighbors) {
-          visited.add(nb.id);
-          queue.push({ id: nb.id, firstStep: nb.id });
-        }
-        let bfsStep: string | null = null;
-        while (queue.length > 0) {
-          const cur = queue.shift()!;
-          const curSec = state.sectors[cur.id];
-          const hasHostileHere = state.fleets.some(
-            (f) => f.faction !== pf && f.sectorId === cur.id && !f.movingToSectorId && f.ships.length > 0
+        const borderOrTargetStep =
+          findNextHopBounded(
+            state,
+            pf,
+            fleet.sectorId,
+            (id) => {
+              const sc = state.sectors[id];
+              const sDef = SECTOR_BY_ID[id];
+              if (!sc || !sDef) return false;
+              if (sc.owner !== pf) return true;
+              const adjThreat = adjacentExploredHostilePower(state, pf, id);
+              const localDef = sectorDefenseAndFleetPower(state, pf, id);
+              return sectorHasFrontierUnrest(state, pf, id) || adjThreat > localDef;
+            },
+            3,
+            false
+          ) ??
+          findNextHopBounded(
+            state,
+            pf,
+            fleet.sectorId,
+            (id) => {
+              const sDef = SECTOR_BY_ID[id];
+              return Boolean(
+                sDef &&
+                  state.sectors[id]?.owner === pf &&
+                  sDef.neighbors.some((n) => state.sectors[n]?.owner !== pf)
+              );
+            },
+            4,
+            true
           );
-          if (curSec && (curSec.owner !== pf || hasHostileHere)) {
-            bfsStep = cur.firstStep;
-            break;
-          }
-          for (const nextId of SECTOR_BY_ID[cur.id]?.neighbors ?? []) {
-            if (visited.has(nextId)) continue;
-            if (!canMoveFleetAlongLane(state, pf, cur.id, nextId).allowed) continue;
-            visited.add(nextId);
-            queue.push({ id: nextId, firstStep: cur.firstStep });
-          }
+
+        if (borderOrTargetStep) {
+          moveFleetToSector(state, fleet.id, borderOrTargetStep, undefined, true);
         }
-        if (bfsStep) {
-          moveFleetToSector(state, fleet.id, bfsStep, undefined, true);
-          continue;
-        }
+        continue;
       }
 
       const scored = allowedNeighbors
         .map((nb) => {
-          let score = this.scoreSectorTarget(state, pf, nb, fleet.sectorId, 'aggressive');
+          let score = this.scoreSectorTarget(state, pf, nb, fleet.sectorId, 'cautious');
           const nbState = state.sectors[nb.id];
           const hasHostileFleet = state.fleets.some(
             (f) => f.faction !== pf && f.sectorId === nb.id && !f.movingToSectorId && f.ships.length > 0
           );
-          if (nbState?.owner === null) score += 65; // top drive to capture neutral planets
-          else if (nbState?.owner !== pf || hasHostileFleet) score += 48; // firm drive to attack enemies
-          // Only avoid a target if defeat odds are >= 80% (enemy power >= 4x ours)
+          if (nbState?.owner === null) score += 52;
+          else if (nbState?.owner !== pf || hasHostileFleet) score += 34;
+
+          // Strong preference for consolidating pockets instead of poking thin deep salients
+          const nbOwnedNbs = nb.neighbors.filter((n) => state.sectors[n]?.owner === pf).length;
+          const nbEnemyNbs = nb.neighbors.filter((n) => {
+            const o = state.sectors[n]?.owner;
+            return o !== null && o !== pf;
+          }).length;
+          if (nbState?.owner !== pf && nbOwnedNbs >= 2) score += 28;
+          if (nbState?.owner !== pf && nbOwnedNbs <= 1 && nbEnemyNbs >= 2) score -= 35;
+
           if (nbState?.exploredBy?.[pf] && (nbState.owner !== pf || hasHostileFleet)) {
             const defPow = localHostilePower(state, pf, nb.id);
             if (isDefeatOdds80(myPow, defPow)) {
@@ -787,8 +1148,10 @@ export class StrategicAI {
         .sort((a, b) => b.score - a.score);
 
       const best = scored[0];
-      if (best && best.score > -120) {
+      if (best && best.score > -65) {
         moveFleetToSector(state, fleet.id, best.nb.id, undefined, true);
+      } else if (isFrontierHere) {
+        toggleFleetBlockade(state, fleet.id, true, true);
       }
     }
   }

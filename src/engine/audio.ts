@@ -44,7 +44,7 @@ class SpaceAudioEngine {
   private uiVolume = 0.75;
   private lastPlayed: Record<string, number> = {};
   private activeVoices = 0;
-  private readonly maxVoices = 18;
+  private readonly maxVoices = 24;
 
   // Background soundtrack state (HTMLAudioElement dual-deck crossfade)
   private musicMode: MusicMode | null = null;
@@ -52,7 +52,7 @@ class SpaceAudioEngine {
   private activeMusicEl: HTMLAudioElement | null = null;
   private fadingMusicEl: HTMLAudioElement | null = null;
   private fadeTimer: number | null = null;
-  private musicVolume = 0.42;
+  private musicVolume = 0.24;
   private musicUnlocked = false;
   private musicPlayInFlight = false;
   private gameplayTrackIndex = 0;
@@ -657,16 +657,16 @@ class SpaceAudioEngine {
     if (!this.canPlayBattleSfx()) return;
     const gap =
       kind === 'flak' || kind === 'pointDefense'
-        ? 90
+        ? 65
         : kind === 'supercannon'
           ? 240
           : kind === 'emp'
-            ? 140
+            ? 110
             : kind === 'laser'
-              ? 95
+              ? 72
               : kind === 'plasma' || kind === 'ballistic'
-                ? 68
-                : 80;
+                ? 48
+                : 58;
     if (!this.throttle(`wpn_${kind}`, gap)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -691,7 +691,7 @@ class SpaceAudioEngine {
       bp.frequency.exponentialRampToValueAtTime(160, t + dur);
       bp.Q.value = 1.6;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.055, t);
+      g.gain.setValueAtTime(0.092, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       noise.connect(bp);
       bp.connect(g);
@@ -712,26 +712,26 @@ class SpaceAudioEngine {
       osc.type = 'square';
       osc.frequency.setValueAtTime(240 * jitter, t);
       osc.frequency.exponentialRampToValueAtTime(58, t + 0.085);
-      filter.frequency.value = 1100;
-      gain.gain.setValueAtTime(0.036, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-      dur = 0.095;
+      filter.frequency.value = 1400;
+      gain.gain.setValueAtTime(0.068, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
+      dur = 0.1;
     } else if (kind === 'energy') {
       // Crisp high-velocity energy bolt chirp
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(880 * jitter, t);
       osc.frequency.exponentialRampToValueAtTime(310, t + 0.095);
-      filter.frequency.value = 2800;
-      gain.gain.setValueAtTime(0.032, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
-      dur = 0.105;
+      filter.frequency.value = 3000;
+      gain.gain.setValueAtTime(0.062, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.105);
+      dur = 0.11;
     } else if (kind === 'laser') {
       // Searing harmonic continuous-beam snap
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(1120 * jitter, t);
       osc.frequency.exponentialRampToValueAtTime(420, t + 0.155);
-      filter.frequency.value = 3200;
-      gain.gain.setValueAtTime(0.038, t);
+      filter.frequency.value = 3400;
+      gain.gain.setValueAtTime(0.072, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.165);
       dur = 0.17;
     } else if (kind === 'emp') {
@@ -739,41 +739,41 @@ class SpaceAudioEngine {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(520 * jitter, t);
       osc.frequency.exponentialRampToValueAtTime(70, t + 0.27);
-      filter.frequency.value = 1750;
+      filter.frequency.value = 1850;
       filter.Q.value = 7.5;
-      gain.gain.setValueAtTime(0.055, t);
+      gain.gain.setValueAtTime(0.092, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
       dur = 0.29;
     } else if (kind === 'plasma') {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(340 * jitter, t);
       osc.frequency.exponentialRampToValueAtTime(92, t + 0.11);
-      filter.frequency.value = 1250;
-      gain.gain.setValueAtTime(0.04, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.115);
-      dur = 0.12;
+      filter.frequency.value = 1450;
+      gain.gain.setValueAtTime(0.075, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      dur = 0.125;
     } else if (kind === 'ion' || kind === 'beam' || kind === 'disruptor') {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime((kind === 'disruptor' ? 760 : 620) * jitter, t);
       osc.frequency.exponentialRampToValueAtTime(kind === 'beam' ? 260 : 165, t + 0.2);
-      filter.frequency.value = 1900;
-      gain.gain.setValueAtTime(0.05, t);
+      filter.frequency.value = 2100;
+      gain.gain.setValueAtTime(0.088, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
       dur = 0.22;
     } else if (kind === 'railgun') {
       osc.type = 'square';
       osc.frequency.setValueAtTime(980 * jitter, t);
       osc.frequency.exponentialRampToValueAtTime(88, t + 0.14);
-      filter.frequency.value = 2600;
-      gain.gain.setValueAtTime(0.045, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+      filter.frequency.value = 2800;
+      gain.gain.setValueAtTime(0.086, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.155);
       dur = 0.16;
     } else if (kind === 'supercannon') {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(175, t);
       osc.frequency.exponentialRampToValueAtTime(34, t + 0.78);
-      filter.frequency.value = 920;
-      gain.gain.setValueAtTime(0.14, t);
+      filter.frequency.value = 980;
+      gain.gain.setValueAtTime(0.2, t);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.82);
       dur = 0.84;
       // Sub-bass boom layer
@@ -782,7 +782,7 @@ class SpaceAudioEngine {
       sub.type = 'sine';
       sub.frequency.setValueAtTime(90, t);
       sub.frequency.exponentialRampToValueAtTime(28, t + 0.75);
-      sg.gain.setValueAtTime(0.14, t);
+      sg.gain.setValueAtTime(0.18, t);
       sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.78);
       sub.connect(sg);
       sg.connect(out);
@@ -793,9 +793,9 @@ class SpaceAudioEngine {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(540 * jitter, t);
       osc.frequency.exponentialRampToValueAtTime(190, t + 0.045);
-      filter.frequency.value = 2200;
-      gain.gain.setValueAtTime(0.024, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+      filter.frequency.value = 2400;
+      gain.gain.setValueAtTime(0.048, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.052);
       dur = 0.06;
     }
 
@@ -952,7 +952,7 @@ class SpaceAudioEngine {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(920 + Math.random() * 140, t);
     osc.frequency.exponentialRampToValueAtTime(420, t + 0.08);
-    gain.gain.setValueAtTime(0.018, t);
+    gain.gain.setValueAtTime(0.034, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
     osc.connect(gain);
     gain.connect(this.route(ctx, pan));
@@ -963,7 +963,7 @@ class SpaceAudioEngine {
 
   public playArmorHit(pan = 0): void {
     if (!this.canPlayBattleSfx()) return;
-    if (!this.throttle('armor_hit', 120)) return;
+    if (!this.throttle('armor_hit', 100)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const t = ctx.currentTime;
@@ -975,7 +975,7 @@ class SpaceAudioEngine {
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.frequency.value = 540;
-    gain.gain.setValueAtTime(0.032, t);
+    gain.gain.setValueAtTime(0.058, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
     osc.connect(bp);
     bp.connect(gain);
@@ -987,7 +987,7 @@ class SpaceAudioEngine {
 
   public playHullBreach(pan = 0): void {
     if (!this.canPlayBattleSfx()) return;
-    if (!this.throttle('hull_hit', 160)) return;
+    if (!this.throttle('hull_hit', 135)) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const t = ctx.currentTime;
@@ -999,7 +999,7 @@ class SpaceAudioEngine {
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = 420;
-    gain.gain.setValueAtTime(0.055, t);
+    gain.gain.setValueAtTime(0.09, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
     osc.connect(lp);
     lp.connect(gain);

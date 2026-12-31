@@ -75,7 +75,7 @@ export const BATTLE_CONFIG = {
     extendMargin: 195,
     bomberExtendMargin: 240,
     /** Maximum extend duration (seconds) so chase runs always roll back into attack passes. */
-    maxExtendSec: 3.6,
+    maxExtendSec: 4.4,
     /** Sortie ordnance scaled so faster-firing strike wings complete multiple runs before rearming. */
     fighterOrdnance: 32,
     bomberOrdnance: 10,

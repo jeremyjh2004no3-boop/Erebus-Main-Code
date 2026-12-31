@@ -296,6 +296,21 @@ export function isDetectedBySensor(
   return distSq <= effectiveSensor * effectiveSensor;
 }
 
+export function isAntiFighterWeapon(weapon?: Pick<WeaponDef, 'kind' | 'isAntiFighter'> | null): boolean {
+  if (!weapon) return false;
+  return weapon.kind === 'pointDefense' || weapon.kind === 'flak' || Boolean(weapon.isAntiFighter);
+}
+
+export function canWeaponTargetShip(
+  attackerDef: Pick<UnitDef, 'isStarfighter'>,
+  weapon: Pick<WeaponDef, 'kind' | 'isAntiFighter'>,
+  targetDef: Pick<UnitDef, 'isStarfighter'>
+): boolean {
+  if (attackerDef.isStarfighter) return true;
+  if (targetDef.isStarfighter) return isAntiFighterWeapon(weapon);
+  return true;
+}
+
 export function scoreTargetPreference(
   attackerDef: UnitDef,
   weapon: WeaponDef,
@@ -307,6 +322,11 @@ export function scoreTargetPreference(
   const tc: ShipClass = targetDef.shipClass;
 
   if (weapon.preferredTargets.includes(tc)) score += 60;
+
+  if (!attackerDef.isStarfighter && isAntiFighterWeapon(weapon)) {
+    if (targetDef.isStarfighter) score += 55;
+    else score -= 25;
+  }
 
   if (attackerDef.shipClass === 'interceptor') {
     if (targetDef.isStarfighter) score += 90;

@@ -67,7 +67,7 @@ export interface GameSettings {
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   // Audio
   masterVolume: 0.85,
-  musicVolume: 0.42,
+  musicVolume: 0.24,
   musicMuted: false,
   sfxVolume: 0.85,
   alertVolume: 0.9,

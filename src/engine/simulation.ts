@@ -71,7 +71,7 @@ function getPreferredAttackHeading(
   for (let i = 0; i < def.hardpoints.length; i++) {
     const hp = def.hardpoints[i];
     const w = WEAPONS[hp.weaponId];
-    if (!w || w.kind === 'pointDefense' || w.kind === 'flak') continue;
+    if (!w || isAntiFighterWeapon(w)) continue;
     const dps = (w.damage * w.burstCount) / Math.max(0.25, w.cooldown);
     if (w.kind === 'supercannon' || hp.arc <= 90) {
       spinalWeight += dps * (w.kind === 'supercannon' ? 2.4 : 1.0);
@@ -94,13 +94,25 @@ function getPreferredAttackHeading(
 }
 import {
   applyDamage,
+  canWeaponTargetShip,
   COMMAND_AURA_FIRE_RATE_BONUS,
   getEffectiveSpeed,
+  isAntiFighterWeapon,
   isDetectedBySensor,
   scoreTargetPreference,
   SHIELD_REGEN_DELAY,
   updateShieldRegen,
 } from './rules';
+
+const PURE_CARRIER_HULLS = new Set([
+  'aurelius',
+  'alpha',
+  'revered',
+  'astra',
+  'zephyr',
+  'resolute',
+  'car_28_forge',
+]);
 
 export const WORLD_W = 8400;
 export const WORLD_H = 5000;
@@ -347,6 +359,7 @@ export interface Projectile {
   color: string;
   trail: TrailPoint[];
   targetPriority?: SubsystemTargetPriority;
+  fromStarfighter?: boolean;
 }
 
 export interface BeamEffect {
@@ -436,6 +449,7 @@ export interface BattleSummary {
   shipsDestroyed: Record<FactionId, number>;
   survivingPlayerShips: FleetComposition[];
   survivingEnemyShips: FleetComposition[];
+  survivingByFaction?: Partial<Record<FactionId, FleetComposition[]>>;
   playerBaseHpRatio: number;
   enemyBaseHpRatio: number;
   damageDealtByFaction: Record<FactionId, number>;
@@ -2786,7 +2800,7 @@ export class BattleSimulation {
         // All carrier-type ships slowly rebuild starfighters continuously so they keep launching wings
         const total = h.dockedCount + h.activeIds.length;
         if (total < h.maxCount && this.fighterAutoRebuild) {
-          const buildDuration = isRevered ? h.rebuildTime * 0.85 : Math.max(8, h.rebuildTime * 1.15);
+          const buildDuration = isRevered ? Math.max(2.5, h.rebuildTime * 0.75) : Math.max(3, h.rebuildTime);
           h.rebuildTimer += dt;
           if (h.rebuildTimer >= buildDuration) {
             h.rebuildTimer = 0;
@@ -3328,7 +3342,7 @@ export class BattleSimulation {
       for (let hi = 0; hi < def.hardpoints.length; hi++) {
         const w = WEAPONS[def.hardpoints[hi].weaponId];
         if (!w) continue;
-        if (w.kind !== 'pointDefense' && w.kind !== 'flak') {
+        if (!isAntiFighterWeapon(w)) {
           const effW = w.range * rangeMult;
           if (effW > maxRange) maxRange = effW;
           if (effW < minNonPdRange) minNonPdRange = effW;
@@ -3337,16 +3351,20 @@ export class BattleSimulation {
       if (maxRange <= 0) maxRange = 460 * rangeMult;
       const fighterEngageRange = Number.isFinite(minNonPdRange) ? minNonPdRange : maxRange;
 
+      const isDedicatedCarrier = PURE_CARRIER_HULLS.has(def.id);
       const isCarrierOrArtillery =
+        isDedicatedCarrier ||
         def.hangars.length > 0 ||
         def.id === 'imperator' ||
-        def.id === 'aurelius' ||
-        def.id === 'revered' ||
-        def.id === 'alpha' ||
-        def.id === 'resolute' ||
         def.id === 'striker' ||
         maxRange >= 920;
-      const standoff = isCarrierOrArtillery ? maxRange * 0.96 : def.shipClass === 'capital' || def.shipClass === 'cruiser' ? maxRange * 0.78 : maxRange * 0.68;
+      const standoff = isDedicatedCarrier
+        ? Math.max(1380, maxRange * 1.05)
+        : isCarrierOrArtillery
+          ? Math.max(920, maxRange * 0.96)
+          : def.shipClass === 'capital' || def.shipClass === 'cruiser'
+            ? maxRange * 0.78
+            : maxRange * 0.68;
 
       // Starfighters automatically return to mother-ship patrol unless given an explicit order or recon sweep
       if (def.isStarfighter && !s.reconMode && !s.rearming && s.order === 'idle' && s.carrierId !== null) {
@@ -3429,8 +3447,8 @@ export class BattleSimulation {
       } else if (s.order === 'escort' && s.orderTargetId !== null) {
         const vip = this.getShip(s.orderTargetId);
         if (vip && vip.dyingTimer <= 0) {
-          // Carrier-patrol starfighters guard within 1050px of their mother ship; non-fighter escorts stay closer
-          const patrolLeashSq = 1050 * 1050;
+          // Carrier-patrol starfighters project sorties out to ~2250px from mother ship to swarm incoming fleets
+          const patrolLeashSq = 2250 * 2250;
           if (
             def.isStarfighter &&
             !s.rearming &&
@@ -3552,8 +3570,9 @@ export class BattleSimulation {
         } else if (s.order === 'defend') {
           // Hold assigned defend/backline formation slot instead of surging forward into frontline allies!
           const awayAngle = Math.atan2(s.y - target.y, s.x - target.x);
-          if ((isCarrierOrArtillery || def.isCommandShip) && d < standoff * 0.56) {
-            const safeDist = Math.max(standoff * 0.86, d + 220);
+          const kiteFloor = isDedicatedCarrier ? Math.max(900, standoff * 0.66) : standoff * 0.56;
+          if ((isCarrierOrArtillery || def.isCommandShip) && d < kiteFloor) {
+            const safeDist = Math.max(standoff * 0.9, d + 260);
             targetX = Math.max(180, Math.min(this.worldW - 180, target.x + Math.cos(awayAngle) * safeDist));
             targetY = Math.max(180, Math.min(this.worldH - 180, target.y + Math.sin(awayAngle) * safeDist));
           } else {
@@ -3585,9 +3604,10 @@ export class BattleSimulation {
               : def.shipClass === 'cruiser'
                 ? 0.95
                 : 1.03;
-          const desiredStandoff = Math.min(maxRange * 0.96, standoff * depthMult);
+          const desiredStandoff = isDedicatedCarrier ? standoff : Math.min(maxRange * 0.96, standoff * depthMult);
+          const attackKiteFloor = isDedicatedCarrier ? Math.max(1180, standoff * 0.85) : standoff * 0.72;
 
-          if (d < standoff * 0.72) {
+          if (d < attackKiteFloor) {
             const kiteAngle = awayAngle + (s.id % 2 === 0 ? 0.32 : -0.32);
             targetX = Math.max(160, Math.min(this.worldW - 160, target.x + Math.cos(kiteAngle) * standoff));
             targetY = Math.max(160, Math.min(this.worldH - 160, target.y + Math.sin(kiteAngle) * standoff));
@@ -3688,24 +3708,51 @@ export class BattleSimulation {
     }
 
     const primaryWeapon = WEAPONS[def.hardpoints[0].weaponId];
+    const hasWeaponForTarget = (targetDef: UnitDef): boolean => {
+      for (let ti = 0; ti < s.turrets.length; ti++) {
+        const w = WEAPONS[s.turrets[ti].weaponId];
+        if (w && canWeaponTargetShip(def, w, targetDef)) return true;
+      }
+      return false;
+    };
+    const pickEvalWeapon = (targetDef: UnitDef): WeaponDef | null => {
+      let bestW: WeaponDef | null = null;
+      for (let ti = 0; ti < s.turrets.length; ti++) {
+        const w = WEAPONS[s.turrets[ti].weaponId];
+        if (!w || !canWeaponTargetShip(def, w, targetDef)) continue;
+        if (!bestW) {
+          bestW = w;
+        } else if (!def.isStarfighter && !targetDef.isStarfighter && isAntiFighterWeapon(bestW) && !isAntiFighterWeapon(w)) {
+          bestW = w;
+        }
+      }
+      return bestW;
+    };
+
     const current = this.getShip(s.targetId);
     const keepRange = Math.max(primaryWeapon.range * 1.4, def.sensorRange * 1.1);
     const escortVip =
       def.isStarfighter && s.order === 'escort' && s.orderTargetId !== null
         ? this.getShip(s.orderTargetId)
         : undefined;
-    const escortLeashSq = 1050 * 1050;
+    const escortLeashSq = 2250 * 2250;
     const keepCurrent =
       current &&
       current.dyingTimer <= 0 &&
       this.areFactionsHostile(current.faction, s.faction) &&
       (current.detected || this.revealAll) &&
+      hasWeaponForTarget(UNITS[current.unitId]) &&
       (current.x - s.x) ** 2 + (current.y - s.y) ** 2 <= keepRange * keepRange &&
       (!escortVip || escortVip.dyingTimer > 0 || (current.x - escortVip.x) ** 2 + (current.y - escortVip.y) ** 2 <= escortLeashSq);
 
     if (s.order === 'attack' && s.orderTargetId !== null) {
       const ordTarget = this.getShip(s.orderTargetId);
-      if (ordTarget && ordTarget.dyingTimer <= 0 && this.areFactionsHostile(ordTarget.faction, s.faction)) {
+      if (
+        ordTarget &&
+        ordTarget.dyingTimer <= 0 &&
+        this.areFactionsHostile(ordTarget.faction, s.faction) &&
+        hasWeaponForTarget(UNITS[ordTarget.unitId])
+      ) {
         s.targetId = ordTarget.id;
         return;
       }
@@ -3729,9 +3776,11 @@ export class BattleSimulation {
       const dy = e.y - s.y;
       const dSq = dx * dx + dy * dy;
       if (dSq > scanRangeSq && !def.isStarfighter) continue;
-      const d = Math.sqrt(dSq);
       const eDef = UNITS[e.unitId];
-      let sc = scoreTargetPreference(def, primaryWeapon, eDef, d, e.markedTimer > 0);
+      const evalW = pickEvalWeapon(eDef);
+      if (!evalW) continue;
+      const d = Math.sqrt(dSq);
+      let sc = scoreTargetPreference(def, evalW, eDef, d, e.markedTimer > 0);
       if (s.targetPriority === 'shields' && e.shield > 20) sc += 15;
       else if (s.targetPriority === 'engines' && !eDef.isStarfighter && e.subsystemEngine > 20) sc += 14;
       else if (s.targetPriority === 'weapons' && !eDef.isStarfighter && e.subsystemWeapon > 20) sc += 14;
@@ -3819,7 +3868,7 @@ export class BattleSimulation {
           t.burstRemaining--;
           t.burstTimer = weapon.burstInterval;
           const bTarget = this.getShip(s.targetId);
-          if (bTarget && bTarget.dyingTimer <= 0) {
+          if (bTarget && bTarget.dyingTimer <= 0 && canWeaponTargetShip(def, weapon, UNITS[bTarget.unitId])) {
             this.fireWeapon(s, wx, wy, t, weapon, bTarget, damageBonus);
           }
         }
@@ -3830,7 +3879,7 @@ export class BattleSimulation {
       if (t.cooldown > 0) continue;
 
       // Layered Defense Priority 1/2: Point Defense & Flak intercept incoming enemy missiles/torpedoes
-      if (weapon.kind === 'pointDefense' || weapon.kind === 'flak') {
+      if (weapon.kind === 'pointDefense' || weapon.kind === 'flak' || weapon.id === 'alpha_emp_flak') {
         const rangeSq = weapon.range * weapon.range;
         let missile: Projectile | undefined;
         for (let pi = 0; pi < interceptableProjectiles.length; pi++) {
@@ -3868,7 +3917,8 @@ export class BattleSimulation {
       // Starfighter rearming: skip firing while returning to carrier
       if (def.isStarfighter && s.rearming) continue;
 
-      // Acquire best target within turret range (allowing spotter-assisted fire beyond own sight!)
+      // Acquire best eligible target within turret range (PD weapons strictly prioritize starfighters over warships)
+      const isPdTurret = !def.isStarfighter && isAntiFighterWeapon(weapon);
       const effectiveWeaponRange = weapon.range * starfighterRangeMult;
       const weaponRangeSq = effectiveWeaponRange * effectiveWeaponRange;
       let target = this.getShip(s.targetId);
@@ -3877,19 +3927,27 @@ export class BattleSimulation {
         target.dyingTimer > 0 ||
         this.areFactionsAllied(target.faction, s.faction) ||
         (!target.identified && !this.revealAll && this.areFactionsHostile(target.faction, this.playerFaction)) ||
+        !canWeaponTargetShip(def, weapon, UNITS[target.unitId]) ||
+        (isPdTurret && !UNITS[target.unitId].isStarfighter) ||
         (target.x - wx) ** 2 + (target.y - wy) ** 2 > weaponRangeSq
       ) {
-        let bestDSq = weaponRangeSq;
+        let bestScore = -Infinity;
         target = undefined;
         for (let ei = 0; ei < this.ships.length; ei++) {
           const e = this.ships[ei];
           if (this.areFactionsAllied(e.faction, s.faction) || e.dyingTimer > 0) continue;
           if (this.areFactionsHostile(e.faction, this.playerFaction) && !e.identified && !this.revealAll) continue;
+          const eDef = UNITS[e.unitId];
+          if (!canWeaponTargetShip(def, weapon, eDef)) continue;
           const dx = e.x - wx;
           const dy = e.y - wy;
           const dSq = dx * dx + dy * dy;
-          if (dSq <= bestDSq) {
-            bestDSq = dSq;
+          if (dSq > weaponRangeSq) continue;
+          const sc = isPdTurret
+            ? scoreTargetPreference(def, weapon, eDef, Math.sqrt(dSq), e.markedTimer > 0)
+            : -dSq;
+          if (sc > bestScore) {
+            bestScore = sc;
             target = e;
           }
         }
@@ -3984,7 +4042,8 @@ export class BattleSimulation {
       this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.65);
       this.hitstopTimer = 0.055;
       audio.playWeapon('supercannon');
-      this.applySplashDamage(ex, ey, source.faction, weapon, weapon.damage, damageBonus, source.id, source.targetPriority);
+      const srcIsFighter = Boolean(UNITS[source.unitId]?.isStarfighter);
+      this.applySplashDamage(ex, ey, source.faction, weapon, weapon.damage, damageBonus, source.id, source.targetPriority, srcIsFighter);
       this.spawnExplosion(ex, ey, 'large', source.faction);
       return;
     }
@@ -4014,9 +4073,10 @@ export class BattleSimulation {
       });
       this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.25);
       audio.playWeapon(weapon.kind);
+      const srcDef = UNITS[source.unitId];
       if (weapon.splashRadius > 0) {
-        this.applySplashDamage(ex, ey, source.faction, weapon, weapon.damage, damageBonus, source.id, source.targetPriority);
-      } else if (target) {
+        this.applySplashDamage(ex, ey, source.faction, weapon, weapon.damage, damageBonus, source.id, source.targetPriority, Boolean(srcDef?.isStarfighter));
+      } else if (target && srcDef && canWeaponTargetShip(srcDef, weapon, UNITS[target.unitId])) {
         this.damageShip(target, weapon, weapon.damage * damageBonus, Math.atan2(wy - target.y, wx - target.x), color, source.id, source.targetPriority);
       }
       this.spawnExplosion(ex, ey, 'medium', source.faction);
@@ -4086,8 +4146,18 @@ export class BattleSimulation {
         maxLife: beamLife,
         kind: isLaser ? 'laser_beam' : 'ion_lance',
       });
+      this.spawnParticle(
+        wx,
+        wy,
+        0,
+        0,
+        weapon.turretSize * 0.85 + 2.2,
+        color,
+        0.14
+      );
       this.damageShip(target, weapon, weapon.damage * damageBonus, Math.atan2(wy - target.y, wx - target.x), color, source.id, source.targetPriority);
-      audio.playWeapon(weapon.kind);
+      const pan = Math.max(-0.85, Math.min(0.85, (wx - WORLD_W / 2) / (WORLD_W * 0.48)));
+      audio.playWeapon(weapon.kind, pan);
       return;
     }
 
@@ -4104,17 +4174,27 @@ export class BattleSimulation {
     const angle = Math.atan2(target.y - wy, target.x - wx) + (Math.random() - 0.5) * spread;
     const speed = weapon.projectileSpeed;
 
-    // Muzzle flash particle
+    // Muzzle flash core + weapon-colored tracer flare (uses existing particle ring buffer)
     this.spawnParticle(
       wx + Math.cos(angle) * 6,
       wy + Math.sin(angle) * 6,
-      Math.cos(angle) * 40,
-      Math.sin(angle) * 40,
-      weapon.turretSize * 0.85 + 2,
+      Math.cos(angle) * 42,
+      Math.sin(angle) * 42,
+      weapon.turretSize * 0.9 + 2.2,
       '#fff7d6',
-      0.11
+      0.12
+    );
+    this.spawnParticle(
+      wx + Math.cos(angle) * 9,
+      wy + Math.sin(angle) * 9,
+      Math.cos(angle) * 95,
+      Math.sin(angle) * 95,
+      weapon.turretSize * 0.72 + 1.8,
+      color,
+      0.15
     );
 
+    const isFighterSource = Boolean(UNITS[source.unitId]?.isStarfighter);
     this.projectiles.push({
       id: this.nextId++,
       faction: source.faction,
@@ -4127,15 +4207,16 @@ export class BattleSimulation {
       angle,
       targetId: target.id,
       damage: weapon.damage * damageBonus,
-      life: (weapon.range * (UNITS[source.unitId]?.isStarfighter ? BATTLE_CONFIG.starfighter.rangeMult : 1)) / Math.max(120, speed) + 1.0,
+      life: (weapon.range * (isFighterSource ? BATTLE_CONFIG.starfighter.rangeMult : 1)) / Math.max(120, speed) + 1.0,
       hp: weapon.kind === 'torpedo' || weapon.kind === 'gravityBomb' ? 22 : 12,
       interceptable: weapon.interceptable,
       color,
       trail: [{ x: wx, y: wy }],
       targetPriority: source.targetPriority,
+      fromStarfighter: isFighterSource,
     });
 
-    if (source.faction === this.playerFaction || Math.random() < 0.45) {
+    if (source.faction === this.playerFaction || Math.random() < 0.65) {
       const pan = Math.max(-0.85, Math.min(0.85, (wx - WORLD_W / 2) / (WORLD_W * 0.48)));
       audio.playWeapon(weapon.kind, pan);
     }
@@ -4250,13 +4331,14 @@ export class BattleSimulation {
           for (let si = 0; si < bucket.length; si++) {
             const s = bucket[si];
             if (this.areFactionsAllied(s.faction, p.faction) || s.dyingTimer > 0) continue;
+            if (weapon && UNITS[s.unitId].isStarfighter && !p.fromStarfighter && !isAntiFighterWeapon(weapon)) continue;
             const r = UNITS[s.unitId].radius + 5;
             const dx = s.x - p.x;
             const dy = s.y - p.y;
             if (dx * dx + dy * dy <= r * r) {
               const hitAngle = Math.atan2(p.y - s.y, p.x - s.x);
               if (weapon.splashRadius > 0) {
-                this.applySplashDamage(p.x, p.y, p.faction, weapon, p.damage, 1, p.sourceId, p.targetPriority);
+                this.applySplashDamage(p.x, p.y, p.faction, weapon, p.damage, 1, p.sourceId, p.targetPriority, Boolean(p.fromStarfighter));
                 this.rings.push({
                   x: p.x,
                   y: p.y,
@@ -4304,12 +4386,14 @@ export class BattleSimulation {
     damage: number,
     damageBonus: number,
     sourceId?: number,
-    targetPriority?: SubsystemTargetPriority
+    targetPriority?: SubsystemTargetPriority,
+    sourceIsStarfighter = false
   ): void {
     const r = weapon.splashRadius;
     for (let i = 0; i < this.ships.length; i++) {
       const s = this.ships[i];
       if (this.areFactionsAllied(s.faction, sourceFaction) || s.dyingTimer > 0) continue;
+      if (UNITS[s.unitId].isStarfighter && !sourceIsStarfighter && !isAntiFighterWeapon(weapon)) continue;
       const maxD = r + UNITS[s.unitId].radius;
       const dx = s.x - x;
       const dy = s.y - y;
@@ -5210,6 +5294,33 @@ export class BattleSimulation {
           ...(r.admiralId ? { admiralId: r.admiralId } : {}),
         })),
       ],
+      survivingByFaction: Object.fromEntries(
+        FACTION_IDS.map((fac) => [
+          fac,
+          [
+            ...this.ships
+              .filter(
+                (s) =>
+                  s.faction === fac &&
+                  s.dyingTimer <= 0 &&
+                  !UNITS[s.unitId].isStarfighter &&
+                  UNITS[s.unitId].shipClass !== 'base' &&
+                  UNITS[s.unitId].shipClass !== 'structure'
+              )
+              .map(toComp),
+            ...(this.reinforcementReserves[fac] ?? []).map((r, i) => ({
+              id: r.campaignShipId ?? `res_${fac}_${i}`,
+              unitId: r.unitId,
+              hullRatio: r.hullRatio ?? 1,
+              armorRatio: r.armorRatio ?? 1,
+              shieldRatio: r.shieldRatio ?? 1,
+              subsystemEngine: r.subsystemEngine ?? 100,
+              subsystemWeapon: r.subsystemWeapon ?? 100,
+              ...(r.admiralId ? { admiralId: r.admiralId } : {}),
+            })),
+          ],
+        ])
+      ) as Partial<Record<FactionId, FleetComposition[]>>,
       playerBaseHpRatio: pBase ? pBase.hull / pBase.maxHull : 0,
       enemyBaseHpRatio: eBase ? eBase.hull / eBase.maxHull : 0,
       damageDealtByFaction: {

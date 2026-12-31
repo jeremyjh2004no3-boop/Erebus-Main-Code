@@ -1779,7 +1779,7 @@ export function GalaxyView({
                       data-testid="delegated-fleet-lock-banner"
                       className="text-[10.5px] text-slate-300 flex items-center justify-between gap-2"
                     >
-                      <span>Autonomous AI active — expands, captures worlds & defends borders.</span>
+                      <span>Autonomous AI active — stabilizes borders, repairs fleet & expands locally.</span>
                       {pendingFleetBuilds > 0 && (
                         <span className="text-[9.5px] font-mono-hud uppercase px-1.5 py-0.5 border border-amber-400/60 bg-amber-950/60 text-amber-200 shrink-0">
                           {pendingFleetBuilds} Building

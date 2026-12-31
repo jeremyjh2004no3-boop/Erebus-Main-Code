@@ -1344,7 +1344,19 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
         const resMult = item.kind === 'research' ? 1 + calculateFactionIncomeBreakdown(state, faction).researchSpeedBonus : 1;
         item.remainingTime -= dt * resMult;
         if (item.remainingTime <= 0) {
+          const buildSec = state.sectors[item.sectorId];
           if (item.kind === 'unit') {
+            if (!buildSec || buildSec.owner !== faction) {
+              const caps = calculateFactionStorageCaps(state, faction);
+              state.credits[faction] = Math.min(caps.creditCap, (state.credits[faction] ?? 0) + Math.round(item.cost * 0.5));
+              state.alloys[faction] = Math.min(caps.alloyCap, (state.alloys[faction] ?? 0) + Math.round((item.alloyCost ?? 0) * 0.5));
+              continue;
+            }
+            const unitDef = UNITS[item.targetId];
+            const sup = unitDef ? (ECONOMY_CONFIG.supplyOverrides[unitDef.id] ?? unitDef.fleetSupply) : 1;
+            const qAfter = remaining;
+            const fleetHasRoom = (f: StrategicFleet) =>
+              getFleetAdmiralIds(f).length === 0 || calculateFleetSupplyUsed(f, qAfter) + sup <= getFleetCommandCap(f);
             let fleet =
               (item.targetFleetId
                 ? state.fleets.find(
@@ -1352,7 +1364,8 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
                       f.id === item.targetFleetId &&
                       f.faction === faction &&
                       f.sectorId === item.sectorId &&
-                      !f.movingToSectorId
+                      !f.movingToSectorId &&
+                      fleetHasRoom(f)
                   )
                 : undefined) ??
               state.fleets.find(
@@ -1361,7 +1374,8 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
                   f.sectorId === item.sectorId &&
                   !f.movingToSectorId &&
                   !f.delegated &&
-                  getFleetAdmiralIds(f).length > 0
+                  getFleetAdmiralIds(f).length > 0 &&
+                  fleetHasRoom(f)
               ) ??
               state.fleets.find(
                 (f) => f.faction === faction && f.sectorId === item.sectorId && !f.movingToSectorId && !f.delegated
@@ -1392,14 +1406,17 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
               subsystemWeapon: 100,
             });
           } else if (item.kind === 'structure') {
-            const sec = state.sectors[item.sectorId];
-            if (sec && sec.owner === faction) {
-              sec.structures.push(item.targetId as StructureDef['id']);
+            if (buildSec && buildSec.owner === faction) {
+              buildSec.structures.push(item.targetId as StructureDef['id']);
               if (item.targetId === 'sensor_array') {
                 for (const nb of SECTOR_BY_ID[item.sectorId].neighbors) {
                   state.sectors[nb].exploredBy[faction] = true;
                 }
               }
+            } else {
+              const caps = calculateFactionStorageCaps(state, faction);
+              state.credits[faction] = Math.min(caps.creditCap, (state.credits[faction] ?? 0) + Math.round(item.cost * 0.5));
+              state.alloys[faction] = Math.min(caps.alloyCap, (state.alloys[faction] ?? 0) + Math.round((item.alloyCost ?? 0) * 0.5));
             }
           } else if (item.kind === 'research') {
             if (!state.completedResearch[faction].includes(item.targetId)) {
@@ -1435,6 +1452,12 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
     if (b.fleetIdB) lockedBattleFleetIds.add(b.fleetIdB);
   }
 
+  const fleetPowerCalc = (fleet: StrategicFleet) =>
+    fleet.ships.reduce((acc, s) => {
+      const u = UNITS[s.unitId];
+      return acc + (u ? u.threatRating * (0.4 + 0.6 * s.hullRatio) : 0);
+    }, 0);
+
   // Advance moving fleets
   for (const fleet of state.fleets) {
     if (!fleet.movingToSectorId || lockedBattleFleetIds.has(fleet.id)) continue;
@@ -1451,16 +1474,27 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
           state.sectors[nb].exploredBy[fleet.faction] = true;
         }
       }
+      // Reinforce any active sector AI battle with arriving fleet power
+      const ongoingBattle = (state.activeAiBattles ?? []).find(
+        (b) => b.kind === 'sector' && b.sectorId === fleet.sectorId
+      );
+      if (ongoingBattle) {
+        const reinforcePow = Math.max(10, Math.round(fleetPowerCalc(fleet)));
+        if (ongoingBattle.factionA === fleet.faction) {
+          ongoingBattle.currentPowerA += reinforcePow;
+          ongoingBattle.initialPowerA += reinforcePow;
+          if (!ongoingBattle.fleetIdA) ongoingBattle.fleetIdA = fleet.id;
+        } else if (ongoingBattle.factionB === fleet.faction) {
+          ongoingBattle.currentPowerB += reinforcePow;
+          ongoingBattle.initialPowerB += reinforcePow;
+          if (!ongoingBattle.fleetIdB) ongoingBattle.fleetIdB = fleet.id;
+        }
+      }
       mergeFleetsInSector(state, fleet.faction, fleet.sectorId);
     }
   }
 
   // Detect mid-route head-on fleet intercepts on the same hyperlane -> Deep Space Battle (or AI-vs-AI resolve)
-  const fleetPowerCalc = (fleet: StrategicFleet) =>
-    fleet.ships.reduce((acc, s) => {
-      const u = UNITS[s.unitId];
-      return acc + (u ? u.threatRating * (0.4 + 0.6 * s.hullRatio) : 0);
-    }, 0);
 
   const movingFleets = state.fleets.filter(
     (f) => f.movingToSectorId && f.ships.length > 0 && !lockedBattleFleetIds.has(f.id)
@@ -1592,35 +1626,42 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
   // Check sector battles & capture timers (3-way war + AI-vs-AI tactical resolution)
   for (const secDef of GALAXY_SECTORS) {
     const sec = state.sectors[secDef.id];
+    const fleetsByFaction: Record<FactionId, StrategicFleet[]> = {
+      thanaric: state.fleets.filter((f) => f.faction === 'thanaric' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
+      vanati: state.fleets.filter((f) => f.faction === 'vanati' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
+      xyntaria: state.fleets.filter((f) => f.faction === 'xyntaria' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
+      dronos: state.fleets.filter((f) => f.faction === 'dronos' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
+    };
     const fleetByFaction: Record<FactionId, StrategicFleet | undefined> = {
-      thanaric: state.fleets.find((f) => f.faction === 'thanaric' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
-      vanati: state.fleets.find((f) => f.faction === 'vanati' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
-      xyntaria: state.fleets.find((f) => f.faction === 'xyntaria' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
-      dronos: state.fleets.find((f) => f.faction === 'dronos' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
+      thanaric: fleetsByFaction.thanaric[0],
+      vanati: fleetsByFaction.vanati[0],
+      xyntaria: fleetsByFaction.xyntaria[0],
+      dronos: fleetsByFaction.dronos[0],
     };
 
     const presentFactions = FACTION_IDS.filter((f) => {
       const hasStatic = sec.owner === f && (sec.hasBase || sec.structures.includes('defense_station'));
-      return Boolean(fleetByFaction[f]) || hasStatic;
+      return fleetsByFaction[f].length > 0 || hasStatic;
     });
 
     if (presentFactions.length >= 2) {
       const existingBattle = state.activeAiBattles?.find(
         (b) => b.kind === 'sector' && b.sectorId === secDef.id
       );
-      const pFleetHere = fleetByFaction[state.playerFaction];
+      const pFleetsHere = fleetsByFaction[state.playerFaction];
+      const hasManualPlayerFleet = pFleetsHere.some((f) => !f.delegated);
       const manualPlayerInvolved =
         presentFactions.includes(state.playerFaction) &&
-        (!pFleetHere || !pFleetHere.delegated || sec.owner === state.playerFaction);
+        (hasManualPlayerFleet || pFleetsHere.length === 0 || sec.owner === state.playerFaction);
 
       if (manualPlayerInvolved) {
         // Player fleet physically arrived at an ongoing AI vs AI battle -> intervene cleanly!
-        if (existingBattle && pFleetHere && !pFleetHere.delegated) {
+        if (existingBattle && hasManualPlayerFleet) {
           joinAiBattle(state, existingBattle.id);
           return { autoSaved: false };
         }
         const enemyFac =
-          presentFactions.find((f) => f !== state.playerFaction && Boolean(fleetByFaction[f])) ??
+          presentFactions.find((f) => f !== state.playerFaction && fleetsByFaction[f].length > 0) ??
           presentFactions.find((f) => f !== state.playerFaction)!;
         state.pendingBattleSectorId = secDef.id;
         state.pendingBattleKind = 'sector';
@@ -1629,19 +1670,19 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
         return { autoSaved: false };
       }
 
-      // Skip if an active live AI battle is already running in this sector
+      // Skip spawning a duplicate battle if an active live AI battle is already running in this sector
       if (existingBattle) {
         continue;
       }
 
       // Start a live Mount & Blade-style sector battle
       const powerForSide = (f: FactionId) => {
-        const fl = fleetByFaction[f];
-        const fPow = fl ? fleetPowerCalc(fl) : 0;
+        const fPow = fleetsByFaction[f].reduce((sum, fl) => sum + fleetPowerCalc(fl), 0);
         const defBonus =
           sec.owner === f
             ? (sec.hasBase ? 135 * sec.baseHpRatio : 0) +
-              sec.structures.filter((st) => st === 'defense_station').length * 42
+              sec.structures.filter((st) => st === 'defense_station').length * 42 +
+              sec.structures.filter((st) => st === 'shield_generator').length * 18
             : 0;
         return Math.max(10, Math.round(fPow + defBonus));
       };
@@ -1839,6 +1880,9 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
     }
   }
 
+  // Step live Mount & Blade-style AI vs AI battles on the Galaxy Map every tick!
+  stepActiveAiBattles(state, dt);
+
   state.winner = checkCampaignWinner(state);
 
   if (Date.now() - state.autosaveTimestamp > 6000) {
@@ -1865,11 +1909,14 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
             ? 'vanati'
             : 'thanaric');
 
-  const playerFleetHere = state.fleets.find(
-    (f) => f.faction === playerFaction && f.sectorId === sectorId && !f.movingToSectorId
+  const playerFleetsHere = state.fleets.filter(
+    (f) => f.faction === playerFaction && f.sectorId === sectorId && !f.movingToSectorId && f.ships.length > 0
   );
-  const playerAdmIds = playerFleetHere ? getFleetAdmiralIds(playerFleetHere) : [];
-  const enemyAdmIds = enemyFleetHere ? getFleetAdmiralIds(enemyFleetHere) : [];
+  const enemyFleetsHere = state.fleets.filter(
+    (f) => f.faction === enemyFaction && f.sectorId === sectorId && !f.movingToSectorId && f.ships.length > 0
+  );
+  const playerAdmIds = Array.from(new Set(playerFleetsHere.flatMap((f) => getFleetAdmiralIds(f))));
+  const enemyAdmIds = Array.from(new Set(enemyFleetsHere.flatMap((f) => getFleetAdmiralIds(f))));
   const sim = new BattleSimulation({
     playerFaction,
     enemyFaction,
@@ -1919,10 +1966,14 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
         );
       }
     }
-    const fleet = state.fleets.find((f) => f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId);
-    if (!fleet) return;
-    const cmdShips = fleet.ships.filter((sc) => Boolean(UNITS[sc.unitId]?.isCommandShip));
-    const lineShips = fleet.ships.filter((sc) => !UNITS[sc.unitId]?.isCommandShip);
+    const sideFleets = state.fleets.filter(
+      (f) => f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId && f.ships.length > 0
+    );
+    if (sideFleets.length === 0) return;
+    const sideAdmIds = Array.from(new Set(sideFleets.flatMap((f) => getFleetAdmiralIds(f))));
+    const allShips = sideFleets.flatMap((f) => f.ships);
+    const cmdShips = allShips.filter((sc) => Boolean(UNITS[sc.unitId]?.isCommandShip));
+    const lineShips = allShips.filter((sc) => !UNITS[sc.unitId]?.isCommandShip);
 
     // Cap active deployment to 40 warships per side; overflow enters Total War rear reserve queue
     const classOrder: Record<string, number> = {
@@ -1938,7 +1989,7 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
 
     // Command Ships default to backline behind main line formation
     cmdShips.forEach((sc, cIdx) => {
-      const admId = sc.admiralId ?? getFleetAdmiralIds(fleet)[cIdx] ?? null;
+      const admId = sc.admiralId ?? sideAdmIds[cIdx] ?? null;
       if (spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
         sim.enqueueReserveShip(faction, {
           unitId: sc.unitId,
@@ -2019,12 +2070,12 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
       const localMoons = getMoonsForSector(sectorId).filter((m) => state.moons?.[m.id]?.owner === fac);
       const candidates =
         fac === 'thanaric'
-          ? ['vigil', 'bastion', 'halberd', 'centurion', 'vindicator']
+          ? ['sentinel', 'hound', 'vindicator', 'lancer', 'legatus']
           : fac === 'xyntaria'
             ? ['swift', 'sentry', 'watcher', 'concrete', 'concord']
             : fac === 'dronos'
               ? ['crv_03_sentry', 'crv_04_striker', 'frg_05_lance', 'frg_06_gunship', 'frg_09_volley']
-              : ['vector', 'eclipse', 'crescendo', 'aegis', 'alpha'];
+              : ['wasp', 'hornet', 'bastion', 'ghost', 'falk'];
       const neighborShipCount = Math.round(
         friendlyNeighbors.length * BATTLE_CONFIG.reinforcements.bonusPerFriendlyNeighbor +
           localMoons.length * BATTLE_CONFIG.reinforcements.bonusPerMoon
@@ -2176,29 +2227,75 @@ export function buildDeepSpaceBattle(
 export function stepActiveAiBattles(state: CampaignState, dt: number): void {
   if (!state.activeAiBattles || state.activeAiBattles.length === 0) return;
   const remaining: ActiveAiBattle[] = [];
+  const stepDt = Math.max(0, dt);
+
   for (const b of state.activeAiBattles) {
-    b.elapsedSec += dt;
+    const fleetA =
+      (b.fleetIdA ? state.fleets.find((f) => f.id === b.fleetIdA) : undefined) ??
+      (b.kind === 'sector'
+        ? state.fleets.find((f) => f.faction === b.factionA && f.sectorId === b.sectorId && !f.movingToSectorId && f.ships.length > 0)
+        : undefined);
+    const fleetB =
+      (b.fleetIdB ? state.fleets.find((f) => f.id === b.fleetIdB) : undefined) ??
+      (b.kind === 'sector'
+        ? state.fleets.find((f) => f.faction === b.factionB && f.sectorId === b.sectorId && !f.movingToSectorId && f.ships.length > 0)
+        : undefined);
+    if (fleetA && !b.fleetIdA) b.fleetIdA = fleetA.id;
+    if (fleetB && !b.fleetIdB) b.fleetIdB = fleetB.id;
 
-    const totalNow = Math.max(1, b.currentPowerA + b.currentPowerB);
-    const shareA = b.currentPowerA / totalNow;
-    const shareB = b.currentPowerB / totalNow;
-    const swing = Math.sin(b.elapsedSec * 1.45 + b.initialPowerA * 0.17) * 0.018;
-    const effA = Math.max(0.03, shareA + swing);
-    const effB = Math.max(0.03, shareB - swing);
+    const sec = state.sectors[b.sectorId];
+    const hasStaticA =
+      b.kind === 'sector' && sec?.owner === b.factionA && (sec.hasBase || sec.structures.includes('defense_station'));
+    const hasStaticB =
+      b.kind === 'sector' && sec?.owner === b.factionB && (sec.hasBase || sec.structures.includes('defense_station'));
+    const hasForceA = Boolean((fleetA && fleetA.ships.length > 0) || hasStaticA);
+    const hasForceB = Boolean((fleetB && fleetB.ships.length > 0) || hasStaticB);
 
-    // Lanchester-weighted attrition: stronger force steadily snowballs the power balance to 100%
-    const rate = 0.085;
-    const lossB = b.currentPowerA * rate * (0.65 + effA * 2.1) * dt;
-    const lossA = b.currentPowerB * rate * (0.65 + effB * 2.1) * dt;
-    b.currentPowerA = Math.max(0, b.currentPowerA - lossA);
-    b.currentPowerB = Math.max(0, b.currentPowerB - lossB);
+    if (!hasForceA) b.currentPowerA = 0;
+    if (!hasForceB) b.currentPowerB = 0;
+
+    // Sub-step large dt values so attrition remains smooth and deterministic
+    const subSteps = Math.max(1, Math.min(20, Math.ceil(stepDt / 0.5)));
+    const subDt = stepDt / subSteps;
+
+    // Deterministic tactical edge breaks 50/50 deadlocks using command skill, defender posture, and battle seed
+    let seedHash = 0;
+    for (let i = 0; i < b.id.length; i++) seedHash = (seedHash * 31 + b.id.charCodeAt(i)) | 0;
+    const admA = fleetA ? getFleetAdmiralIds(fleetA).length : 0;
+    const admB = fleetB ? getFleetAdmiralIds(fleetB).length : 0;
+    const seedTilt = ((Math.abs(seedHash) % 11) - 5) * 0.008; // -0.04..+0.04
+    const commandTilt = (admA - admB) * 0.024 + (hasStaticA ? 0.02 : 0) - (hasStaticB ? 0.02 : 0) + seedTilt;
+    const tieBreakerBias = commandTilt >= 0 ? Math.max(0.032, commandTilt) : Math.min(-0.032, commandTilt);
+
+    for (let s = 0; s < subSteps; s++) {
+      if (b.currentPowerA <= 0.5 || b.currentPowerB <= 0.5) break;
+      b.elapsedSec += subDt;
+
+      const totalNow = Math.max(1, b.currentPowerA + b.currentPowerB);
+      const shareA = b.currentPowerA / totalNow;
+      const shareB = b.currentPowerB / totalNow;
+      const swing =
+        Math.sin(b.elapsedSec * 1.15 + b.initialPowerA * 0.17) * 0.036 +
+        Math.cos(b.elapsedSec * 2.35 + b.initialPowerB * 0.11) * 0.018;
+      // Add escalating tactical edge + stalemate breaker when battle stays near 50/50
+      const deadlockBoost = Math.abs(shareA - shareB) < 0.1 ? tieBreakerBias * (1 + b.elapsedSec * 0.09) : tieBreakerBias * 0.35;
+      const effA = Math.max(0.04, shareA + swing + deadlockBoost);
+      const effB = Math.max(0.04, shareB - swing - deadlockBoost);
+
+      const escalation = 1 + Math.min(1.8, Math.max(0, b.elapsedSec - 3.0) * 0.085);
+      const rate = 0.072 * escalation;
+      const lossB = b.currentPowerA * rate * (0.65 + effA * 2.15) * subDt;
+      const lossA = b.currentPowerB * rate * (0.65 + effB * 2.15) * subDt;
+      b.currentPowerA = Math.max(0, b.currentPowerA - lossA);
+      b.currentPowerB = Math.max(0, b.currentPowerB - lossB);
+    }
 
     const nextTotal = b.currentPowerA + b.currentPowerB;
     const domShare = nextTotal > 0 ? Math.max(b.currentPowerA, b.currentPowerB) / nextTotal : 1;
     b.progress = Math.max(0, Math.min(100, Math.round(domShare * 100)));
 
-    if (b.progress >= 100 || b.currentPowerA <= 0.5 || b.currentPowerB <= 0.5) {
-      const aWon = b.currentPowerA >= b.currentPowerB;
+    if (b.progress >= 100 || b.currentPowerA <= 0.5 || b.currentPowerB <= 0.5 || (!hasForceA || !hasForceB)) {
+      const aWon = hasForceA && (!hasForceB || b.currentPowerA >= b.currentPowerB);
       if (aWon) {
         b.currentPowerB = 0;
         b.progress = 100;
@@ -2212,32 +2309,61 @@ export function stepActiveAiBattles(state: CampaignState, dt: number): void {
       const winRem = Math.max(0, aWon ? b.currentPowerA : b.currentPowerB);
       const lossFrac = Math.max(0, Math.min(0.82, 1 - winRem / winInit));
 
-      const winFleet = state.fleets.find((f) => f.id === (aWon ? b.fleetIdA : b.fleetIdB));
-      const loseFleet = state.fleets.find((f) => f.id === (aWon ? b.fleetIdB : b.fleetIdA));
+      const winFleet = aWon ? fleetA : fleetB;
+      const loseFleet = aWon ? fleetB : fleetA;
+
       if (winFleet && winFleet.ships.length > 0) {
         const keep = Math.max(1, Math.round(winFleet.ships.length * (1 - lossFrac)));
-        winFleet.ships = winFleet.ships.slice(0, keep).map((s) => ({
+        // Preserve Command Ships when slicing losses unless attrition is severe
+        const ordered = [
+          ...winFleet.ships.filter((s) => Boolean(UNITS[s.unitId]?.isCommandShip)),
+          ...winFleet.ships.filter((s) => !UNITS[s.unitId]?.isCommandShip),
+        ];
+        winFleet.ships = ordered.slice(0, keep).map((s) => ({
           ...s,
           hullRatio: Math.max(0.24, s.hullRatio * (1 - lossFrac * 0.45)),
           armorRatio: Math.max(0.15, s.armorRatio * (1 - lossFrac * 0.55)),
         }));
+        const oldWinAdms = getFleetAdmiralIds(winFleet);
+        const liveCmdAdms = new Set(
+          winFleet.ships
+            .filter((s) => s.admiralId && UNITS[s.unitId]?.isCommandShip)
+            .map((s) => s.admiralId!)
+        );
+        const survivingWinAdms = oldWinAdms.filter((id) => liveCmdAdms.has(id));
+        const fallenWinAdms = oldWinAdms.filter((id) => !liveCmdAdms.has(id));
+        if (fallenWinAdms.length > 0 && state.hiredAdmirals?.[winFac]) {
+          state.hiredAdmirals[winFac] = state.hiredAdmirals[winFac].filter((id) => !fallenWinAdms.includes(id));
+        }
+        syncFleetAdmiralFields(winFleet, survivingWinAdms);
+        if (winFleet.delegated && survivingWinAdms.length === 0) {
+          winFleet.delegated = false;
+        }
       }
       if (loseFleet) {
+        const fallenLoseAdms = getFleetAdmiralIds(loseFleet);
+        if (fallenLoseAdms.length > 0 && state.hiredAdmirals?.[loseFac]) {
+          state.hiredAdmirals[loseFac] = state.hiredAdmirals[loseFac].filter((id) => !fallenLoseAdms.includes(id));
+        }
         state.fleets = state.fleets.filter((f) => f.id !== loseFleet.id);
       }
 
-      if (b.kind === 'sector') {
-        const sec = state.sectors[b.sectorId];
-        if (sec && sec.owner === loseFac) {
+      if (b.kind === 'sector' && sec) {
+        if (sec.capturingFaction === loseFac) {
+          sec.capturingFaction = null;
+          sec.captureProgress = 0;
+        }
+        if (sec.owner === loseFac) {
           sec.structures = sec.structures.filter((st) => st !== 'defense_station');
           if (sec.hasBase) {
-            sec.baseHpRatio = Math.max(0, sec.baseHpRatio - 0.5);
+            const baseDamage = lossFrac < 0.25 ? 1.0 : 0.55;
+            sec.baseHpRatio = Math.max(0, sec.baseHpRatio - baseDamage);
             if (sec.baseHpRatio <= 0.05) {
               sec.hasBase = false;
               sec.baseUnitId = null;
             }
           }
-          // After clearing defenders, surviving winner can hover to capture the sector normally
+          // After clearing defenders, surviving winner captures normally
         }
       }
 
@@ -2397,12 +2523,28 @@ export function buildThreeWayBattle(state: CampaignState, battle: ActiveAiBattle
   const facA = battle.factionA;
   const facB = battle.factionB;
 
-  const fleetA = state.fleets.find((f) => f.id === battle.fleetIdA) ?? null;
-  const fleetB = state.fleets.find((f) => f.id === battle.fleetIdB) ?? null;
+  const fleetA =
+    (battle.fleetIdA ? state.fleets.find((f) => f.id === battle.fleetIdA) : undefined) ??
+    state.fleets.find((f) => f.faction === facA && f.sectorId === battle.sectorId && !f.movingToSectorId && f.ships.length > 0) ??
+    null;
+  const fleetB =
+    (battle.fleetIdB ? state.fleets.find((f) => f.id === battle.fleetIdB) : undefined) ??
+    state.fleets.find((f) => f.faction === facB && f.sectorId === battle.sectorId && !f.movingToSectorId && f.ships.length > 0) ??
+    null;
+  const playerFleetsAtSector = state.fleets.filter(
+    (f) => f.faction === pf && f.sectorId === battle.sectorId && !f.movingToSectorId && f.ships.length > 0
+  );
   const selectedPFleet =
+    playerFleetsAtSector[0] ??
     state.fleets.find((f) => f.id === state.selectedFleetId && f.faction === pf && f.ships.length > 0) ??
     state.fleets.find((f) => f.faction === pf && !f.movingToSectorId && f.ships.length > 0) ??
     null;
+  const playerAdmIds =
+    playerFleetsAtSector.length > 0
+      ? Array.from(new Set(playerFleetsAtSector.flatMap((f) => getFleetAdmiralIds(f))))
+      : selectedPFleet
+        ? getFleetAdmiralIds(selectedPFleet)
+        : [];
 
   const sim = new BattleSimulation({
     playerFaction: pf,
@@ -2414,13 +2556,13 @@ export function buildThreeWayBattle(state: CampaignState, battle: ActiveAiBattle
     difficulty: state.difficulty,
     sectorId: battle.kind === 'sector' ? battle.sectorId : null,
     sectorName: `3-Way Battle · ${battle.label}`,
-    planetHue: 268,
+    planetHue: SECTOR_BY_ID[battle.sectorId]?.planetHue ?? 268,
     nebulaTint: 'rgba(110, 62, 168, 0.14)',
     isDeepSpace: battle.kind === 'deep_space',
     playerBonus: getResearchBonus(state, pf),
     enemyBonus: getResearchBonus(state, facA),
     thirdBonus: getResearchBonus(state, facB),
-    playerAdmiralIds: selectedPFleet ? getFleetAdmiralIds(selectedPFleet) : [],
+    playerAdmiralIds: playerAdmIds,
     enemyAdmiralIds: fleetA ? getFleetAdmiralIds(fleetA) : [],
   });
   sim.battleKind = 'fleet';
@@ -2474,17 +2616,19 @@ export function buildThreeWayBattle(state: CampaignState, battle: ActiveAiBattle
   const w = sim.worldW;
   const h = sim.worldH;
   const pShips: FleetComposition[] =
-    selectedPFleet && selectedPFleet.ships.length > 0
-      ? selectedPFleet.ships
-      : FACTIONS[pf].campaignStartFleet.slice(0, 5).map((e) => ({
-          id: uid('vw'),
-          unitId: e.unitId,
-          hullRatio: 1,
-          armorRatio: 1,
-          shieldRatio: 1,
-          subsystemEngine: 100,
-          subsystemWeapon: 100,
-        }));
+    playerFleetsAtSector.length > 0
+      ? playerFleetsAtSector.flatMap((f) => f.ships)
+      : selectedPFleet && selectedPFleet.ships.length > 0
+        ? selectedPFleet.ships
+        : FACTIONS[pf].campaignStartFleet.slice(0, 5).map((e) => ({
+            id: uid('vw'),
+            unitId: e.unitId,
+            hullRatio: 1,
+            armorRatio: 1,
+            shieldRatio: 1,
+            subsystemEngine: 100,
+            subsystemWeapon: 100,
+          }));
   const aShips = fleetA?.ships ?? [];
   const bShips = fleetB?.ships ?? [];
 
@@ -2496,46 +2640,16 @@ export function buildThreeWayBattle(state: CampaignState, battle: ActiveAiBattle
 }
 
 export function applyBattleResultToCampaign(state: CampaignState, sectorId: string, summary: BattleSummary): void {
+  const joinedAiBattle =
+    state.pendingBattleAiBattleId && state.activeAiBattles
+      ? state.activeAiBattles.find((b) => b.id === state.pendingBattleAiBattleId) ?? null
+      : null;
+
   // Remove linked live AI battle if the player intervened in one
   if (state.pendingBattleAiBattleId && state.activeAiBattles) {
     state.activeAiBattles = state.activeAiBattles.filter((b) => b.id !== state.pendingBattleAiBattleId);
     state.pendingBattleAiBattleId = null;
   }
-  if (state.pendingBattleKind === 'three_way') {
-    const pf = state.playerFaction;
-    const sec = state.sectors[sectorId];
-    if (sec && summary.winner === pf && sec.owner !== pf) {
-      sec.owner = pf;
-      sec.captureProgress = 0;
-      sec.capturingFaction = null;
-      sec.hasBase = false;
-      sec.baseUnitId = null;
-      transferPlanetMoons(state, sectorId, pf);
-    }
-    if (summary.winner === pf) state.battlesWon++;
-    state.shipsLost += summary.shipsLost[pf];
-    state.enemiesDestroyed += summary.shipsDestroyed[pf];
-    state.pendingBattleSectorId = null;
-    state.pendingBattleKind = null;
-    state.pendingBattleFleetIds = null;
-    state.pendingBattleEnemyFaction = null;
-    state.pendingBattleName = null;
-    state.winner = checkCampaignWinner(state);
-    saveCampaignToStorage(state);
-    return;
-  }
-  const playerFaction = state.playerFaction;
-  const isDeepSpace = state.pendingBattleKind === 'deep_space' && Boolean(state.pendingBattleFleetIds);
-  const sec = state.sectors[sectorId];
-  const inferredEnemy =
-    state.pendingBattleEnemyFaction && state.pendingBattleEnemyFaction !== playerFaction
-      ? state.pendingBattleEnemyFaction
-      : isDeepSpace && state.pendingBattleFleetIds
-        ? state.fleets.find((f) => f.id === state.pendingBattleFleetIds![1])?.faction
-        : state.fleets.find((f) => f.sectorId === sectorId && !f.movingToSectorId && f.faction !== playerFaction)?.faction ??
-          (sec?.owner && sec.owner !== playerFaction ? sec.owner : undefined);
-  const enemyFaction: FactionId =
-    inferredEnemy ?? (summary.winner !== playerFaction ? summary.winner : playerFaction === 'thanaric' ? 'vanati' : 'thanaric');
 
   const resolveSurvivingAdmirals = (
     faction: FactionId,
@@ -2563,6 +2677,99 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
     }
     return oldAdmiralIds.filter((id) => survivedAdmIds.has(id));
   };
+
+  if (state.pendingBattleKind === 'three_way') {
+    const pf = state.playerFaction;
+    const sec = state.sectors[sectorId];
+    const participantFactions: FactionId[] = [pf];
+    if (joinedAiBattle) {
+      if (!participantFactions.includes(joinedAiBattle.factionA)) participantFactions.push(joinedAiBattle.factionA);
+      if (!participantFactions.includes(joinedAiBattle.factionB)) participantFactions.push(joinedAiBattle.factionB);
+    } else if (state.pendingBattleEnemyFaction && !participantFactions.includes(state.pendingBattleEnemyFaction)) {
+      participantFactions.push(state.pendingBattleEnemyFaction);
+    }
+    for (const f of state.fleets) {
+      if (f.sectorId === sectorId && !f.movingToSectorId && !participantFactions.includes(f.faction)) {
+        participantFactions.push(f.faction);
+      }
+    }
+
+    const battleFleetIds = new Set<string>(state.pendingBattleFleetIds ?? []);
+    if (joinedAiBattle?.fleetIdA) battleFleetIds.add(joinedAiBattle.fleetIdA);
+    if (joinedAiBattle?.fleetIdB) battleFleetIds.add(joinedAiBattle.fleetIdB);
+
+    for (const fac of participantFactions) {
+      const surviving = summary.survivingByFaction?.[fac] ?? (fac === pf ? summary.survivingPlayerShips : undefined);
+      if (!surviving) continue;
+      const oldFleets = state.fleets.filter(
+        (f) =>
+          f.faction === fac &&
+          ((f.sectorId === sectorId && !f.movingToSectorId) || battleFleetIds.has(f.id))
+      );
+      if (oldFleets.length === 0 && surviving.length === 0) continue;
+      const oldAdmIds = Array.from(new Set(oldFleets.flatMap((f) => getFleetAdmiralIds(f))));
+      const returnSectorId = oldFleets[0]?.originSectorId ?? oldFleets[0]?.sectorId ?? sectorId;
+      const removeIds = new Set(oldFleets.map((f) => f.id));
+      state.fleets = state.fleets.filter((f) => !removeIds.has(f.id));
+      const survAdms = resolveSurvivingAdmirals(fac, oldAdmIds, surviving);
+      const wasDelegated = fac === pf && oldFleets.some((f) => f.delegated) && survAdms.length > 0;
+      if (surviving.length > 0) {
+        state.fleets.push({
+          id: uid('flt_3w'),
+          faction: fac,
+          sectorId: returnSectorId,
+          ships: surviving,
+          originSectorId: null,
+          movingToSectorId: null,
+          travelProgress: 0,
+          travelDuration: 6.0,
+          patrolMoonId: null,
+          admiralId: survAdms[0] ?? null,
+          admiralIds: survAdms,
+          ...(wasDelegated ? { delegated: true } : {}),
+        });
+      }
+    }
+
+    if (sec && summary.winner === pf && sec.owner !== pf) {
+      sec.owner = pf;
+      sec.captureProgress = 0;
+      sec.capturingFaction = null;
+      sec.hasBase = false;
+      sec.baseUnitId = null;
+      sec.structures = sec.structures.filter((st) => st !== 'defense_station');
+      transferPlanetMoons(state, sectorId, pf);
+    } else if (sec && summary.winner !== sec.owner && sec.owner !== null) {
+      sec.structures = sec.structures.filter((st) => st !== 'defense_station');
+      if (sec.hasBase) {
+        sec.hasBase = false;
+        sec.baseUnitId = null;
+      }
+    }
+    if (summary.winner === pf) state.battlesWon++;
+    state.shipsLost += summary.shipsLost[pf];
+    state.enemiesDestroyed += summary.shipsDestroyed[pf];
+    state.pendingBattleSectorId = null;
+    state.pendingBattleKind = null;
+    state.pendingBattleFleetIds = null;
+    state.pendingBattleEnemyFaction = null;
+    state.pendingBattleName = null;
+    state.winner = checkCampaignWinner(state);
+    saveCampaignToStorage(state);
+    return;
+  }
+  const playerFaction = state.playerFaction;
+  const isDeepSpace = state.pendingBattleKind === 'deep_space' && Boolean(state.pendingBattleFleetIds);
+  const sec = state.sectors[sectorId];
+  const inferredEnemy =
+    state.pendingBattleEnemyFaction && state.pendingBattleEnemyFaction !== playerFaction
+      ? state.pendingBattleEnemyFaction
+      : isDeepSpace && state.pendingBattleFleetIds
+        ? state.fleets.find((f) => f.id === state.pendingBattleFleetIds![1])?.faction
+        : state.fleets.find((f) => f.sectorId === sectorId && !f.movingToSectorId && f.faction !== playerFaction)?.faction ??
+          (sec?.owner && sec.owner !== playerFaction ? sec.owner : undefined);
+  const enemyFaction: FactionId =
+    inferredEnemy ?? (summary.winner !== playerFaction ? summary.winner : playerFaction === 'thanaric' ? 'vanati' : 'thanaric');
 
   if (isDeepSpace && state.pendingBattleFleetIds) {
     const [pId, eId] = state.pendingBattleFleetIds;
@@ -2622,14 +2829,14 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
     return;
   }
 
-  const oldPlayerFleet = state.fleets.find(
+  const oldPlayerFleets = state.fleets.filter(
     (f) => f.sectorId === sectorId && !f.movingToSectorId && f.faction === playerFaction
   );
-  const oldEnemyFleet = state.fleets.find(
+  const oldEnemyFleets = state.fleets.filter(
     (f) => f.sectorId === sectorId && !f.movingToSectorId && f.faction === enemyFaction
   );
-  const pOldAdmIds = oldPlayerFleet ? getFleetAdmiralIds(oldPlayerFleet) : [];
-  const eOldAdmIds = oldEnemyFleet ? getFleetAdmiralIds(oldEnemyFleet) : [];
+  const pOldAdmIds = Array.from(new Set(oldPlayerFleets.flatMap((f) => getFleetAdmiralIds(f))));
+  const eOldAdmIds = Array.from(new Set(oldEnemyFleets.flatMap((f) => getFleetAdmiralIds(f))));
 
   state.fleets = state.fleets.filter(
     (f) => !(f.sectorId === sectorId && !f.movingToSectorId && (f.faction === playerFaction || f.faction === enemyFaction))
@@ -2638,7 +2845,7 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
   const pSurvAdms = resolveSurvivingAdmirals(playerFaction, pOldAdmIds, summary.survivingPlayerShips);
   const eSurvAdms = resolveSurvivingAdmirals(enemyFaction, eOldAdmIds, summary.survivingEnemyShips);
 
-  const pWasDelegated = Boolean(oldPlayerFleet?.delegated && pSurvAdms.length > 0);
+  const pWasDelegated = oldPlayerFleets.length > 0 && oldPlayerFleets.every((f) => f.delegated) && pSurvAdms.length > 0;
   if (summary.survivingPlayerShips.length > 0) {
     state.fleets.push({
       id: uid('flt_p'),

@@ -15,8 +15,10 @@ import {
   Shield,
   ShieldAlert,
   ShieldOff,
+  SkipForward,
   SlidersHorizontal,
   Users,
+  Video,
   X,
   Zap,
 } from 'lucide-react';
@@ -29,7 +31,7 @@ import type {
   SubsystemTargetPriority,
 } from '../data/types';
 import { BATTLE_CONFIG } from '../data/battleConfig';
-import type { KillCamHudState } from '../render3d/BattleRenderer3D';
+import type { DirectorHudState, KillCamHudState } from '../render3d/BattleRenderer3D';
 import { UNITS } from '../data/units';
 import { WEAPONS, getWeaponTag } from '../data/weapons';
 import { renderShipPreview } from '../render/shipSprites';
@@ -105,6 +107,7 @@ export interface BattleHUDSnapshot {
   autoResolveRatio?: number;
   autoResolveCooldownRemaining?: number;
   killCam?: KillCamHudState | null;
+  director?: DirectorHudState | null;
   isSkirmishLoadoutBattle?: boolean;
   skirmishLoadout?: string[];
   captureZones?: CaptureZone[];
@@ -147,6 +150,8 @@ interface BattleHUDProps {
   onToggleTouchDragMode?: () => void;
   onSelectAllUnits?: () => void;
   onSelectOnScreen?: () => void;
+  onToggleDirector?: () => void;
+  onCycleDirectorNext?: () => void;
 }
 
 function UnitInfoPortrait({ unitId }: { unitId: string }) {
@@ -210,6 +215,8 @@ export function BattleHUD({
   onToggleTouchDragMode,
   onSelectAllUnits,
   onSelectOnScreen,
+  onToggleDirector,
+  onCycleDirectorNext,
 }: BattleHUDProps) {
   const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 768;
   const [feedExpanded, setFeedExpanded] = useState(!isCompactViewport);
@@ -449,37 +456,92 @@ export function BattleHUD({
           )}
         </div>
 
-        {/* Top-center Skirmish 3-Zone Capture Strip */}
-        {snap.captureZones && snap.captureZones.length > 0 && (
-          <div
-            data-testid="capture-zones-hud"
-            className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-3 py-1.5 flex items-center gap-2 pointer-events-auto shrink-0`}
-          >
-            {snap.captureZones.map((z) => {
-              const isAllied = z.owner === playerFaction;
-              const isEnemy = z.owner === snap.enemyFaction;
-              const tone = z.contested
-                ? 'border-amber-400/80 bg-amber-950/60 text-amber-200'
-                : isAllied
-                  ? 'border-sky-400/80 bg-sky-950/70 text-sky-200'
-                  : isEnemy
-                    ? 'border-red-400/80 bg-red-950/65 text-red-200'
-                    : 'border-slate-600/80 bg-slate-900/75 text-slate-300';
-              return (
-                <div
-                  key={z.id}
-                  title={`${z.label}: ${z.contested ? 'Contested' : z.owner ? (isAllied ? 'Allied (+7.5 cr/s)' : 'Hostile') : 'Neutral'} (${Math.round(Math.abs(z.progress))}%)`}
-                  className={`px-2 py-0.5 text-[10px] font-mono-hud font-bold border flex items-center gap-1.5 ${tone}`}
+        {/* Top-center Skirmish Capture Strip & Cinematic Auto-Director Banner */}
+        <div className="flex flex-col items-center gap-1.5 shrink-0">
+          {snap.captureZones && snap.captureZones.length > 0 && (
+            <div
+              data-testid="capture-zones-hud"
+              className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-3 py-1.5 flex items-center gap-2 pointer-events-auto shrink-0`}
+            >
+              {snap.captureZones.map((z) => {
+                const isAllied = z.owner === playerFaction;
+                const isEnemy = z.owner === snap.enemyFaction;
+                const tone = z.contested
+                  ? 'border-amber-400/80 bg-amber-950/60 text-amber-200'
+                  : isAllied
+                    ? 'border-sky-400/80 bg-sky-950/70 text-sky-200'
+                    : isEnemy
+                      ? 'border-red-400/80 bg-red-950/65 text-red-200'
+                      : 'border-slate-600/80 bg-slate-900/75 text-slate-300';
+                return (
+                  <div
+                    key={z.id}
+                    title={`${z.label}: ${z.contested ? 'Contested' : z.owner ? (isAllied ? 'Allied (+7.5 cr/s)' : 'Hostile') : 'Neutral'} (${Math.round(Math.abs(z.progress))}%)`}
+                    className={`px-2 py-0.5 text-[10px] font-mono-hud font-bold border flex items-center gap-1.5 ${tone}`}
+                  >
+                    <span>{z.label[0]}</span>
+                    <span className="text-[9px] font-normal opacity-90">
+                      {z.contested ? '!' : `${Math.round(Math.abs(z.progress))}%`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {snap.director?.active && !killCamActive && (
+            <div
+              data-testid="cinematic-director-banner"
+              className={`hud-panel hud-scan-panel ${scanClass} px-3 py-1 bg-[#050911]/92 border border-sky-500/60 flex items-center gap-2.5 pointer-events-auto max-w-[calc(100vw-24px)]`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  snap.director.status === 'combat' ? 'bg-emerald-400 animate-pulse' : 'bg-sky-400'
+                }`}
+              />
+              <span className="text-[10px] font-mono-hud uppercase tracking-[0.18em] text-sky-300 font-semibold shrink-0">
+                Auto-Director
+              </span>
+              <span className="text-[11px] text-slate-100 font-medium truncate max-w-[240px] sm:max-w-[340px]">
+                {snap.director.engagementLabel}
+              </span>
+              {onCycleDirectorNext && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="director-next-btn"
+                  title="Glide to next active capital engagement"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    audio.playUiClick(680);
+                    onCycleDirectorNext();
+                  }}
+                  className="px-1.5 py-0.5 text-[10px] font-mono-hud uppercase tracking-wider border border-slate-600/80 bg-slate-900/90 text-slate-200 hover:border-sky-400 hover:text-white cursor-pointer flex items-center gap-1 shrink-0"
                 >
-                  <span>{z.label[0]}</span>
-                  <span className="text-[9px] font-normal opacity-90">
-                    {z.contested ? '!' : `${Math.round(Math.abs(z.progress))}%`}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                  <SkipForward className="w-3 h-3" />
+                  <span>Next</span>
+                </button>
+              )}
+              {onToggleDirector && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="director-exit-btn"
+                  aria-label="Exit Auto-Director"
+                  title="Exit Auto-Director (C or move camera)"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    audio.playUiClick(520);
+                    onToggleDirector();
+                  }}
+                  className="p-0.5 text-slate-400 hover:text-white border border-transparent hover:border-slate-600 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Top-right utility, speed controls, & Live Combat Feed */}
         <div className="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-end justify-between gap-1.5 md:gap-2">
@@ -550,6 +612,29 @@ export function BattleHUD({
               </>
             )}
             <div className="h-4 w-px bg-slate-700/70 mx-0.5" />
+            {onToggleDirector && (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-pressed={Boolean(snap.director?.active)}
+                data-testid="toggle-cinematic-director-btn"
+                title="Cinematic Auto-Director Camera (C) — smoothly glides between active capital ship engagements"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  audio.playUiClick(snap.director?.active ? 520 : 720);
+                  onToggleDirector();
+                }}
+                className={`px-2 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1 border cursor-pointer whitespace-nowrap transition-colors ${
+                  snap.director?.active
+                    ? 'bg-sky-700/80 border-sky-300 text-white font-semibold'
+                    : 'border-transparent text-slate-300 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <Video className="w-3.5 h-3.5" />
+                <span>Director</span>
+                <span className="hidden xl:inline text-[9px] font-mono-hud opacity-75">[C]</span>
+              </button>
+            )}
             <span className="hidden 2xl:inline px-1.5 text-[10px] font-mono-hud text-slate-400 whitespace-nowrap">
               F Screen · G All · T Target
             </span>
@@ -558,7 +643,7 @@ export function BattleHUD({
               tabIndex={-1}
               data-testid="open-pause-menu-btn"
               aria-label="Open pause menu"
-              title="Menu · Hotkeys: F Screen · G All · T Target"
+              title="Menu · Hotkeys: C Auto-Director · F Screen · G All · T Target"
               onClick={(e) => {
                 e.currentTarget.blur();
                 audio.playUiClick();

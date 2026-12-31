@@ -47,6 +47,14 @@ import {
   getSpacePaletteForSector,
   type SpaceBackdropPalette,
 } from './spaceBackdrop';
+import {
+  createDirectorState,
+  stepCinematicDirector,
+  type DirectorHudState,
+  type DirectorState,
+} from './cinematicDirector';
+
+export type { DirectorHudState };
 
 interface DragRect {
   x1: number;
@@ -215,6 +223,11 @@ export class BattleRenderer3D {
   private killCamEnabled: boolean;
   private killCamShot: KillCamShot | null = null;
   private triggeredKillIds = new Set<number>();
+  // Cinematic Auto-Director camera mode (glides between active capital engagements)
+  private directorEnabled = false;
+  private directorState: DirectorState = createDirectorState();
+  private directorHud: DirectorHudState | null = null;
+  private directorForceNext = false;
   private portraitImgCache = new Map<string, HTMLImageElement>();
 
   private skyDome: THREE.Mesh | null = null;
@@ -844,6 +857,54 @@ export class BattleRenderer3D {
     return this.killCamShot !== null;
   }
 
+  public setDirectorEnabled(on: boolean): void {
+    if (this.directorEnabled === on) return;
+    this.directorEnabled = on;
+    if (on) {
+      if (this.isTopDown) {
+        this.isTopDown = false;
+        this.pitch = this.savedPitch;
+        this.yaw = this.savedYaw;
+      }
+      this.directorState = createDirectorState(this.targetX, this.targetZ);
+      this.directorHud = {
+        active: true,
+        primaryShipId: null,
+        primaryName: '',
+        engagementLabel: 'Acquiring Capital Engagements…',
+        status: 'standby',
+      };
+      this.directorForceNext = false;
+    } else {
+      this.directorHud = null;
+      this.directorForceNext = false;
+    }
+  }
+
+  public isDirectorEnabled(): boolean {
+    return this.directorEnabled;
+  }
+
+  public cycleDirectorNext(): void {
+    if (!this.directorEnabled) {
+      this.setDirectorEnabled(true);
+    }
+    this.directorForceNext = true;
+  }
+
+  public getDirectorHudState(): DirectorHudState | null {
+    if (!this.directorEnabled) return null;
+    return (
+      this.directorHud ?? {
+        active: true,
+        primaryShipId: null,
+        primaryName: '',
+        engagementLabel: 'Acquiring Capital Engagements…',
+        status: 'standby',
+      }
+    );
+  }
+
   public getKillCamHudState(): KillCamHudState | null {
     const shot = this.killCamShot;
     if (!shot) return null;
@@ -1393,6 +1454,10 @@ export class BattleRenderer3D {
     }
     this.killCamShot = null;
     this.triggeredKillIds.clear();
+    this.directorEnabled = false;
+    this.directorState = createDirectorState();
+    this.directorHud = null;
+    this.directorForceNext = false;
   }
 
   private getOrCreateFighterPool(unitId: string, faction: FactionId): FighterPool {
@@ -1527,7 +1592,18 @@ export class BattleRenderer3D {
       }
 
       if (shot.elapsed >= shot.duration) {
-        this.cancelKillCam();
+        if (this.directorEnabled) {
+          // Hand off directly from Kill-Cam's final position so Auto-Director glides smoothly to next clash
+          this.targetX = Math.max(80, Math.min(this.arenaW - 80, shot.x));
+          this.targetZ = Math.max(80, Math.min(this.arenaH - 80, shot.z));
+          this.distance = shot.targetDist;
+          this.pitch = shot.targetPitch;
+          this.yaw = -shot.angle + Math.PI * 0.5 + shot.targetYawOffset + shot.elapsed * 0.24;
+          this.isTopDown = false;
+          this.killCamShot = null;
+        } else {
+          this.cancelKillCam();
+        }
         this.updateCameraTransform(shakeX, shakeY);
       } else {
         const inTime = 0.62;
@@ -1565,6 +1641,39 @@ export class BattleRenderer3D {
         this.camera.lookAt(lookX, lookY + 4 * blend, lookZ);
       }
     } else {
+      if (!sim.isDemo && this.directorEnabled) {
+        const dirRes = stepCinematicDirector(
+          this.directorState,
+          {
+            targetX: this.targetX,
+            targetZ: this.targetZ,
+            distance: this.distance,
+            pitch: this.pitch,
+            yaw: this.yaw,
+          },
+          {
+            ships: sim.ships,
+            worldW: sim.worldW,
+            worldH: sim.worldH,
+            playerFaction: sim.playerFaction,
+            revealAll: sim.revealAll,
+            areFactionsHostile: (a, b) => sim.areFactionsHostile(a, b),
+            isShipVisible: (ship) => sim.isShipVisibleToFaction(ship, sim.playerFaction),
+          },
+          safeDt,
+          { forceNext: this.directorForceNext },
+        );
+        this.directorForceNext = false;
+        this.targetX = dirRes.pose.targetX;
+        this.targetZ = dirRes.pose.targetZ;
+        this.distance = dirRes.pose.distance;
+        this.pitch = dirRes.pose.pitch;
+        this.yaw = dirRes.pose.yaw;
+        this.savedPitch = dirRes.pose.pitch;
+        this.savedYaw = dirRes.pose.yaw;
+        this.isTopDown = false;
+        this.directorHud = dirRes.hud;
+      }
       this.updateCameraTransform(shakeX, shakeY);
     }
 
@@ -2282,52 +2391,52 @@ export class BattleRenderer3D {
 
       if (vClass === 'slug') {
         const isFlak = w?.kind === 'flak';
-        this.dummy.scale.set(isFlak ? 0.95 : 1.25 * sc, isFlak ? 1.15 : 0.72, isFlak ? 1.15 : 0.72);
+        this.dummy.scale.set(isFlak ? 1.1 : 1.55 * sc, isFlak ? 1.25 : 0.82, isFlak ? 1.25 : 0.82);
         this.dummy.updateMatrix();
         this.projSlugMesh.setMatrixAt(slugIdx, this.dummy.matrix);
-        this.tmpColor.multiplyScalar(1.48);
+        this.tmpColor.multiplyScalar(1.82);
         this.projSlugMesh.setColorAt(slugIdx, this.tmpColor);
         slugIdx++;
       } else if (vClass === 'rail_slug') {
-        this.dummy.scale.set(2.35 * sc, 1.08, 1.08);
+        this.dummy.scale.set(2.75 * sc, 1.18, 1.18);
         this.dummy.updateMatrix();
         this.projSlugMesh.setMatrixAt(slugIdx, this.dummy.matrix);
-        this.tmpColor.lerp(this._whiteColor, 0.35).multiplyScalar(1.75);
+        this.tmpColor.lerp(this._whiteColor, 0.35).multiplyScalar(2.0);
         this.projSlugMesh.setColorAt(slugIdx, this.tmpColor);
         slugIdx++;
       } else if (vClass === 'missile') {
-        this.dummy.scale.set(sc * 1.1, sc * 1.1, sc * 1.1);
+        this.dummy.scale.set(sc * 1.16, sc * 1.16, sc * 1.16);
         this.dummy.updateMatrix();
         this.projMissileMesh.setMatrixAt(missileIdx, this.dummy.matrix);
-        this.tmpColor.multiplyScalar(1.28);
+        this.tmpColor.multiplyScalar(1.52);
         this.projMissileMesh.setColorAt(missileIdx, this.tmpColor);
         missileIdx++;
       } else if (vClass === 'torpedo') {
-        this.dummy.scale.set(sc * 1.18, sc * 1.18, sc * 1.18);
+        this.dummy.scale.set(sc * 1.24, sc * 1.24, sc * 1.24);
         this.dummy.updateMatrix();
         this.projTorpedoMesh.setMatrixAt(torpedoIdx, this.dummy.matrix);
-        this.tmpColor.multiplyScalar(1.42);
+        this.tmpColor.multiplyScalar(1.65);
         this.projTorpedoMesh.setColorAt(torpedoIdx, this.tmpColor);
         torpedoIdx++;
       } else if (vClass === 'bomb_orb' || vClass === 'emp_orb') {
-        const os = (vClass === 'bomb_orb' ? 1.25 : 0.95) * sc * (0.9 + 0.16 * pulsePhase);
+        const os = (vClass === 'bomb_orb' ? 1.3 : 1.02) * sc * (0.92 + 0.16 * pulsePhase);
         this.dummy.scale.set(os, os, os);
         this.dummy.updateMatrix();
         this.projOrbMesh.setMatrixAt(orbIdx, this.dummy.matrix);
-        this.tmpColor.multiplyScalar(1.52);
+        this.tmpColor.multiplyScalar(1.78);
         this.projOrbMesh.setColorAt(orbIdx, this.tmpColor);
         orbIdx++;
       } else {
         const isPlasma = w?.kind === 'plasma';
         const isEnergy = w?.kind === 'energy';
         this.dummy.scale.set(
-          isEnergy ? sc * 1.65 : isPlasma ? sc * 1.22 : sc * 1.48,
-          isPlasma ? sc * 0.95 : sc * 0.65,
-          isPlasma ? sc * 0.95 : sc * 0.65
+          isEnergy ? sc * 1.92 : isPlasma ? sc * 1.38 : sc * 1.72,
+          isPlasma ? sc * 1.05 : sc * 0.74,
+          isPlasma ? sc * 1.05 : sc * 0.74
         );
         this.dummy.updateMatrix();
         this.projMesh.setMatrixAt(boltIdx, this.dummy.matrix);
-        this.tmpColor.multiplyScalar(1.45);
+        this.tmpColor.multiplyScalar(1.85);
         this.projMesh.setColorAt(boltIdx, this.tmpColor);
         boltIdx++;
       }
@@ -2475,19 +2584,19 @@ export class BattleRenderer3D {
       this.dummy.scale.set(len, rad, rad);
       this.dummy.updateMatrix();
       this.beamMesh.setMatrixAt(beamIdx, this.dummy.matrix);
-      const op = Math.min(1, fade * (b.kind === 'shield_tether' || b.kind === 'repair_beam' ? 0.62 : 1.0));
-      this.tmpColor.set(b.color).multiplyScalar(1.62 * op);
+      const op = Math.min(1, fade * (b.kind === 'shield_tether' || b.kind === 'repair_beam' ? 0.66 : 1.0));
+      this.tmpColor.set(b.color).multiplyScalar(1.85 * op);
       this.beamMesh.setColorAt(beamIdx, this.tmpColor);
       beamIdx++;
 
       if (b.kind === 'supercannon' || b.kind === 'ion_lance' || b.kind === 'laser_beam') {
-        const coreRad = Math.max(0.55, b.width * 0.38 * (0.45 + fade * 0.65));
+        const coreRad = Math.max(0.6, b.width * 0.4 * (0.45 + fade * 0.65));
         this.dummy.position.set(mx, 6.2, mz);
         this.dummy.scale.set(len, coreRad, coreRad);
         this.dummy.updateMatrix();
         this.beamCoreMesh.setMatrixAt(coreIdx, this.dummy.matrix);
-        const coreOp = Math.min(1, fade * 1.18);
-        this.tmpColor.setScalar(2.15 * coreOp);
+        const coreOp = Math.min(1, fade * 1.22);
+        this.tmpColor.setScalar(2.35 * coreOp);
         this.beamCoreMesh.setColorAt(coreIdx, this.tmpColor);
         coreIdx++;
       }

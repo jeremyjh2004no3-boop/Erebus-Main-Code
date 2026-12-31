@@ -531,3 +531,166 @@ test('fleets cap at 5 Admirals and Military Academy is required outside Home Bas
   assert.ok(err && /5 Admirals/i.test(err));
   assert.ok((f1.admiralIds?.length ?? 0) <= MAX_ADMIRALS_PER_FLEET);
 });
+
+test('stepCampaign advances even 50/50 AI vs AI battles to resolution without stalling', () => {
+  const c = createInitialCampaign('thanaric', 'normal');
+  const battleSector = SECTOR_BY_ID['xyntaria_prime'].neighbors[0];
+  const fA = c.fleets.find((f) => f.faction === 'xyntaria')!;
+  const fB = c.fleets.find((f) => f.faction === 'vanati')!;
+  // Make both fleets identical composition so initial power is a dead-even 50% / 50% tie
+  fA.ships = [
+    { id: 't_a1', unitId: 'swift', hullRatio: 1, armorRatio: 1, shieldRatio: 1, subsystemEngine: 100, subsystemWeapon: 100 },
+    { id: 't_a2', unitId: 'sentry', hullRatio: 1, armorRatio: 1, shieldRatio: 1, subsystemEngine: 100, subsystemWeapon: 100 },
+  ];
+  fB.ships = [
+    { id: 't_b1', unitId: 'swift', hullRatio: 1, armorRatio: 1, shieldRatio: 1, subsystemEngine: 100, subsystemWeapon: 100 },
+    { id: 't_b2', unitId: 'sentry', hullRatio: 1, armorRatio: 1, shieldRatio: 1, subsystemEngine: 100, subsystemWeapon: 100 },
+  ];
+  fA.admiralId = null;
+  fA.admiralIds = [];
+  fB.admiralId = null;
+  fB.admiralIds = [];
+  fA.sectorId = battleSector;
+  fB.sectorId = battleSector;
+  fA.movingToSectorId = null;
+  fB.movingToSectorId = null;
+
+  // Step campaign once -> spawns active AI battle
+  stepCampaign(c, 1.0);
+  assert.equal(c.activeAiBattles?.length, 1);
+  const startProg = c.activeAiBattles![0].progress;
+  assert.equal(startProg, 50);
+
+  // Subsequent campaign ticks must break the 50/50 tie and progress % cleanly
+  for (let i = 0; i < 6; i++) stepCampaign(c, 1.5);
+  if ((c.activeAiBattles?.length ?? 0) > 0) {
+    assert.ok(c.activeAiBattles![0].progress > 50, `Expected progress > 50%, got ${c.activeAiBattles![0].progress}%`);
+  }
+
+  for (let i = 0; i < 60 && (c.activeAiBattles?.length ?? 0) > 0; i++) {
+    stepCampaign(c, 1.0);
+  }
+  assert.equal(c.activeAiBattles?.length ?? 0, 0, '50/50 AI vs AI battle must conclude rather than stall forever');
+});
+
+test('StrategicAI keeps operating after losing homeworld and Delegated AI prioritizes stability/repairs before faraway captures', () => {
+  // 1. StrategicAI resilience after homeworld falls
+  const c1 = createInitialCampaign('thanaric', 'normal');
+  const altSec = SECTOR_BY_ID['vanati_prime'].neighbors[0];
+  c1.sectors['vanati_prime'].owner = 'thanaric';
+  c1.sectors['vanati_prime'].hasBase = false;
+  c1.sectors[altSec].owner = 'vanati';
+  c1.sectors[altSec].structures = ['orbital_shipyard'];
+  c1.credits.vanati = 1200;
+  c1.alloys.vanati = 400;
+  const vFleet = c1.fleets.find((f) => f.faction === 'vanati')!;
+  vFleet.sectorId = altSec;
+  vFleet.movingToSectorId = null;
+
+  const sAI = new StrategicAI();
+  sAI.update(c1, 5.0, 'vanati');
+  assert.notEqual(sAI.getDebugInfo().summary, 'Initializing command evaluation');
+
+  // 2. Delegated AI holds to repair battered fleet at dock rather than charging away
+  const c2 = createInitialCampaign('thanaric', 'normal');
+  const pFleet = c2.fleets.find((f) => f.faction === 'thanaric')!;
+  pFleet.delegated = true;
+  pFleet.movingToSectorId = null;
+  for (const m of MOONS) {
+    if (m.parentSectorId === 'thanaric_prime') c2.moons[m.id].owner = 'thanaric';
+  }
+  for (const s of pFleet.ships) s.hullRatio = 0.4;
+  const dAI = new StrategicAI();
+  dAI.updateDelegatedFriendlyFleets(c2, 5.0);
+  assert.equal(pFleet.movingToSectorId, null, 'Battered delegated fleet must stay at repair dock before campaigning');
+
+  // 3. Delegated AI stabilizes frontier unrest & partial capture rather than abandoning border
+  const borderSec = SECTOR_BY_ID['thanaric_prime'].neighbors[0];
+  c2.sectors[borderSec].owner = 'thanaric';
+  c2.sectors[borderSec].hasBase = false;
+  c2.sectors[borderSec].captureProgress = 25;
+  pFleet.sectorId = borderSec;
+  for (const s of pFleet.ships) s.hullRatio = 1;
+  for (const m of MOONS) {
+    if (m.parentSectorId === borderSec) {
+      c2.moons[m.id].owner = 'thanaric';
+      c2.moons[m.id].unrestTimer = 25;
+    }
+  }
+  dAI.updateDelegatedFriendlyFleets(c2, 5.0);
+  assert.equal(pFleet.movingToSectorId, null, 'Delegated fleet must stabilize frontier unrest/capture before advancing');
+  assert.equal(pFleet.blockading, true, 'Stabilizing delegated fleet should engage border blockade');
+});
+
+test('siege reinforcement pools use valid faction unit IDs and 3-way battles reconcile fleet casualties', async () => {
+  const { buildBattleForSector, buildThreeWayBattle, applyBattleResultToCampaign } = await import('./campaign');
+  const { UNITS } = await import('../data/units');
+  const { FACTION_IDS } = await import('../data/factions');
+
+  for (const pf of FACTION_IDS) {
+    const c = createInitialCampaign(pf, 'normal');
+    const secId = `${pf}_prime`;
+    const enemy = FACTION_IDS.find((f) => f !== pf)!;
+    const eFleet = c.fleets.find((f) => f.faction === enemy)!;
+    eFleet.sectorId = secId;
+    eFleet.movingToSectorId = null;
+    const sim = buildBattleForSector(c, secId);
+    for (const fac of [pf, enemy]) {
+      for (const uid of sim.reinforcementPool[fac]) {
+        assert.ok(UNITS[uid], `Invalid siege reinforcement unitId "${uid}" for faction ${fac}`);
+      }
+    }
+  }
+
+  // Verify 3-way intervention reconciles casualties for all participating factions
+  const c3 = createInitialCampaign('thanaric', 'normal');
+  const targetSec = SECTOR_BY_ID['thanaric_prime'].neighbors[0];
+  const fX = c3.fleets.find((f) => f.faction === 'xyntaria')!;
+  const fV = c3.fleets.find((f) => f.faction === 'vanati')!;
+  const fT = c3.fleets.find((f) => f.faction === 'thanaric')!;
+  fX.sectorId = targetSec;
+  fV.sectorId = targetSec;
+  fT.sectorId = targetSec;
+  fX.movingToSectorId = null;
+  fV.movingToSectorId = null;
+  fT.movingToSectorId = null;
+  const xInitCount = fX.ships.length;
+
+  c3.pendingBattleKind = 'three_way';
+  c3.pendingBattleSectorId = targetSec;
+  c3.pendingBattleEnemyFaction = 'xyntaria';
+  c3.pendingBattleFleetIds = [fX.id, fV.id];
+  const sim3 = buildThreeWayBattle(c3, {
+    id: 'aib_3w',
+    kind: 'sector',
+    sectorId: targetSec,
+    label: SECTOR_BY_ID[targetSec].name,
+    factionA: 'xyntaria',
+    factionB: 'vanati',
+    fleetIdA: fX.id,
+    fleetIdB: fV.id,
+    initialPowerA: 100,
+    initialPowerB: 100,
+    currentPowerA: 100,
+    currentPowerB: 100,
+    progress: 50,
+    durationSec: 30,
+    elapsedSec: 0,
+    hasPlayerSide: false,
+  });
+  // Destroy all Vanati ships and all but 1 Xyntaria ship
+  sim3.ships = sim3.ships.filter((s) => {
+    if (s.faction === 'vanati') return false;
+    if (s.faction === 'xyntaria') return s.id === sim3.ships.find((x) => x.faction === 'xyntaria')?.id;
+    return true;
+  });
+  sim3.winner = 'thanaric';
+  const sum = sim3.getSummary()!;
+  applyBattleResultToCampaign(c3, targetSec, sum);
+
+  assert.equal(c3.sectors[targetSec].owner, 'thanaric');
+  assert.equal(c3.fleets.some((f) => f.faction === 'vanati' && f.sectorId === targetSec), false, 'Wiped 3-way rival must be removed');
+  const survX = c3.fleets.find((f) => f.faction === 'xyntaria' && f.sectorId === targetSec);
+  assert.ok(survX && survX.ships.length < xInitCount, '3-way survivor must take recorded losses');
+});
+

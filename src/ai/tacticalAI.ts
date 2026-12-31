@@ -2,6 +2,7 @@ import type { BattleSimulation, ShipEntity } from '../engine/simulation';
 import type { FormationType, FactionId } from '../data/types';
 import { UNITS } from '../data/units';
 import { WEAPONS } from '../data/weapons';
+import { isAntiFighterWeapon } from '../engine/rules';
 
 const DEFAULT_MAX_ACTIVE_WARSHIPS = 20;
 
@@ -109,7 +110,7 @@ export function getShipMaxCombatRange(unitId: string): number {
   let maxRange = 0;
   for (let i = 0; i < def.hardpoints.length; i++) {
     const w = WEAPONS[def.hardpoints[i].weaponId];
-    if (w && w.kind !== 'pointDefense' && w.kind !== 'flak' && w.range > maxRange) {
+    if (w && !isAntiFighterWeapon(w) && w.range > maxRange) {
       maxRange = w.range;
     }
   }
@@ -783,19 +784,19 @@ export function computeLayeredFormationAssignments(params: {
     });
   }
 
-  // Deep Rear: Carriers hold well behind artillery, spread laterally, and actively kite if threatened
+  // Deep Rear: Carriers hold deep standoff well behind artillery, spread laterally, and actively kite approaching threats
   const carSorted = [...carriers].sort((a, b) => a.id - b.id);
   for (let i = 0; i < carSorted.length; i++) {
     const sh = carSorted[i];
     const lat = (i - (carSorted.length - 1) * 0.5) * 345;
-    const back = 700 + (i % 2) * 120;
+    const back = 960 + (i % 2) * 160;
     let tx = clampCoord(stageX - fwdX * back + perpX * lat, margin, worldW - margin);
     let ty = clampCoord(stageY - fwdY * back + perpY * lat, margin, worldH - margin);
     if (sh.x !== undefined && sh.y !== undefined) {
       const threatNear = findNearestHostile(sh.x, sh.y);
-      if (threatNear && threatNear.dist < 580 && threatNear.dist > 1) {
-        tx = clampCoord(sh.x + (threatNear.dx / threatNear.dist) * 520 + perpX * ((i % 2 === 0 ? -1 : 1) * 120), margin, worldW - margin);
-        ty = clampCoord(sh.y + (threatNear.dy / threatNear.dist) * 520 + perpY * ((i % 2 === 0 ? -1 : 1) * 120), margin, worldH - margin);
+      if (threatNear && threatNear.dist < 820 && threatNear.dist > 1) {
+        tx = clampCoord(sh.x + (threatNear.dx / threatNear.dist) * 620 + perpX * ((i % 2 === 0 ? -1 : 1) * 140), margin, worldW - margin);
+        ty = clampCoord(sh.y + (threatNear.dy / threatNear.dist) * 620 + perpY * ((i % 2 === 0 ? -1 : 1) * 140), margin, worldH - margin);
       }
     }
     out.set(sh.id, {
@@ -947,7 +948,7 @@ export function chooseSkirmishReinforcement(input: SkirmishReinforcementInput): 
     const role = classifyTacticalRole(uid, maxRange, maxDur);
     const hasAntiAir = def.hardpoints.some((hp) => {
       const w = WEAPONS[hp.weaponId];
-      return w && (w.kind === 'pointDefense' || w.kind === 'flak');
+      return w && isAntiFighterWeapon(w);
     });
 
     let score = def.threatRating * 1.15;

@@ -1529,6 +1529,10 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                     <span className="font-mono text-white bg-slate-800 px-1.5 py-0.5 rounded mr-1.5">Space</span> Pause /
                     Resume battle clock
                   </li>
+                  <li>
+                    <span className="font-mono text-white bg-slate-800 px-1.5 py-0.5 rounded mr-1.5">C</span> Toggle
+                    Cinematic Auto-Director camera
+                  </li>
                 </ul>
               </div>
               <div className="rounded-lg border border-slate-800 bg-[#0f1625]/70 p-4 space-y-2">

@@ -109,6 +109,7 @@ const EMPTY_HUD: BattleHUDSnapshot = {
   playerMorale: 100,
   playerAdmiralAlive: false,
   killCam: null,
+  director: null,
   playerReserveCount: 0,
   enemyReserveCount: 0,
   rearWaveTimer: 0,
@@ -601,6 +602,7 @@ export default function App() {
       playerMorale: Math.round(sim.morale[sim.playerFaction] ?? 100),
       playerAdmiralAlive,
       killCam: renderer3dRef.current?.getKillCamHudState() ?? null,
+      director: renderer3dRef.current?.getDirectorHudState() ?? null,
       isSkirmishLoadoutBattle: sim.isSkirmishLoadoutBattle,
       skirmishLoadout: sim.skirmishLoadouts[sim.playerFaction] ?? [],
       captureZones: sim.captureZones.map((z) => ({ ...z })),
@@ -1230,6 +1232,10 @@ export default function App() {
           }
           if (rDelta !== 0 || fDelta !== 0) {
             if (r3d.isKillCamActive()) r3d.cancelKillCam();
+            if (r3d.isDirectorEnabled()) {
+              r3d.setDirectorEnabled(false);
+              pushHudSnapshot(sim);
+            }
             r3d.panByScreenAxes(rDelta, fDelta);
           }
           cameraMoved = r3d.targetX !== prevX || r3d.targetZ !== prevZ;
@@ -1256,6 +1262,7 @@ export default function App() {
         }
 
         const killCamActive = curScreen === 'battle' && r3d.isKillCamActive();
+        const directorActive = curScreen === 'battle' && r3d.isDirectorEnabled();
         const simDt = rawDt * (killCamActive ? r3d.getKillCamTimeScale() : 1);
         if (curScreen === 'battle') {
           tacticalAIRef.current.update(sim, simDt);
@@ -1266,6 +1273,7 @@ export default function App() {
           curScreen === 'title' ||
           !sim.paused ||
           killCamActive ||
+          directorActive ||
           dirtyRef.current ||
           cameraMoved ||
           Boolean(dragRef.current?.active) ||
@@ -1479,6 +1487,40 @@ export default function App() {
           dirtyRef.current = true;
           pushHudSnapshot(sim);
         }
+      } else if (
+        !pauseMenuOpenRef.current &&
+        (e.code === 'KeyW' ||
+          e.code === 'KeyA' ||
+          e.code === 'KeyS' ||
+          e.code === 'KeyD' ||
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown' ||
+          e.code === 'ArrowLeft' ||
+          e.code === 'ArrowRight')
+      ) {
+        if (renderer3dRef.current) {
+          let changed = false;
+          if (renderer3dRef.current.isKillCamActive()) {
+            renderer3dRef.current.cancelKillCam();
+            changed = true;
+          }
+          if (renderer3dRef.current.isDirectorEnabled()) {
+            renderer3dRef.current.setDirectorEnabled(false);
+            changed = true;
+          }
+          if (changed) {
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }
+        }
+      } else if (e.code === 'KeyC') {
+        if (renderer3dRef.current && !pauseMenuOpenRef.current) {
+          const next = !renderer3dRef.current.isDirectorEnabled();
+          renderer3dRef.current.setDirectorEnabled(next);
+          if (next) setIsTopDown(false);
+          dirtyRef.current = true;
+          pushHudSnapshot(sim);
+        }
       } else if (e.code === 'KeyT') {
         const order: SubsystemTargetPriority[] = ['balanced', 'engines', 'shields', 'weapons'];
         const cur = sim.getActiveTargetPriority();
@@ -1656,6 +1698,10 @@ export default function App() {
         const oy = gs.invertOrbitY ? -1 : 1;
         const sens = gs.cameraOrbitSensitivity;
         renderer3dRef.current.cancelKillCam();
+        if (renderer3dRef.current.isDirectorEnabled()) {
+          renderer3dRef.current.setDirectorEnabled(false);
+          if (simRef.current) pushHudSnapshot(simRef.current);
+        }
         renderer3dRef.current.rotateBy(dx * 0.006 * sens * ox, dy * 0.005 * sens * oy);
         setIsTopDown(false);
         dirtyRef.current = true;
@@ -1709,6 +1755,10 @@ export default function App() {
   const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (screen !== 'battle' || !renderer3dRef.current) return;
     renderer3dRef.current.cancelKillCam();
+    if (renderer3dRef.current.isDirectorEnabled()) {
+      renderer3dRef.current.setDirectorEnabled(false);
+      if (simRef.current) pushHudSnapshot(simRef.current);
+    }
     const norm = Math.max(0.45, Math.min(2.4, Math.abs(e.deltaY) / 100));
     const step = 0.22 * scrollSensitivity * norm;
     const zoomOut = gameSettingsRef.current.invertZoom ? e.deltaY < 0 : e.deltaY > 0;
@@ -1772,6 +1822,10 @@ export default function App() {
         dirtyRef.current = true;
       } else if (tg.moved) {
         r3d.cancelKillCam();
+        if (r3d.isDirectorEnabled()) {
+          r3d.setDirectorEnabled(false);
+          if (simRef.current) pushHudSnapshot(simRef.current);
+        }
         const panScale = Math.max(0.7, r3d.distance / Math.max(420, window.innerHeight)) * gameSettingsRef.current.cameraPanSpeed;
         r3d.panByScreenAxes(-dx * panScale, dy * panScale);
         dirtyRef.current = true;
@@ -1793,6 +1847,10 @@ export default function App() {
       }
 
       r3d.cancelKillCam();
+      if (r3d.isDirectorEnabled()) {
+        r3d.setDirectorEnabled(false);
+        if (simRef.current) pushHudSnapshot(simRef.current);
+      }
       const zoomRatio = tg.prevDist / dist;
       if (Number.isFinite(zoomRatio) && Math.abs(zoomRatio - 1) > 0.002) {
         r3d.zoomBy(Math.max(0.82, Math.min(1.22, zoomRatio)));
@@ -1879,6 +1937,10 @@ export default function App() {
     if (isRightClick && simRef.current) {
       simRef.current.issueOrder('move', wx, wy);
     } else if (renderer3dRef.current) {
+      if (renderer3dRef.current.isDirectorEnabled()) {
+        renderer3dRef.current.setDirectorEnabled(false);
+        if (simRef.current) pushHudSnapshot(simRef.current);
+      }
       renderer3dRef.current.setCameraPose(wx, wy);
     }
     dirtyRef.current = true;
@@ -2274,6 +2336,25 @@ export default function App() {
             dirtyRef.current = true;
             pushHudSnapshot(sim);
           }}
+          onToggleDirector={() => {
+            const r3d = renderer3dRef.current;
+            const sim = simRef.current;
+            if (!r3d) return;
+            const next = !r3d.isDirectorEnabled();
+            r3d.setDirectorEnabled(next);
+            if (next) setIsTopDown(false);
+            dirtyRef.current = true;
+            if (sim) pushHudSnapshot(sim);
+          }}
+          onCycleDirectorNext={() => {
+            const r3d = renderer3dRef.current;
+            const sim = simRef.current;
+            if (!r3d) return;
+            r3d.cycleDirectorNext();
+            setIsTopDown(false);
+            dirtyRef.current = true;
+            if (sim) pushHudSnapshot(sim);
+          }}
           onOpenPauseMenu={() => {
             setPauseMenuTab('menu');
             setPauseMenuOpen(true);
@@ -2361,9 +2442,11 @@ export default function App() {
               ? () => {
                   if (!renderer3dRef.current) return;
                   renderer3dRef.current.cancelKillCam();
+                  renderer3dRef.current.setDirectorEnabled(false);
                   const next = renderer3dRef.current.toggleTopDown();
                   setIsTopDown(next);
                   dirtyRef.current = true;
+                  if (simRef.current) pushHudSnapshot(simRef.current);
                 }
               : undefined,
           killCamEnabled,

@@ -556,8 +556,8 @@ export const UNITS: Record<string, UnitDef> = {
     radius: 8,
     maxShield: 0,
     shieldRegenRate: 0,
-    maxArmor: 24,
-    maxHull: 48,
+    maxArmor: 30,
+    maxHull: 62,
     speed: 154,
     turnRate: 3.23,
     evasion: 0.42,
@@ -590,8 +590,8 @@ export const UNITS: Record<string, UnitDef> = {
     radius: 7,
     maxShield: 0,
     shieldRegenRate: 0,
-    maxArmor: 16,
-    maxHull: 38,
+    maxArmor: 20,
+    maxHull: 48,
     speed: 188,
     turnRate: 4.08,
     evasion: 0.54,
@@ -623,8 +623,8 @@ export const UNITS: Record<string, UnitDef> = {
     radius: 10,
     maxShield: 0,
     shieldRegenRate: 0,
-    maxArmor: 46,
-    maxHull: 74,
+    maxArmor: 56,
+    maxHull: 92,
     speed: 109,
     turnRate: 2.13,
     evasion: 0.25,
@@ -897,35 +897,37 @@ export const UNITS: Record<string, UnitDef> = {
     name: 'Falk Cruiser',
     role: 'Multi-role Carrier Cruiser',
     shipClass: 'cruiser',
-    cost: 265,
+    cost: 270,
     buildTime: 12,
     fleetSupply: 3,
     length: 88,
     width: 40,
     radius: 32,
-    maxShield: 540,
-    shieldRegenRate: 15,
-    maxArmor: 470,
-    maxHull: 700,
-    speed: 41,
-    turnRate: 0.51,
-    evasion: 0.08,
-    sensorRange: 1010,
+    maxShield: 680,
+    shieldRegenRate: 18,
+    maxArmor: 540,
+    maxHull: 780,
+    speed: 42,
+    turnRate: 0.54,
+    evasion: 0.09,
+    sensorRange: 1040,
     cloaked: false,
     stealthFactor: 1,
     isStarfighter: false,
     hangars: [
-      { unitId: 'lynx', squadronSize: 3, squadronCount: 1, rebuildCost: 16, rebuildTime: 8 },
+      { unitId: 'lynx', squadronSize: 3, squadronCount: 1, rebuildCost: 16, rebuildTime: 7 },
     ],
     hardpoints: [
-      { weaponId: 'falk_pulse_energy', x: 34, y: 0, arc: 240, hasTurret: true },
-      { weaponId: 'falk_flak_ballistic', x: -16, y: 10, arc: 360, hasTurret: true },
-      { weaponId: 'point_defense', x: -12, y: -14, arc: 360, hasTurret: true },
+      { weaponId: 'falk_pulse_energy', x: 34, y: 9, arc: 240, hasTurret: true },
+      { weaponId: 'falk_pulse_energy', x: 34, y: -9, arc: 240, hasTurret: true },
+      { weaponId: 'falk_seeker_missiles', x: 2, y: 0, arc: 360, hasTurret: true },
+      { weaponId: 'falk_flak_ballistic', x: -18, y: 11, arc: 360, hasTurret: true },
+      { weaponId: 'point_defense', x: -18, y: -11, arc: 360, hasTurret: true },
     ],
     abilities: [],
-    description: 'Common Vanati carrier-cruiser pairing cruiser cannons with an integrated flight deck for flexible skirmish control.',
+    description: 'Common Vanati carrier-cruiser pairing twin pulse cannons and seeker missiles with an integrated Lynx flight deck.',
     spriteKey: 'falk',
-    threatRating: 16,
+    threatRating: 18,
   },
 
   striker: {
@@ -1155,8 +1157,8 @@ export const UNITS: Record<string, UnitDef> = {
     radius: 7.5,
     maxShield: 0,
     shieldRegenRate: 0,
-    maxArmor: 16,
-    maxHull: 36,
+    maxArmor: 22,
+    maxHull: 48,
     speed: 165,
     turnRate: 3.48,
     evasion: 0.45,
@@ -1189,8 +1191,8 @@ export const UNITS: Record<string, UnitDef> = {
     radius: 7,
     maxShield: 0,
     shieldRegenRate: 0,
-    maxArmor: 12,
-    maxHull: 32,
+    maxArmor: 16,
+    maxHull: 42,
     speed: 198,
     turnRate: 4.33,
     evasion: 0.56,
@@ -1222,8 +1224,8 @@ export const UNITS: Record<string, UnitDef> = {
     radius: 9.5,
     maxShield: 0,
     shieldRegenRate: 0,
-    maxArmor: 34,
-    maxHull: 62,
+    maxArmor: 44,
+    maxHull: 80,
     speed: 117,
     turnRate: 2.29,
     evasion: 0.27,
@@ -1255,8 +1257,8 @@ export const UNITS: Record<string, UnitDef> = {
     radius: 8,
     maxShield: 0,
     shieldRegenRate: 0,
-    maxArmor: 20,
-    maxHull: 44,
+    maxArmor: 26,
+    maxHull: 56,
     speed: 162,
     turnRate: 3.4,
     evasion: 0.48,
@@ -1290,10 +1292,10 @@ export const UNITS: Record<string, UnitDef> = {
     length: 26,
     width: 24,
     radius: 11,
-    maxShield: 110,
-    shieldRegenRate: 9,
-    maxArmor: 54,
-    maxHull: 86,
+    maxShield: 130,
+    shieldRegenRate: 11,
+    maxArmor: 64,
+    maxHull: 105,
     speed: 139,
     turnRate: 2.72,
     evasion: 0.32,
@@ -1413,6 +1415,16 @@ export function getUnitScaleFactor(unit: Pick<UnitDef, 'isStarfighter' | 'shipCl
   return CAPITAL_WARSHIP_SCALE;
 }
 
+const PURE_CARRIER_IDS = new Set([
+  'aurelius',
+  'alpha',
+  'revered',
+  'astra',
+  'zephyr',
+  'resolute',
+  'car_28_forge',
+]);
+
 for (const u of Object.values(UNITS)) {
   const fb = FACTION_BALANCE[u.faction];
   const isBaseOrStruct = u.shipClass === 'base' || u.shipClass === 'structure';
@@ -1443,9 +1455,9 @@ for (const u of Object.values(UNITS)) {
     u.turnRate = Math.round(u.turnRate * turnScale * 100) / 100;
   }
   // Global durability rebalance: -50% shields, -50% armor, -70% hull
-  // Carrier-type ships receive an additional durability reduction since they hang back and launch wings
-  const isCarrierHull = u.hangars.length > 0 && !isBaseOrStruct;
-  const carrierMult = isCarrierHull ? 0.72 : 1.0;
+  // Dedicated fleet carriers receive a moderate 0.84 multiplier (brawlers/cruisers with small hangars keep full 1.0 hull rating)
+  const isDedicatedCarrier = !isBaseOrStruct && PURE_CARRIER_IDS.has(u.id);
+  const carrierMult = isDedicatedCarrier ? 0.84 : 1.0;
   const shieldScale = isBaseOrStruct ? 1.0 : fb.shieldMult;
   const armorScale = isBaseOrStruct ? 1.0 : fb.armorMult;
   const hullScale = isBaseOrStruct ? 1.0 : fb.hullMult;
@@ -1453,14 +1465,18 @@ for (const u of Object.values(UNITS)) {
   u.shieldRegenRate = Math.round(u.shieldRegenRate * 0.5 * carrierMult * shieldScale * 10) / 10;
   u.maxArmor = Math.round(u.maxArmor * 0.5 * carrierMult * armorScale);
   u.maxHull = Math.max(1, Math.round(u.maxHull * 0.3 * carrierMult * hullScale));
-  // Carrier wing & swarm doctrine tuning (Vanati carriers field bigger swarms & rebuild much faster)
+  // Carrier wing & swarm doctrine tuning (Vanati carriers field bigger swarms & extra squadrons & rebuild much faster)
   if (u.hangars.length > 0) {
-    u.hangars = u.hangars.map((h) => ({
+    u.hangars = u.hangars.map((h, hi) => ({
       ...h,
       squadronSize:
         !isBaseOrStruct && fb.hangarSquadronBonus > 0 && h.squadronSize >= 3
           ? h.squadronSize + fb.hangarSquadronBonus
           : h.squadronSize,
+      squadronCount:
+        fb.carrierExtraSquadron && isDedicatedCarrier && hi === 0
+          ? h.squadronCount + 1
+          : h.squadronCount,
       rebuildTime: Math.max(3, Math.round(h.rebuildTime * fb.hangarRebuildTimeMult)),
       rebuildCost: Math.max(8, Math.round(h.rebuildCost * fb.hangarRebuildCostMult)),
     }));
