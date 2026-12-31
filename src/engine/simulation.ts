@@ -121,17 +121,22 @@ import {
 
 const PURE_CARRIER_HULLS = new Set([
   'aurelius',
+  'tarkan',
   'alpha',
   'revered',
   'astra',
   'zephyr',
   'resolute',
+  'swarm_hive',
   'car_28_forge',
 ]);
 
 export const WORLD_W = 8400;
 export const WORLD_H = 5000;
 export const MAX_ACTIVE_WARSHIPS_PER_SIDE = 20;
+export const DRONOS_SWARM_CAP_BONUS = 8;
+/** Starfighter launch/aggro radius for carriers — their primary long-range attack. */
+export const CARRIER_FIGHTER_AGGRO_RANGE = 4500;
 export const REINFORCEMENT_WAVE_INTERVAL_SEC = 90;
 export const REINFORCEMENT_CASUALTY_DELAY_SEC = 8;
 const MAX_PARTICLES = 1400;
@@ -2211,11 +2216,17 @@ export class BattleSimulation {
     this.reinforcementReserves[faction].push(entry);
   }
 
-  public deployFromReserves(faction: FactionId, maxCount = this.maxActiveWarshipsPerSide): number {
+  public getEffectiveMaxActiveWarships(faction: FactionId): number {
+    return this.maxActiveWarshipsPerSide + (faction === 'dronos' ? DRONOS_SWARM_CAP_BONUS : 0);
+  }
+
+  public deployFromReserves(faction: FactionId, maxCount?: number): number {
     const queue = this.reinforcementReserves[faction];
     if (!queue || queue.length === 0) return 0;
-    const openSlots = Math.max(0, this.maxActiveWarshipsPerSide - this.getActiveWarshipCount(faction));
-    const count = Math.min(openSlots, maxCount, queue.length);
+    const cap = this.getEffectiveMaxActiveWarships(faction);
+    const limit = maxCount ?? cap;
+    const openSlots = Math.max(0, cap - this.getActiveWarshipCount(faction));
+    const count = Math.min(openSlots, limit, queue.length);
     if (count <= 0) return 0;
 
     const isPlayer = faction === this.playerFaction;
@@ -2282,7 +2293,7 @@ export class BattleSimulation {
 
     this.credits[faction] -= def.cost;
     const isPlayer = faction === this.playerFaction;
-    if (!def.isStarfighter && this.getActiveWarshipCount(faction) >= this.maxActiveWarshipsPerSide) {
+    if (!def.isStarfighter && this.getActiveWarshipCount(faction) >= this.getEffectiveMaxActiveWarships(faction)) {
       this.enqueueReserveShip(faction, { unitId });
       return { queued: true };
     }
@@ -3688,6 +3699,7 @@ export class BattleSimulation {
       const target = this.getShip(s.targetId);
 
       let maxRange = 0;
+      let maxRangeWithSuper = 0;
       let minNonPdRange = Infinity;
       const rangeMult = def.isStarfighter ? BATTLE_CONFIG.starfighter.rangeMult : 1;
       for (let hi = 0; hi < def.hardpoints.length; hi++) {
@@ -3695,11 +3707,12 @@ export class BattleSimulation {
         if (!w) continue;
         if (!isAntiFighterWeapon(w)) {
           const effW = w.range * rangeMult;
-          if (effW > maxRange) maxRange = effW;
-          if (effW < minNonPdRange) minNonPdRange = effW;
+          if (effW > maxRangeWithSuper) maxRangeWithSuper = effW;
+          if (w.kind !== 'supercannon' && effW > maxRange) maxRange = effW;
+          if (w.kind !== 'supercannon' && effW < minNonPdRange) minNonPdRange = effW;
         }
       }
-      if (maxRange <= 0) maxRange = 460 * rangeMult;
+      if (maxRange <= 0) maxRange = maxRangeWithSuper > 0 ? maxRangeWithSuper : 460 * rangeMult;
       const fighterEngageRange = Number.isFinite(minNonPdRange) ? minNonPdRange : maxRange;
 
       const isDedicatedCarrier = PURE_CARRIER_HULLS.has(def.id);
@@ -3710,7 +3723,7 @@ export class BattleSimulation {
         def.id === 'striker' ||
         maxRange >= 920;
       const standoff = isDedicatedCarrier
-        ? Math.max(1380, maxRange * 1.05)
+        ? Math.max(1900, Math.min(2850, CARRIER_FIGHTER_AGGRO_RANGE * 0.6))
         : isCarrierOrArtillery
           ? Math.max(920, maxRange * 0.96)
           : def.shipClass === 'capital' || def.shipClass === 'cruiser'
@@ -3798,8 +3811,8 @@ export class BattleSimulation {
       } else if (s.order === 'escort' && s.orderTargetId !== null) {
         const vip = this.getShip(s.orderTargetId);
         if (vip && vip.dyingTimer <= 0) {
-          // Carrier-patrol starfighters project sorties out to ~2250px from mother ship to swarm incoming fleets
-          const patrolLeashSq = 2250 * 2250;
+          // Carrier-patrol starfighters project sorties out to CARRIER_FIGHTER_AGGRO_RANGE (4500px) from mother ship
+          const patrolLeashSq = CARRIER_FIGHTER_AGGRO_RANGE * CARRIER_FIGHTER_AGGRO_RANGE;
           if (
             def.isStarfighter &&
             !s.rearming &&
@@ -3956,7 +3969,7 @@ export class BattleSimulation {
                 ? 0.95
                 : 1.03;
           const desiredStandoff = isDedicatedCarrier ? standoff : Math.min(maxRange * 0.96, standoff * depthMult);
-          const attackKiteFloor = isDedicatedCarrier ? Math.max(1180, standoff * 0.85) : standoff * 0.72;
+          const attackKiteFloor = isDedicatedCarrier ? Math.max(1550, standoff * 0.82) : standoff * 0.72;
 
           if (d < attackKiteFloor) {
             const kiteAngle = awayAngle + (s.id % 2 === 0 ? 0.32 : -0.32);
@@ -4081,20 +4094,39 @@ export class BattleSimulation {
     };
 
     const current = this.getShip(s.targetId);
-    const keepRange = Math.max(primaryWeapon.range * 1.4, def.sensorRange * 1.1);
+    const isCarrierHull = PURE_CARRIER_HULLS.has(def.id);
+    const keepRange = isCarrierHull
+      ? Math.max(CARRIER_FIGHTER_AGGRO_RANGE, primaryWeapon.range * 1.4, def.sensorRange * 1.1)
+      : Math.max(primaryWeapon.range * 1.4, def.sensorRange * 1.1);
     const escortVip =
       def.isStarfighter && s.order === 'escort' && s.orderTargetId !== null
         ? this.getShip(s.orderTargetId)
         : undefined;
-    const escortLeashSq = 2250 * 2250;
+    const escortLeashSq = CARRIER_FIGHTER_AGGRO_RANGE * CARRIER_FIGHTER_AGGRO_RANGE;
     const keepCurrent =
       current &&
       current.dyingTimer <= 0 &&
       this.areFactionsHostile(current.faction, s.faction) &&
       (current.detected || this.revealAll) &&
-      hasWeaponForTarget(UNITS[current.unitId]) &&
+      (isCarrierHull || hasWeaponForTarget(UNITS[current.unitId])) &&
       (current.x - s.x) ** 2 + (current.y - s.y) ** 2 <= keepRange * keepRange &&
       (!escortVip || escortVip.dyingTimer > 0 || (current.x - escortVip.x) ** 2 + (current.y - escortVip.y) ** 2 <= escortLeashSq);
+
+    // Helper: dispatch active launched wings toward carrier's primary target as its main long-range attack
+    const dispatchWingsToTarget = (targetShip: ShipEntity | undefined) => {
+      if (!isCarrierHull || s.fightersRecalled || !targetShip || targetShip.dyingTimer > 0) return;
+      if ((targetShip.x - s.x) ** 2 + (targetShip.y - s.y) ** 2 > CARRIER_FIGHTER_AGGRO_RANGE * CARRIER_FIGHTER_AGGRO_RANGE) return;
+      for (const h of s.hangars) {
+        for (const fid of h.activeIds) {
+          const wing = this.getShip(fid);
+          if (!wing || wing.dyingTimer > 0 || wing.rearming || wing.reconMode || wing.order === 'retreat') continue;
+          if (wing.order === 'escort' || wing.order === 'idle') {
+            wing.targetId = targetShip.id;
+            wing.strafeTargetId = wing.strafeTargetId === targetShip.id ? wing.strafeTargetId : null;
+          }
+        }
+      }
+    };
 
     if (s.order === 'attack' && s.orderTargetId !== null) {
       const ordTarget = this.getShip(s.orderTargetId);
@@ -4102,18 +4134,24 @@ export class BattleSimulation {
         ordTarget &&
         ordTarget.dyingTimer <= 0 &&
         this.areFactionsHostile(ordTarget.faction, s.faction) &&
-        hasWeaponForTarget(UNITS[ordTarget.unitId])
+        (isCarrierHull || hasWeaponForTarget(UNITS[ordTarget.unitId]))
       ) {
         s.targetId = ordTarget.id;
+        dispatchWingsToTarget(ordTarget);
         return;
       }
     }
 
-    if (keepCurrent && Math.random() > 0.04) return;
+    if (keepCurrent && Math.random() > 0.04) {
+      dispatchWingsToTarget(current);
+      return;
+    }
 
     let bestId: number | null = null;
     let bestScore = -9999;
-    const scanRange = Math.max(def.sensorRange * 1.35, primaryWeapon.range * 1.35, 1300);
+    const scanRange = isCarrierHull
+      ? Math.max(CARRIER_FIGHTER_AGGRO_RANGE, def.sensorRange * 1.5)
+      : Math.max(def.sensorRange * 1.35, primaryWeapon.range * 1.35, 1300);
     const scanRangeSq = scanRange * scanRange;
 
     for (let i = 0; i < this.ships.length; i++) {
@@ -4129,9 +4167,12 @@ export class BattleSimulation {
       if (dSq > scanRangeSq && !def.isStarfighter) continue;
       const eDef = UNITS[e.unitId];
       const evalW = pickEvalWeapon(eDef);
-      if (!evalW) continue;
+      // Carriers can aggro enemy warships with their fighter wings even if main deck only mounts PD
+      if (!evalW && !(isCarrierHull && !s.fightersRecalled && s.hangars.length > 0)) continue;
       const d = Math.sqrt(dSq);
-      let sc = scoreTargetPreference(def, evalW, eDef, d, e.markedTimer > 0);
+      let sc = evalW
+        ? scoreTargetPreference(def, evalW, eDef, d, e.markedTimer > 0)
+        : (eDef.isStarfighter ? 10 : 85) - d * 0.012 + (e.markedTimer > 0 ? 25 : 0);
       if (s.targetPriority === 'shields' && e.shield > 20) sc += 15;
       else if (s.targetPriority === 'engines' && !eDef.isStarfighter && e.subsystemEngine > 20) sc += 14;
       else if (s.targetPriority === 'weapons' && !eDef.isStarfighter && e.subsystemWeapon > 20) sc += 14;
@@ -4141,6 +4182,7 @@ export class BattleSimulation {
       }
     }
     s.targetId = bestId;
+    if (bestId !== null) dispatchWingsToTarget(this.getShip(bestId));
   }
 
   private updateTurrets(
@@ -5404,21 +5446,21 @@ export class BattleSimulation {
     if (anyReserves) {
       for (const fac of allFacs) {
         if (this.reinforcementReserves[fac].length > 0 && this.getActiveWarshipCount(fac) === 0) {
-          this.deployFromReserves(fac, this.maxActiveWarshipsPerSide);
+          this.deployFromReserves(fac, this.getEffectiveMaxActiveWarships(fac));
         }
       }
       this.rearWaveTimer -= simDt;
       if (this.rearWaveTimer <= 0) {
         this.rearWaveTimer = REINFORCEMENT_WAVE_INTERVAL_SEC;
         for (const fac of allFacs) {
-          this.deployFromReserves(fac, this.maxActiveWarshipsPerSide);
+          this.deployFromReserves(fac, this.getEffectiveMaxActiveWarships(fac));
         }
       }
       this.reserveDripTimer -= simDt;
       if (this.reserveDripTimer <= 0) {
         this.reserveDripTimer = REINFORCEMENT_CASUALTY_DELAY_SEC;
         for (const fac of allFacs) {
-          if (this.reinforcementReserves[fac].length > 0 && this.getActiveWarshipCount(fac) < this.maxActiveWarshipsPerSide) {
+          if (this.reinforcementReserves[fac].length > 0 && this.getActiveWarshipCount(fac) < this.getEffectiveMaxActiveWarships(fac)) {
             this.deployFromReserves(fac, 4);
           }
         }
@@ -5526,7 +5568,7 @@ export class BattleSimulation {
           const heading = fac === this.playerFaction ? 0 : Math.PI;
           for (let i = 0; i < waveSize; i++) {
             const unitId = pool.shift()!;
-            if (this.getActiveWarshipCount(fac) >= this.maxActiveWarshipsPerSide) {
+            if (this.getActiveWarshipCount(fac) >= this.getEffectiveMaxActiveWarships(fac)) {
               this.enqueueReserveShip(fac, { unitId });
             } else {
               this.spawnShip(unitId, fac, edgeX, WORLD_H / 2 + (i - 0.5) * 260, heading);
@@ -5555,6 +5597,11 @@ export class BattleSimulation {
       if (s.faction !== faction || s.dyingTimer > 0) continue;
       const def = UNITS[s.unitId];
       if (!def) continue;
+      // Carrier-launched wings are already factored into their mother ship's threatRating
+      if (def.isStarfighter && s.carrierId !== null) {
+        const carrier = this.getShip(s.carrierId);
+        if (carrier && carrier.dyingTimer <= 0) continue;
+      }
       const hpWeight = 0.5 + 0.5 * (s.hull / Math.max(1, s.maxHull));
       power += def.threatRating * hpWeight;
     }

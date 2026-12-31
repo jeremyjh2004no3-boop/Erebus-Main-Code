@@ -25,7 +25,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
       { unitId: 'vindicator', count: 1 },
       { unitId: 'lancer', count: 1 },
       { unitId: 'sentinel', count: 2 },
-      { unitId: 'stalker', count: 2 },
+      { unitId: 'stalker', count: 1 },
     ],
     research: [
       {
@@ -80,7 +80,9 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     ],
     campaignStartFleet: [
       { unitId: 'ghost', count: 1 },
-      { unitId: 'wasp', count: 3 },
+      { unitId: 'bastion', count: 1 },
+      { unitId: 'mantis', count: 1 },
+      { unitId: 'wasp', count: 2 },
       { unitId: 'hornet', count: 2 },
     ],
     research: [
@@ -137,7 +139,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     campaignStartFleet: [
       { unitId: 'watcher', count: 1 },
       { unitId: 'concrete', count: 1 },
-      { unitId: 'swift', count: 2 },
+      { unitId: 'swift', count: 3 },
       { unitId: 'sentry', count: 1 },
     ],
     research: [
@@ -192,10 +194,10 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
       { unitId: 'crv_03_sentry', count: 2 },
     ],
     campaignStartFleet: [
-      { unitId: 'frg_05_lance', count: 1 },
+      { unitId: 'frg_05_lance', count: 2 },
       { unitId: 'frg_09_volley', count: 1 },
       { unitId: 'crv_03_sentry', count: 3 },
-      { unitId: 'crv_04_striker', count: 2 },
+      { unitId: 'crv_04_striker', count: 3 },
       { unitId: 'ftr_01_scythe', count: 2 },
     ],
     research: [

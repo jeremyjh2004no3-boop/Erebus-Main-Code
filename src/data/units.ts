@@ -3,7 +3,8 @@ import { CONCEPT_SHIPS } from './conceptShips';
 import { XYNTARIA_SHIPS } from './xyntariaShips';
 import { DRONOS_SHIPS } from './dronosShips';
 import { COMMAND_SHIPS } from './commandShips';
-import { FACTION_BALANCE } from './factionBalance';
+import { FACTION_BALANCE, getFactionWeaponDamageMult } from './factionBalance';
+import { WEAPONS } from './weapons';
 
 export const UNITS: Record<string, UnitDef> = {
   // =========================================================================
@@ -694,9 +695,9 @@ export const UNITS: Record<string, UnitDef> = {
     name: 'Alpha Carrier',
     role: 'Flagship Carrier',
     shipClass: 'capital',
-    cost: 690,
+    cost: 720,
     buildTime: 25,
-    fleetSupply: 7,
+    fleetSupply: 9,
     length: 148,
     width: 72,
     radius: 56,
@@ -712,9 +713,9 @@ export const UNITS: Record<string, UnitDef> = {
     stealthFactor: 1,
     isStarfighter: false,
     hangars: [
-      { unitId: 'lynx', squadronSize: 5, squadronCount: 2, rebuildCost: 16, rebuildTime: 7 },
-      { unitId: 'phantom', squadronSize: 4, squadronCount: 1, rebuildCost: 22, rebuildTime: 8 },
-      { unitId: 'reaper', squadronSize: 3, squadronCount: 1, rebuildCost: 34, rebuildTime: 11 },
+      { unitId: 'lynx', squadronSize: 4, squadronCount: 2, rebuildCost: 16, rebuildTime: 7 },
+      { unitId: 'phantom', squadronSize: 3, squadronCount: 1, rebuildCost: 22, rebuildTime: 8 },
+      { unitId: 'reaper', squadronSize: 2, squadronCount: 1, rebuildCost: 34, rebuildTime: 11 },
     ],
     hardpoints: [
       { weaponId: 'alpha_beam_defense', x: 38, y: 20, arc: 240, hasTurret: true },
@@ -1417,11 +1418,13 @@ export function getUnitScaleFactor(unit: Pick<UnitDef, 'isStarfighter' | 'shipCl
 
 const PURE_CARRIER_IDS = new Set([
   'aurelius',
+  'tarkan',
   'alpha',
   'revered',
   'astra',
   'zephyr',
   'resolute',
+  'swarm_hive',
   'car_28_forge',
 ]);
 
@@ -1481,6 +1484,47 @@ for (const u of Object.values(UNITS)) {
       rebuildCost: Math.max(8, Math.round(h.rebuildCost * fb.hangarRebuildCostMult)),
     }));
   }
+}
+
+// Re-derive threatRating from real post-processed EHP + effective ship DPS + hangar wing DPS
+// so auto-resolve and AI power evaluation stay calibrated across all 4 factions.
+function computeWeaponEffectiveDps(weaponId: string, faction: FactionId, isStarfighter: boolean): { antiShip: number; pd: number } {
+  const w = WEAPONS[weaponId];
+  if (!w) return { antiShip: 0, pd: 0 };
+  const bursts = Math.max(1, w.burstCount ?? 1);
+  const cycle = Math.max(0.05, (w.cooldown || 1) + Math.max(0, bursts - 1) * (w.burstInterval ?? 0) + (w.chargeTime ?? 0));
+  const raw = (w.damage * bursts * getFactionWeaponDamageMult(faction, isStarfighter)) / cycle;
+  if (w.isAntiFighter || w.kind === 'pointDefense' || w.kind === 'flak') {
+    return { antiShip: 0, pd: raw };
+  }
+  const kindWeight = w.kind === 'supercannon' ? 0.45 : 1.0;
+  return { antiShip: raw * kindWeight, pd: 0 };
+}
+
+for (const u of Object.values(UNITS)) {
+  if (u.shipClass === 'base' || u.shipClass === 'structure' || u.isCommandShip) continue;
+  const ehp = u.maxShield + u.maxArmor + u.maxHull;
+  let shipDps = 0;
+  for (const hp of u.hardpoints) {
+    const { antiShip, pd } = computeWeaponEffectiveDps(hp.weaponId, u.faction, u.isStarfighter);
+    shipDps += antiShip + pd * 0.32;
+  }
+  let hangarDps = 0;
+  for (const h of u.hangars) {
+    const fDef = UNITS[h.unitId];
+    if (!fDef) continue;
+    let fDps = 0;
+    for (const fhp of fDef.hardpoints) {
+      const { antiShip, pd } = computeWeaponEffectiveDps(fhp.weaponId, fDef.faction, true);
+      fDps += antiShip + pd * 0.32;
+    }
+    const count = h.squadronSize * h.squadronCount;
+    // Account for travel time, rearming, and PD attrition while crediting faster rebuilds
+    const rebuildFactor = Math.max(0.85, Math.min(1.12, 8 / Math.max(4, h.rebuildTime)));
+    hangarDps += fDps * count * 0.25 * rebuildFactor;
+  }
+  const fighterScale = u.isStarfighter ? 0.6 : 1.0;
+  u.threatRating = Math.max(1, Math.round((ehp * 0.0092 + (shipDps + hangarDps) * 0.08) * fighterScale));
 }
 
 export const PLAYABLE_UNIT_IDS: string[] = Object.keys(UNITS).filter(

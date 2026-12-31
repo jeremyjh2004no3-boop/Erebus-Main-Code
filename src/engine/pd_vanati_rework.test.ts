@@ -142,3 +142,35 @@ test('default audio mix keeps soundtrack subdued below gun and battle SFX', () =
   assert.ok(DEFAULT_GAME_SETTINGS.musicVolume <= 0.25, 'Default music volume must stay <= 0.25 so weapons cut through');
   assert.ok(DEFAULT_GAME_SETTINGS.sfxVolume >= 0.85, 'Default battle SFX volume must remain prominent');
 });
+
+test('carriers aggro enemies at 4000-5000px and dispatch fighter swarms forward while staying in the rear', () => {
+  const sim = new BattleSimulation({
+    playerFaction: 'vanati',
+    enemyFaction: 'thanaric',
+    difficulty: 'normal',
+  });
+  sim.revealAll = true;
+  sim.ships.length = 0;
+
+  // Place carrier 3800px away from target (inside 4500px aggro range, well beyond gun range)
+  const carrier = sim.spawnShip('alpha', 'vanati', 1200, 2500, 0);
+  const target = sim.spawnShip('imperator', 'thanaric', 5000, 2500, Math.PI);
+  assert.ok(carrier && target);
+  target.order = 'defend';
+  target.orderX = target.x;
+  target.orderY = target.y;
+  target.speed = 0;
+  target.turrets.length = 0;
+
+  const startDist = Math.hypot(carrier.x - target.x, carrier.y - target.y);
+  for (let i = 0; i < 900; i++) {
+    sim.step(1 / 60);
+  }
+  const endDist = Math.hypot(carrier.x - target.x, carrier.y - target.y);
+  const wings = sim.ships.filter((s) => s.carrierId === carrier.id && s.dyingTimer <= 0);
+  const advancedWings = wings.filter((w) => w.x > carrier.x + 1200 && w.targetId === target.id);
+  assert.equal(carrier.targetId, target.id, 'Carrier must aggro enemy warship at 3800px using fighter attack range');
+  assert.ok(endDist >= 1800, `Carrier must hold rear standoff (>=1800px), got ${endDist.toFixed(1)} (start ${startDist.toFixed(1)})`);
+  assert.ok(advancedWings.length >= 4, `Carrier must send starfighter wings far forward toward aggroed enemy, got ${advancedWings.length}/${wings.length}`);
+});
+

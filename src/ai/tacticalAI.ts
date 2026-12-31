@@ -108,13 +108,18 @@ export function getShipMaxCombatRange(unitId: string): number {
   const def = UNITS[unitId];
   if (!def) return 450;
   let maxRange = 0;
+  let maxRangeWithSuper = 0;
   for (let i = 0; i < def.hardpoints.length; i++) {
     const w = WEAPONS[def.hardpoints[i].weaponId];
-    if (w && !isAntiFighterWeapon(w) && w.range > maxRange) {
-      maxRange = w.range;
+    if (w && !isAntiFighterWeapon(w)) {
+      if (w.range > maxRangeWithSuper) maxRangeWithSuper = w.range;
+      if (w.kind !== 'supercannon' && w.range > maxRange) {
+        maxRange = w.range;
+      }
     }
   }
-  return maxRange > 0 ? maxRange : 450;
+  if (maxRange > 0) return maxRange;
+  return maxRangeWithSuper > 0 ? maxRangeWithSuper : 450;
 }
 
 export function classifyTacticalRole(
