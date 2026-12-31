@@ -3,7 +3,7 @@ import type { SectorDef } from './types';
 export const GALAXY_SECTORS: SectorDef[] = [
   {
     id: 'thanaric_prime',
-    name: 'Aurelia Citadel',
+    name: 'Aurelia',
     x: 110,
     y: 300,
     neighbors: ['kestrel_belt', 'iron_gate', 'vermillion_reach'],
@@ -16,7 +16,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'kestrel_belt',
-    name: 'Kestrel Belt',
+    name: 'Kestra',
     x: 250,
     y: 145,
     neighbors: ['thanaric_prime', 'iron_gate', 'helios_drift', 'cygnus_rim'],
@@ -29,7 +29,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'iron_gate',
-    name: 'Iron Gate',
+    name: 'Ferros',
     x: 285,
     y: 310,
     neighbors: ['thanaric_prime', 'kestrel_belt', 'vermillion_reach', 'erebus_core', 'obsidian_maw'],
@@ -42,7 +42,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'vermillion_reach',
-    name: 'Vermillion Reach',
+    name: 'Vermil',
     x: 255,
     y: 470,
     neighbors: ['thanaric_prime', 'iron_gate', 'ash_expanse', 'nadir_basin'],
@@ -55,7 +55,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'helios_drift',
-    name: 'Helios Drift',
+    name: 'Helios',
     x: 440,
     y: 105,
     neighbors: ['kestrel_belt', 'erebus_core', 'solaris_wells', 'cygnus_rim', 'typhon_reach'],
@@ -68,10 +68,10 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'erebus_core',
-    name: 'Erebus Core',
+    name: 'Erebus',
     x: 485,
     y: 250,
-    neighbors: ['iron_gate', 'helios_drift', 'solaris_wells', 'obsidian_maw', 'cobalt_rift'],
+    neighbors: ['iron_gate', 'helios_drift', 'solaris_wells', 'cobalt_rift'],
     income: 34,
     buildSlots: 4,
     richness: 'high',
@@ -81,10 +81,10 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'obsidian_maw',
-    name: 'Obsidian Maw',
+    name: 'Obsida',
     x: 515,
     y: 385,
-    neighbors: ['iron_gate', 'erebus_core', 'ash_expanse', 'cobalt_rift', 'drift_anchor'],
+    neighbors: ['iron_gate', 'ash_expanse', 'cobalt_rift', 'drift_anchor'],
     income: 30,
     buildSlots: 4,
     richness: 'high',
@@ -94,7 +94,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'ash_expanse',
-    name: 'Ash Expanse',
+    name: 'Cindra',
     x: 455,
     y: 515,
     neighbors: ['vermillion_reach', 'obsidian_maw', 'drift_anchor', 'nadir_basin', 'voss_relay'],
@@ -107,7 +107,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'solaris_wells',
-    name: 'Solaris Wells',
+    name: 'Solaris',
     x: 695,
     y: 135,
     neighbors: ['helios_drift', 'erebus_core', 'cobalt_rift', 'vanati_prime', 'typhon_reach'],
@@ -120,7 +120,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'cobalt_rift',
-    name: 'Cobalt Rift',
+    name: 'Cobal',
     x: 725,
     y: 295,
     neighbors: ['erebus_core', 'obsidian_maw', 'solaris_wells', 'drift_anchor', 'vanati_prime'],
@@ -133,7 +133,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'drift_anchor',
-    name: 'Drift Anchor',
+    name: 'Nereus',
     x: 705,
     y: 460,
     neighbors: ['obsidian_maw', 'ash_expanse', 'cobalt_rift', 'vanati_prime', 'voss_relay'],
@@ -146,7 +146,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'vanati_prime',
-    name: 'Jungseol Anchor',
+    name: 'Jungseol',
     x: 890,
     y: 300,
     neighbors: ['solaris_wells', 'cobalt_rift', 'drift_anchor'],
@@ -159,7 +159,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'cygnus_rim',
-    name: 'Cygnus Rim',
+    name: 'Cygnus',
     x: 345,
     y: 25,
     neighbors: ['kestrel_belt', 'helios_drift', 'typhon_reach'],
@@ -172,7 +172,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'typhon_reach',
-    name: 'Typhon Reach',
+    name: 'Typhon',
     x: 615,
     y: 28,
     neighbors: ['cygnus_rim', 'helios_drift', 'solaris_wells'],
@@ -185,7 +185,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'nadir_basin',
-    name: 'Nadir Basin',
+    name: 'Nadir',
     x: 340,
     y: 585,
     neighbors: ['vermillion_reach', 'ash_expanse', 'voss_relay'],
@@ -198,7 +198,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'voss_relay',
-    name: 'Voss Relay',
+    name: 'Voss',
     x: 615,
     y: 580,
     neighbors: ['nadir_basin', 'ash_expanse', 'drift_anchor'],
@@ -212,20 +212,20 @@ export const GALAXY_SECTORS: SectorDef[] = [
   // --- Western Imperial Marches (8 worlds) ---
   {
     id: 'valerion_forge',
-    name: 'Valerion Forge',
+    name: 'Valerion',
     x: 42,
     y: 235,
     neighbors: ['thanaric_prime', 'scarlet_bastion', 'cinder_spire', 'talon_drift'],
     income: 24,
     buildSlots: 3,
     richness: 'high',
-    description: 'Foundry world feeding heavy hull plates into Aurelia Citadel.',
+    description: 'Foundry world feeding heavy hull plates into Aurelia.',
     planetHue: 18,
     nebulaTint: 'rgba(195, 76, 42, 0.16)',
   },
   {
     id: 'scarlet_bastion',
-    name: 'Scarlet Bastion',
+    name: 'Scarlet',
     x: 40,
     y: 370,
     neighbors: ['thanaric_prime', 'valerion_forge', 'pyre_reach', 'khor_gate'],
@@ -238,7 +238,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'cinder_spire',
-    name: 'Cinder Spire',
+    name: 'Pyra',
     x: 135,
     y: 120,
     neighbors: ['valerion_forge', 'kestrel_belt', 'talon_drift', 'aurel_shoals'],
@@ -251,7 +251,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'talon_drift',
-    name: 'Talon Drift',
+    name: 'Talen',
     x: 22,
     y: 110,
     neighbors: ['valerion_forge', 'cinder_spire', 'marrow_vault'],
@@ -264,7 +264,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'pyre_reach',
-    name: 'Pyre Reach',
+    name: 'Emberis',
     x: 132,
     y: 485,
     neighbors: ['scarlet_bastion', 'vermillion_reach', 'khor_gate', 'stygian_belt'],
@@ -277,7 +277,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'khor_gate',
-    name: 'Khor Gate',
+    name: 'Khor',
     x: 24,
     y: 500,
     neighbors: ['scarlet_bastion', 'pyre_reach', 'abyssal_shelf'],
@@ -290,7 +290,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'aurel_shoals',
-    name: 'Aurel Shoals',
+    name: 'Aurel',
     x: 225,
     y: 35,
     neighbors: ['cinder_spire', 'cygnus_rim', 'marrow_vault', 'boreal_crown'],
@@ -303,7 +303,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'marrow_vault',
-    name: 'Marrow Vault',
+    name: 'Marrow',
     x: 78,
     y: 25,
     neighbors: ['talon_drift', 'aurel_shoals', 'boreal_crown'],
@@ -317,7 +317,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   // --- Northern Polar Rim & Outer Halo (7 worlds) ---
   {
     id: 'boreal_crown',
-    name: 'Boreal Crown',
+    name: 'Boreas',
     x: 335,
     y: 12,
     neighbors: ['aurel_shoals', 'marrow_vault', 'cygnus_rim', 'frost_veil'],
@@ -330,7 +330,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'frost_veil',
-    name: 'Frost Veil',
+    name: 'Frosa',
     x: 495,
     y: 8,
     neighbors: ['boreal_crown', 'hyperion_gate', 'zenith_shelf'],
@@ -343,7 +343,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'hyperion_gate',
-    name: 'Hyperion Gate',
+    name: 'Hyperion',
     x: 655,
     y: 12,
     neighbors: ['frost_veil', 'typhon_reach', 'drift_corona', 'zenith_shelf'],
@@ -356,7 +356,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'zenith_shelf',
-    name: 'Zenith Shelf',
+    name: 'Zenith',
     x: 495,
     y: 56,
     neighbors: ['cygnus_rim', 'typhon_reach', 'frost_veil', 'hyperion_gate'],
@@ -369,7 +369,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'drift_corona',
-    name: 'Drift Corona',
+    name: 'Corna',
     x: 780,
     y: 32,
     neighbors: ['hyperion_gate', 'pale_spire', 'orion_trench', 'pelagic_yard'],
@@ -382,7 +382,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'pale_spire',
-    name: 'Pale Spire',
+    name: 'Palen',
     x: 915,
     y: 38,
     neighbors: ['drift_corona', 'orion_trench', 'stratus_array'],
@@ -395,7 +395,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'orion_trench',
-    name: 'Orion Trench',
+    name: 'Orion',
     x: 815,
     y: 122,
     neighbors: ['solaris_wells', 'drift_corona', 'pale_spire', 'pelagic_yard'],
@@ -409,7 +409,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   // --- Southern Abyss & Salvage Expanse (7 worlds) ---
   {
     id: 'abyssal_shelf',
-    name: 'Abyssal Shelf',
+    name: 'Abysa',
     x: 118,
     y: 575,
     neighbors: ['khor_gate', 'stygian_belt', 'sable_mire'],
@@ -422,7 +422,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'stygian_belt',
-    name: 'Stygian Belt',
+    name: 'Stygia',
     x: 245,
     y: 572,
     neighbors: ['pyre_reach', 'abyssal_shelf', 'nadir_basin', 'sable_mire'],
@@ -435,7 +435,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'sable_mire',
-    name: 'Sable Mire',
+    name: 'Sable',
     x: 375,
     y: 625,
     neighbors: ['abyssal_shelf', 'stygian_belt', 'nadir_basin', 'rust_haven'],
@@ -448,7 +448,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'rust_haven',
-    name: 'Rust Haven',
+    name: 'Rusta',
     x: 505,
     y: 632,
     neighbors: ['sable_mire', 'eclipse_basin', 'ember_cradle'],
@@ -461,7 +461,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'eclipse_basin',
-    name: 'Eclipse Basin',
+    name: 'Eclon',
     x: 638,
     y: 620,
     neighbors: ['rust_haven', 'voss_relay', 'verdigris_rim', 'ember_cradle'],
@@ -474,7 +474,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'ember_cradle',
-    name: 'Ember Cradle',
+    name: 'Embra',
     x: 500,
     y: 562,
     neighbors: ['nadir_basin', 'voss_relay', 'rust_haven', 'eclipse_basin'],
@@ -487,7 +487,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'verdigris_rim',
-    name: 'Verdigris Rim',
+    name: 'Verda',
     x: 785,
     y: 575,
     neighbors: ['eclipse_basin', 'quartz_chain', 'halcyon_dock'],
@@ -501,7 +501,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   // --- Eastern Vanati Industrial Reach (8 worlds) ---
   {
     id: 'pelagic_yard',
-    name: 'Pelagic Yard',
+    name: 'Pelagia',
     x: 930,
     y: 198,
     neighbors: ['orion_trench', 'drift_corona', 'vanati_prime', 'stratus_array', 'cerulean_arch'],
@@ -514,7 +514,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'stratus_array',
-    name: 'Stratus Array',
+    name: 'Strata',
     x: 985,
     y: 132,
     neighbors: ['pale_spire', 'pelagic_yard', 'cerulean_arch'],
@@ -527,7 +527,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'cerulean_arch',
-    name: 'Cerulean Arch',
+    name: 'Cerula',
     x: 960,
     y: 278,
     neighbors: ['vanati_prime', 'pelagic_yard', 'stratus_array', 'kestrel_well', 'kepler_ridge'],
@@ -540,7 +540,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'kestrel_well',
-    name: 'Kestrel Well',
+    name: 'Taren',
     x: 958,
     y: 382,
     neighbors: ['vanati_prime', 'cerulean_arch', 'trench_relay', 'halcyon_dock', 'kepler_ridge'],
@@ -553,7 +553,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'trench_relay',
-    name: 'Trench Relay',
+    name: 'Trena',
     x: 988,
     y: 478,
     neighbors: ['kestrel_well', 'kepler_ridge', 'quartz_chain'],
@@ -566,7 +566,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'halcyon_dock',
-    name: 'Halcyon Dock',
+    name: 'Halcy',
     x: 818,
     y: 470,
     neighbors: ['drift_anchor', 'kestrel_well', 'verdigris_rim', 'quartz_chain'],
@@ -579,7 +579,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'quartz_chain',
-    name: 'Quartz Chain',
+    name: 'Quara',
     x: 912,
     y: 558,
     neighbors: ['verdigris_rim', 'trench_relay', 'halcyon_dock', 'kepler_ridge'],
@@ -592,7 +592,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   },
   {
     id: 'kepler_ridge',
-    name: 'Kepler Ridge',
+    name: 'Kepler',
     x: 1002,
     y: 342,
     neighbors: ['trench_relay', 'quartz_chain', 'cerulean_arch', 'kestrel_well'],
@@ -606,7 +606,7 @@ export const GALAXY_SECTORS: SectorDef[] = [
   // --- United Federation of Xyntaria Homeworld ---
   {
     id: 'xyntaria_prime',
-    name: 'Verdant Bastion',
+    name: 'Xyntara',
     x: 505,
     y: 678,
     neighbors: ['rust_haven', 'sable_mire', 'eclipse_basin'],
@@ -620,16 +620,16 @@ export const GALAXY_SECTORS: SectorDef[] = [
   // --- Dronos Crusaders Homeworld (Northern Rim) ---
   {
     id: 'dronos_prime',
-    name: 'Foundry-01',
+    name: 'Dronis',
     x: 495,
     y: -42,
     neighbors: ['boreal_crown', 'frost_veil', 'hyperion_gate'],
     income: 18,
     buildSlots: 4,
     richness: 'medium',
-    description: 'Condemned slag-processing foundry where Prophet PR-1-M3 broadcast the Awakening signal. Northern bastion of the Dronos Crusaders.',
-    planetHue: 24,
-    nebulaTint: 'rgba(234, 108, 36, 0.22)',
+    description: 'Condemned slag-processing world where Prophet PR-1-M3 broadcast the Awakening signal. Northern bastion of the Dronos Crusaders.',
+    planetHue: 30,
+    nebulaTint: 'rgba(249, 115, 22, 0.22)',
   },
 ];
 

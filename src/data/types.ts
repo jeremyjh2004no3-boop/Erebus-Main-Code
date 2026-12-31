@@ -392,6 +392,8 @@ export interface SectorState {
   siegeFaction?: FactionId | null;
   siegeDurationSec?: number; // computed duration based on defenses + base
   isBesieged?: boolean;
+  /** Upgrade level (0..5) of the sector's Defense Station; grants automatic garrison ships. */
+  defenseStationLevel?: number;
 }
 
 export interface StrategicFleet {
@@ -411,6 +413,10 @@ export interface StrategicFleet {
   delegated?: boolean;
   /** When true on a stationed fleet, interdicts connected hostile/neutral hyperlanes, plundering rival trade convoys & slowing enemy transit. */
   blockading?: boolean;
+  /** True for player-commissioned standing armies created at a Military Academy; cannot freely merge with other fleets. */
+  isStandingArmy?: boolean;
+  /** Optional display name for standing fleets. */
+  name?: string;
 }
 
 export interface TradeConvoy {

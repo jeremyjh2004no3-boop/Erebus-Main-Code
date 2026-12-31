@@ -8,7 +8,9 @@ import {
   clampFleetCount,
   clampLoadout,
   computeSkirmishFleetTotals,
+  DEFAULT_DOMINATION_SCORE_LIMIT,
   DEFAULT_SKIRMISH_CREDITS,
+  DOMINATION_SCORE_OPTIONS,
   fleetEntriesToMap,
   getDefaultOpponentFaction,
   getDefaultTierAdmirals,
@@ -22,6 +24,7 @@ import {
   resizeMultiSkirmishConfig,
   resolveSkirmishMode,
   SKIRMISH_CREDIT_OPTIONS,
+  type DominationScoreLimit,
   type MultiSkirmishConfig,
   type SkirmishMode,
   type SkirmishPresetId,
@@ -532,6 +535,7 @@ export function SkirmishSetupView({
           fourthFactionSlot: undefined,
           startingCredits: DEFAULT_SKIRMISH_CREDITS,
           captureZonesEnabled: true,
+          dominationScoreLimit: DEFAULT_DOMINATION_SCORE_LIMIT,
         },
         1,
         playerFaction,
@@ -849,11 +853,13 @@ export function SkirmishSetupView({
               Skirmish Setup
             </h2>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              {isTwoVTwo
-                ? 'All 4 distinct factions clash in a 2v2 alliance battle.'
-                : isFourWay
-                  ? 'All 4 distinct factions fight free-for-all across 4 zones.'
-                  : 'Pick factions, fleet styles, and ship counts — then launch.'}
+              {(config.captureZonesEnabled ?? true)
+                ? `Domination: no rear defense stations — hold flags (${isFourWay ? 'A–D' : 'A–C'}) first to ${config.dominationScoreLimit ?? DEFAULT_DOMINATION_SCORE_LIMIT} pts.`
+                : isTwoVTwo
+                  ? 'All 4 distinct factions clash in a 2v2 alliance fleet battle.'
+                  : isFourWay
+                    ? 'All 4 distinct factions fight free-for-all across the sector.'
+                    : 'Pick factions, fleet styles, and ship counts — then launch.'}
             </p>
           </div>
         </div>
@@ -936,12 +942,37 @@ export function SkirmishSetupView({
                 audio.playUiClick();
                 onConfigChange({ ...config, captureZonesEnabled: e.target.value === 'on' });
               }}
-              className="w-full sm:w-[144px] px-2.5 py-1.5 text-xs bg-[#080f1d] border border-slate-700 text-emerald-200 focus:outline-none focus:border-sky-400 cursor-pointer"
+              className="w-full sm:w-[152px] px-2.5 py-1.5 text-xs bg-[#080f1d] border border-slate-700 text-emerald-200 focus:outline-none focus:border-sky-400 cursor-pointer"
             >
-              <option value="on">{isFourWay ? 'On (4 Zones)' : 'On (3 Zones)'}</option>
+              <option value="on">{isFourWay ? 'Domination (4 Flags)' : 'Domination (3 Flags)'}</option>
               <option value="off">Off (Fleet Battle)</option>
             </select>
           </label>
+
+          {(config.captureZonesEnabled ?? true) && (
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold leading-none">Score Limit</span>
+              <select
+                aria-label="Domination score limit"
+                data-testid="skirmish-score-limit-select"
+                value={config.dominationScoreLimit ?? DEFAULT_DOMINATION_SCORE_LIMIT}
+                onChange={(e) => {
+                  audio.playUiClick(660);
+                  onConfigChange({
+                    ...config,
+                    dominationScoreLimit: Number(e.target.value) as DominationScoreLimit,
+                  });
+                }}
+                className="w-full sm:w-[114px] px-2.5 py-1.5 text-xs font-mono-hud bg-[#080f1d] border border-sky-500/50 text-sky-200 focus:outline-none focus:border-sky-400 cursor-pointer"
+              >
+                {DOMINATION_SCORE_OPTIONS.map((pts) => (
+                  <option key={pts} value={pts}>
+                    {pts} pts
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       </header>
 

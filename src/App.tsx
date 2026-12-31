@@ -51,10 +51,11 @@ import {
 } from './engine/campaign';
 import { calculateFactionStorageCaps } from './engine/rules';
 import { BattleSimulation, MAX_ACTIVE_WARSHIPS_PER_SIDE, WORLD_H, WORLD_W } from './engine/simulation';
+import { groupBattleRosterUnits } from './engine/battleFleetHud';
 import { StrategicAI } from './ai/strategicAI';
 import { TacticalAI } from './ai/tacticalAI';
 import { BattleRenderer } from './render/battleRenderer';
-import { BattleRenderer3D } from './render3d/BattleRenderer3D';
+import { BattleRenderer3D, type DirectorMode } from './render3d/BattleRenderer3D';
 import {
   afterDraw,
   loadSavedQuality,
@@ -114,6 +115,9 @@ const EMPTY_HUD: BattleHUDSnapshot = {
   enemyReserveCount: 0,
   rearWaveTimer: 0,
   maxActiveWarships: MAX_ACTIVE_WARSHIPS_PER_SIDE,
+  selectedUnitGroups: [],
+  activeUnitGroups: [],
+  selectedAdmiralIds: [],
 };
 
 export default function App() {
@@ -487,6 +491,7 @@ export default function App() {
     let pPower = 0;
     let ePower = 0;
 
+    const selectedAdmiralSet = new Set<string>();
     for (let i = 0; i < sim.ships.length; i++) {
       const s = sim.ships[i];
       if (s.dyingTimer > 0) continue;
@@ -504,7 +509,11 @@ export default function App() {
         if (s.selected && !s.isAlliedAi) {
           if (!pPrimary) pPrimary = s;
           selectedCount++;
-          if (s.delegatedAdmiralId) selectedDelegatedCount++;
+          if (s.delegatedAdmiralId) {
+            selectedDelegatedCount++;
+            selectedAdmiralSet.add(s.delegatedAdmiralId);
+          }
+          if (s.admiralId) selectedAdmiralSet.add(s.admiralId);
         }
       } else {
         if (s.faction === sim.enemyFaction) ePower += shipPow;
@@ -512,6 +521,9 @@ export default function App() {
         else enemyShipCount++;
       }
     }
+
+    const selectedUnitGroups = groupBattleRosterUnits(sim.ships, sim.playerFaction, { selectedOnly: true });
+    const activeUnitGroups = groupBattleRosterUnits(sim.ships, sim.playerFaction, { selectedOnly: false });
 
     const p = pPrimary;
     let activeF = 0;
@@ -606,6 +618,7 @@ export default function App() {
       isSkirmishLoadoutBattle: sim.isSkirmishLoadoutBattle,
       skirmishLoadout: sim.skirmishLoadouts[sim.playerFaction] ?? [],
       captureZones: sim.captureZones.map((z) => ({ ...z })),
+      domination: sim.getDominationHudState(),
       battleAdmirals: sim.getBattleAdmirals(sim.playerFaction),
       selectedDelegatedCount,
       playerReserveCount: sim.reinforcementReserves[sim.playerFaction]?.length ?? 0,
@@ -616,6 +629,9 @@ export default function App() {
       autoResolveFavored: arFavored,
       autoResolveRatio: arRatio,
       autoResolveCooldownRemaining: !canEvalAr ? 0 : cooldownRemaining,
+      selectedUnitGroups,
+      activeUnitGroups,
+      selectedAdmiralIds: Array.from(selectedAdmiralSet),
     });
   }, []);
 
@@ -633,14 +649,14 @@ export default function App() {
       enemyFaction: getDefaultOpponentFaction(f),
       difficulty: 'normal',
       isDemo: true,
-      planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 28 : 202,
+      planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 30 : 202,
       nebulaTint:
         f === 'thanaric'
           ? 'rgba(182, 56, 38, 0.16)'
           : f === 'xyntaria'
             ? 'rgba(22, 163, 74, 0.16)'
             : f === 'dronos'
-              ? 'rgba(234, 108, 36, 0.16)'
+              ? 'rgba(249, 115, 22, 0.18)'
               : 'rgba(56, 152, 212, 0.16)',
     });
     sim.setupSkirmish();
@@ -754,23 +770,32 @@ export default function App() {
           isFourWay,
           difficulty: d,
           sectorName: sectorLabel,
-          isDeepSpace: true,
+          isDeepSpace: false,
           playerAdmiralIds: cfg.allies.filter((a) => a.faction === f).map((a) => a.avatarId),
           enemyAdmiralIds: cfg.enemies.filter((e) => e.faction === enemyFaction).map((e) => e.avatarId),
-          planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 28 : 204,
+          planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 30 : 204,
           nebulaTint:
             f === 'thanaric'
               ? 'rgba(182, 56, 38, 0.16)'
               : f === 'xyntaria'
                 ? 'rgba(22, 163, 74, 0.16)'
                 : f === 'dronos'
-                  ? 'rgba(234, 108, 36, 0.16)'
+                  ? 'rgba(249, 115, 22, 0.18)'
                   : 'rgba(56, 138, 198, 0.16)',
+          maxActiveWarshipsPerSide: gameSettingsRef.current.battleSize,
         });
         sim.setupMultiSkirmish(cfg);
         sim.speed = gameSettingsRef.current.defaultBattleSpeed;
         sim.paused = gameSettingsRef.current.autoPauseOnBattleStart;
         report(68, 'Deploying fleets…');
+        sim.onStealthDetected = (target) => {
+          const def = UNITS[target.unitId];
+          const r3d = renderer3dRef.current;
+          const camX = r3d?.targetX ?? sim.worldW * 0.5;
+          const pan = Math.max(-0.85, Math.min(0.85, (target.x - camX) / 1600));
+          audio.playStealthRadarPing(pan, Boolean(def?.cloaked));
+          dirtyRef.current = true;
+        };
         simRef.current = sim;
         setFaction(f);
         setDifficulty(d);
@@ -854,10 +879,18 @@ export default function App() {
               c.pendingBattleFleetIds[1],
               c.pendingBattleName ?? 'Deep Space Intercept',
             )
-          : buildBattleForSector(c, sectorId);
+          : buildBattleForSector(c, sectorId, gameSettingsRef.current.battleSize);
       report(68);
       sim.speed = gameSettingsRef.current.defaultBattleSpeed;
       sim.paused = gameSettingsRef.current.autoPauseOnBattleStart;
+      sim.onStealthDetected = (target) => {
+        const def = UNITS[target.unitId];
+        const r3d = renderer3dRef.current;
+        const camX = r3d?.targetX ?? sim.worldW * 0.5;
+        const pan = Math.max(-0.85, Math.min(0.85, (target.x - camX) / 1600));
+        audio.playStealthRadarPing(pan, Boolean(def?.cloaked));
+        dirtyRef.current = true;
+      };
       simRef.current = sim;
       tacticalAIRef.current.setPersonality(c.aiPersonality ?? 'cautious');
       renderer3dRef.current?.clearDynamicShips();
@@ -1280,6 +1313,7 @@ export default function App() {
           Boolean(rightDragRef.current?.active);
 
         if (shouldDraw) {
+          const wasDirty = dirtyRef.current;
           dirtyRef.current = false;
           const drag = dragRef.current?.active
             ? { x1: dragRef.current.x1, y1: dragRef.current.y1, x2: dragRef.current.x2, y2: dragRef.current.y2 }
@@ -1287,12 +1321,12 @@ export default function App() {
           r3d.render(sim, rawDt, drag);
           drew3d = true;
 
-          // Minimap render in battle (~15 Hz desktop, ~8 Hz mobile; immediate on camera move)
+          // Minimap render in battle (~15 Hz desktop, ~8 Hz mobile; immediate on camera move or dirty jump)
           const mobileDevice = isMobileDevice();
           if (curScreen === 'battle' && minimapRef.current && minimapRendererRef.current) {
             minimapTimer += rawDt;
-            const minimapInterval = mobileDevice ? 0.12 : 0.065;
-            if (cameraMoved || minimapTimer >= minimapInterval) {
+            const minimapInterval = sim.radarPulses.length > 0 ? 0.045 : mobileDevice ? 0.12 : 0.065;
+            if (cameraMoved || wasDirty || minimapTimer >= minimapInterval) {
               minimapTimer = 0;
               const mctx = minimapRef.current.getContext('2d');
               if (mctx) {
@@ -1932,8 +1966,10 @@ export default function App() {
   };
 
   const handleMinimapInteract = (nx: number, ny: number, isRightClick: boolean) => {
-    const wx = nx * WORLD_W;
-    const wy = ny * WORLD_H;
+    const ww = simRef.current?.worldW || WORLD_W;
+    const wh = simRef.current?.worldH || WORLD_H;
+    const wx = nx * ww;
+    const wy = ny * wh;
     if (isRightClick && simRef.current) {
       simRef.current.issueOrder('move', wx, wy);
     } else if (renderer3dRef.current) {
@@ -2195,6 +2231,13 @@ export default function App() {
           onDismissComms={dismissComms}
           minimapRef={minimapRef}
           onMinimapInteract={handleMinimapInteract}
+          onFocusPoint={(wx, wy) => {
+            if (renderer3dRef.current?.isDirectorEnabled()) {
+              renderer3dRef.current.setDirectorEnabled(false);
+            }
+            renderer3dRef.current?.setCameraPose(wx, wy);
+            dirtyRef.current = true;
+          }}
           onSetOrderMode={(m) => setActiveOrderMode((cur) => (cur === m ? null : m))}
           onQuickOrder={(o) => {
             const sim = simRef.current;
@@ -2336,6 +2379,34 @@ export default function App() {
             dirtyRef.current = true;
             pushHudSnapshot(sim);
           }}
+          onSelectUnitType={(unitId, shiftKey) => {
+            const sim = simRef.current;
+            if (!sim) return;
+            sim.selectUnitTypeFromHud(unitId, shiftKey);
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          onSelectAdmiralForce={(admiralId, shiftKey, focusCamera) => {
+            const sim = simRef.current;
+            if (!sim) return;
+            const res = sim.selectAdmiralTaskForce(admiralId, shiftKey);
+            if (focusCamera && res.focusX !== undefined && res.focusY !== undefined) {
+              if (renderer3dRef.current?.isDirectorEnabled()) {
+                renderer3dRef.current.setDirectorEnabled(false);
+              }
+              renderer3dRef.current?.setCameraPose(res.focusX, res.focusY);
+            }
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
+          onDeselectAll={() => {
+            const sim = simRef.current;
+            if (!sim) return;
+            sim.deselectAll();
+            setActiveOrderMode(null);
+            dirtyRef.current = true;
+            pushHudSnapshot(sim);
+          }}
           onToggleDirector={() => {
             const r3d = renderer3dRef.current;
             const sim = simRef.current;
@@ -2343,6 +2414,15 @@ export default function App() {
             const next = !r3d.isDirectorEnabled();
             r3d.setDirectorEnabled(next);
             if (next) setIsTopDown(false);
+            dirtyRef.current = true;
+            if (sim) pushHudSnapshot(sim);
+          }}
+          onSetDirectorMode={(mode: DirectorMode) => {
+            const r3d = renderer3dRef.current;
+            const sim = simRef.current;
+            if (!r3d) return;
+            r3d.setDirectorMode(mode);
+            setIsTopDown(false);
             dirtyRef.current = true;
             if (sim) pushHudSnapshot(sim);
           }}

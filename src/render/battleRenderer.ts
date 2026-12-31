@@ -81,25 +81,25 @@ export class BattleRenderer {
       drawCloud(780, 420, 360, 'rgba(42, 72, 128, 0.14)');
       drawCloud(540, 140, 240, 'rgba(130, 62, 58, 0.08)');
 
-      // Distant ringed planet with terminator limb (kept dim so ships pop)
-      const px = 790;
-      const py = 185;
-      const pr = 98;
+      // Distant colossal ringed planet with terminator limb (kept dim so ships pop)
+      const px = 760;
+      const py = 250;
+      const pr = 340;
       // Back ring
       ctx.save();
       ctx.translate(px, py);
-      ctx.rotate(-0.28);
-      ctx.strokeStyle = `hsla(${hue}, 38%, 62%, 0.16)`;
-      ctx.lineWidth = 14;
+      ctx.rotate(-0.24);
+      ctx.strokeStyle = `hsla(${hue}, 38%, 62%, 0.14)`;
+      ctx.lineWidth = 34;
       ctx.beginPath();
-      ctx.ellipse(0, 0, pr * 2.15, pr * 0.42, 0, Math.PI, Math.PI * 2);
+      ctx.ellipse(0, 0, pr * 1.95, pr * 0.34, 0, Math.PI, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
       // Planet sphere
       const pg = ctx.createRadialGradient(px - pr * 0.42, py - pr * 0.35, pr * 0.08, px, py, pr);
-      pg.addColorStop(0, `hsla(${hue}, 42%, 44%, 0.42)`);
-      pg.addColorStop(0.52, `hsla(${hue}, 36%, 18%, 0.5)`);
+      pg.addColorStop(0, `hsla(${hue}, 42%, 42%, 0.38)`);
+      pg.addColorStop(0.54, `hsla(${hue}, 36%, 16%, 0.46)`);
       pg.addColorStop(1, 'rgba(4, 7, 12, 0.92)');
       ctx.fillStyle = pg;
       ctx.beginPath();
@@ -107,10 +107,24 @@ export class BattleRenderer {
       ctx.fill();
       // Subtle atmospheric crescent rim
       ctx.strokeStyle = `hsla(${hue}, 68%, 72%, 0.24)`;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(px, py, pr, Math.PI * 0.9, Math.PI * 1.62);
+      ctx.arc(px, py, pr, Math.PI * 0.88, Math.PI * 1.66);
       ctx.stroke();
+
+      // Companion moons framing the background planet
+      const drawMoon = (mx: number, my: number, mr: number) => {
+        const mg = ctx.createRadialGradient(mx - mr * 0.35, my - mr * 0.3, mr * 0.1, mx, my, mr);
+        mg.addColorStop(0, 'rgba(186, 198, 214, 0.38)');
+        mg.addColorStop(0.6, 'rgba(72, 82, 98, 0.32)');
+        mg.addColorStop(1, 'rgba(4, 7, 12, 0.9)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(mx, my, mr, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      drawMoon(280, 150, 44);
+      drawMoon(385, 310, 28);
 
       // Front ring
       ctx.save();
@@ -733,8 +747,10 @@ export class BattleRenderer {
     ctx.lineTo(w, h / 2);
     ctx.stroke();
 
-    const sx = w / WORLD_W;
-    const sy = h / WORLD_H;
+    const worldW = Math.max(1, sim.worldW || WORLD_W);
+    const worldH = Math.max(1, sim.worldH || WORLD_H);
+    const sx = w / worldW;
+    const sy = h / worldH;
 
     // Tactical terrain (nebulae & asteroid belts)
     for (const tf of sim.terrain) {
@@ -769,9 +785,53 @@ export class BattleRenderer {
       }
     }
 
+    // Domination Capture Zones (A / B / C / D) on minimap
+    if (sim.captureZones.length > 0) {
+      ctx.save();
+      ctx.font = 'bold 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const z of sim.captureZones) {
+        const zx = z.x * sx;
+        const zy = z.y * sy;
+        const zr = Math.max(8, z.radius * sx);
+        const allied = z.owner !== null && sim.areFactionsAllied(z.owner, sim.playerFaction);
+        const stroke = z.contested
+          ? 'rgba(251, 191, 36, 0.95)'
+          : allied
+            ? 'rgba(56, 189, 248, 0.9)'
+            : z.owner === 'thanaric'
+              ? 'rgba(239, 68, 68, 0.9)'
+              : z.owner === 'xyntaria'
+                ? 'rgba(34, 197, 94, 0.9)'
+                : z.owner === 'dronos'
+                  ? 'rgba(234, 108, 36, 0.9)'
+                  : z.owner
+                    ? 'rgba(248, 113, 113, 0.9)'
+                    : 'rgba(148, 163, 184, 0.55)';
+        const fill = z.contested
+          ? 'rgba(251, 191, 36, 0.18)'
+          : allied
+            ? 'rgba(56, 189, 248, 0.16)'
+            : z.owner
+              ? 'rgba(248, 113, 113, 0.14)'
+              : 'rgba(148, 163, 184, 0.08)';
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = z.contested ? 1.5 : 1;
+        ctx.beginPath();
+        ctx.arc(zx, zy, zr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = stroke;
+        ctx.fillText(z.label[0], zx, zy);
+      }
+      ctx.restore();
+    }
+
     for (const s of sim.ships) {
       if (s.dyingTimer > 0) continue;
-      if (s.faction === sim.enemyFaction && !s.detected && !sim.revealAll) continue;
+      if (sim.areFactionsHostile(s.faction, sim.playerFaction) && !s.detected && !sim.revealAll) continue;
       const def = UNITS[s.unitId];
       ctx.fillStyle = s.selected
         ? '#fde047'
@@ -784,6 +844,68 @@ export class BattleRenderer {
         : '#38bdf8';
       const r = def.shipClass === 'base' ? 4.5 : def.shipClass === 'capital' ? 3 : def.isStarfighter ? 1.1 : 2;
       ctx.fillRect(s.x * sx - r / 2, s.y * sy - r / 2, r, r);
+
+      // Subtle steady tactical marker around currently detected enemy stealth/cloaked contacts
+      if (
+        sim.areFactionsHostile(s.faction, sim.playerFaction) &&
+        (def.cloaked || (def.stealthFactor !== undefined && def.stealthFactor < 1))
+      ) {
+        const px = s.x * sx;
+        const py = s.y * sy;
+        const shimmer = 0.45 + 0.35 * Math.sin(sim.elapsed * 5.2 + s.id);
+        ctx.save();
+        ctx.strokeStyle = def.cloaked
+          ? `rgba(251, 113, 133, ${shimmer.toFixed(2)})`
+          : `rgba(251, 191, 36, ${(shimmer * 0.85).toFixed(2)})`;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(4.5, r + 3.2), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Expanding sonar/radar ping pulse rings when enemy stealth signatures are detected
+    if (sim.radarPulses.length > 0) {
+      ctx.save();
+      for (let i = 0; i < sim.radarPulses.length; i++) {
+        const rp = sim.radarPulses[i];
+        const progress = 1 - Math.max(0, rp.life / Math.max(0.01, rp.maxLife));
+        const alpha = Math.max(0, 1 - progress);
+        const px = rp.x * sx;
+        const py = rp.y * sy;
+        const rOuter = 4 + progress * 26;
+        const rInner = 2 + Math.max(0, progress - 0.18) * 20;
+
+        ctx.strokeStyle = rp.color;
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(px, py, rOuter, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (progress > 0.16) {
+          ctx.globalAlpha = alpha * 0.52;
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          ctx.arc(px, py, rInner, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Crisp pulsing diamond lock reticle at contact origin
+        const dSize = 3.2 + (1 - progress) * 2.2;
+        ctx.globalAlpha = Math.min(1, alpha * 1.15);
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(px, py - dSize);
+        ctx.lineTo(px + dSize, py);
+        ctx.lineTo(px, py + dSize);
+        ctx.lineTo(px - dSize, py);
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Current viewport rectangle

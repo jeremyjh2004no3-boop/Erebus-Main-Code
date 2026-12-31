@@ -113,7 +113,7 @@ export function SystemMinimap({ campaign, targetingFleetId, onFocusSector }: Sys
                 : state?.owner === 'xyntaria'
                   ? '#22c55e'
                   : state?.owner === 'dronos'
-                    ? '#ea6c24'
+                    ? '#ff7a1a'
                     : state?.owner === 'vanati'
                       ? '#3b82f6'
                       : '#94a3b8';

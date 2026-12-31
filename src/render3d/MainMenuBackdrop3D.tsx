@@ -25,7 +25,7 @@ const FACTION_THRUST_COLORS: Record<FactionId, { core: number; tail: number }> =
   thanaric: { core: 0xffd088, tail: 0xe64a2e },
   xyntaria: { core: 0xc2ffe6, tail: 0x10d48a },
   vanati: { core: 0xe2f4ff, tail: 0x38bdf8 },
-  dronos: { core: 0xffe4a0, tail: 0xf97316 },
+  dronos: { core: 0xffedd5, tail: 0xf97316 },
 };
 
 // Expansive 30-ship armada rosters per faction using real 3D hull builders

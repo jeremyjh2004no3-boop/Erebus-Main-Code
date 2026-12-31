@@ -418,8 +418,8 @@ export function evaluateBattlePosture(input: BattlePostureInput): BattlePostureD
 
   const powerRatio = myPower / Math.max(1, hostilePower);
 
-  // Overwhelming defeat without a home base -> coordinated withdrawal
-  if (difficulty !== 'easy' && defeatOdds >= 0.8 && !hasBase) {
+  // Overwhelming defeat without a home base (only when not playing Domination zones) -> coordinated withdrawal
+  if (difficulty !== 'easy' && defeatOdds >= 0.8 && !hasBase && openZoneCount === 0) {
     return {
       plan: 'retreat',
       formation: 'screen',
@@ -671,15 +671,17 @@ export function computeLayeredFormationAssignments(params: {
     return { dx: bx, dy: by, dist: Math.sqrt(bestSq) };
   };
 
-  // Capture Zone contester promotion: if openZones exist and we have fewer recon/escort ships,
-  // detach up to 1-2 agile light line frigates/corvettes (when we have enough ships) to capture zones
+  // Capture Zone contester promotion: assign agile craft & available line cruisers/frigates to flip Domination flags
   const zoneContesterIds = new Set<number>();
   if (openZones.length > 0 && posture.plan !== 'defend') {
     const agilePool: LayeredFormationShip[] = [
       ...recons.filter((s) => s.hpFrac > 0.4),
       ...escorts.filter((s) => s.hpFrac > 0.48),
       ...(recons.length + escorts.length < openZones.length
-        ? line.filter((s) => s.hpFrac > 0.55 && s.radius <= 29)
+        ? line.filter((s) => s.hpFrac > 0.48 && s.radius <= 36)
+        : []),
+      ...(recons.length + escorts.length === 0 && line.length <= 1
+        ? vanguard.filter((s) => s.hpFrac > 0.55)
         : []),
     ];
     const maxZoneRunners = Math.min(openZones.length, 3);
@@ -1140,7 +1142,7 @@ export class TacticalAI {
       myCombatShips.length > 0
         ? myCombatShips.reduce((a, s) => a + s.hull / Math.max(1, s.maxHull), 0) / myCombatShips.length
         : 1;
-    const openZones = sim.captureZones.filter((z) => z.owner !== faction);
+    const openZones = sim.captureZones.filter((z) => !z.owner || sim.areFactionsHostile(z.owner, faction));
 
     const posture = evaluateBattlePosture({
       myPower,
@@ -1469,7 +1471,7 @@ export class TacticalAI {
     );
     const unidentifiedHostiles = hostileShips.filter((s) => !s.detected && !sim.revealAll);
 
-    const openZones = sim.captureZones.filter((z) => z.owner !== sim.playerFaction);
+    const openZones = sim.captureZones.filter((z) => !z.owner || sim.areFactionsHostile(z.owner, sim.playerFaction));
     const playerBase = sim.ships.find(
       (s) => s.faction === sim.playerFaction && UNITS[s.unitId].shipClass === 'base' && s.dyingTimer <= 0,
     );

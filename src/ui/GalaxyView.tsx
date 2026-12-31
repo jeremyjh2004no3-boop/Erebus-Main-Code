@@ -14,6 +14,7 @@ import {
   Navigation,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   Shield,
   Swords,
@@ -42,6 +43,7 @@ import {
   buyAlloysWithCredits,
   captureMoonOrder,
   combineFleetsInSector,
+  createStandingFleet,
   dispatchFleetToAiBattle,
   findAvailableAdmiralFleet,
   getFacilityCapitalSlotCount,
@@ -59,7 +61,16 @@ import {
   toggleFleetBlockade,
   toggleFleetDelegation,
   tradeAlloysForCredits,
+  upgradeDefenseStation,
 } from '../engine/campaign';
+import {
+  MAX_DEFENSE_STATION_LEVEL,
+  formatSpeedLabel,
+  getDefenseStationGarrisonLabel,
+  getDefenseStationGarrisonSummary,
+  getDefenseStationUpgradeCost,
+  getNextCycleSpeed,
+} from '../engine/garrison';
 import {
   calculateFactionFleetCap,
   calculateFactionFleetSupply,
@@ -186,7 +197,7 @@ interface GalaxyViewProps {
   sensorsEnabled: boolean;
   onDismissComms: () => void;
   onTogglePause: () => void;
-  onSetSpeed: (speed: 1 | 2 | 4) => void;
+  onSetSpeed: (speed: number) => void;
   onOpenPauseMenu: () => void;
   onOpenCodex?: () => void;
   onLaunchBattle?: (sectorId: string) => void;
@@ -234,6 +245,10 @@ export function GalaxyView({
   const [showSplitList, setShowSplitList] = useState(false);
   const [fleetDockTab, setFleetDockTab] = useState<'commands' | 'admirals'>('commands');
   const [showRecruitModal, setShowRecruitModal] = useState(false);
+  const [showCreateFleetModal, setShowCreateFleetModal] = useState(false);
+  const [cfSectorId, setCfSectorId] = useState<string>('');
+  const [cfSelectedAdms, setCfSelectedAdms] = useState<string[]>([]);
+  const [cfName, setCfName] = useState<string>('');
   const [showAlloyMarket, setShowAlloyMarket] = useState(false);
   const [admiralRoleFilter, setAdmiralRoleFilter] = useState<PortraitRole>('soldier');
   const [openAiBattleId, setOpenAiBattleId] = useState<string | null>(null);
@@ -845,7 +860,7 @@ export function GalaxyView({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 ml-auto">
-          {/* Speed controls: Pause, 1x, 2x, 4x */}
+          {/* Speed controls: Pause + single cycling Speed button (1x->2x->4x->8x->16x->0.5x) */}
           <div className="flex items-center border border-slate-700/80 bg-[#070c14]">
             <button
               type="button"
@@ -854,26 +869,27 @@ export function GalaxyView({
               className={`px-2 py-1.5 text-[11px] flex items-center gap-1 cursor-pointer ${
                 paused ? 'bg-amber-500/20 text-amber-200 font-semibold' : 'text-slate-300 hover:bg-slate-800'
               }`}
+              title="Pause / Resume"
             >
               {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
             </button>
-            {([1, 2, 4] as const).map((spd) => (
-              <button
-                key={spd}
-                type="button"
-                onClick={() => {
-                  audio.playUiClick(580 + spd * 50);
-                  onSetSpeed(spd);
-                }}
-                className={`px-2 py-1.5 text-[11px] font-mono-hud cursor-pointer border-l border-slate-800 ${
-                  !paused && campaignSpeed === spd
-                    ? 'bg-slate-200 text-slate-950 border-white font-semibold'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                {spd}x
-              </button>
-            ))}
+            <button
+              type="button"
+              data-testid="galaxy-speed-cycle-btn"
+              onClick={() => {
+                const next = getNextCycleSpeed(campaignSpeed);
+                audio.playUiClick(580 + Math.min(800, next * 40));
+                onSetSpeed(next);
+              }}
+              className={`px-2.5 py-1.5 text-[11px] font-mono-hud font-semibold cursor-pointer border-l border-slate-800 min-w-[46px] text-center ${
+                !paused
+                  ? 'bg-slate-200 text-slate-950 border-white'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800'
+              }`}
+              title="Cycle speed: 1x → 2x → 4x → 8x → 16x → 0.5x"
+            >
+              {formatSpeedLabel(campaignSpeed)}
+            </button>
           </div>
 
           {(() => {
@@ -889,7 +905,7 @@ export function GalaxyView({
                   audio.playUiClick(660);
                   setShowTechTree(true);
                 }}
-                className="relative overflow-hidden px-3 sm:px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] flex items-center gap-2 cursor-pointer whitespace-nowrap border border-sky-300/85 bg-gradient-to-r from-sky-700 via-cyan-600 to-sky-700 hover:from-sky-600 hover:via-cyan-500 hover:to-sky-600 text-white shadow-[0_0_16px_rgba(56,189,248,0.42)] transition-all"
+                className="relative overflow-hidden px-4 sm:px-5 py-2 text-xs font-bold uppercase tracking-[0.14em] flex items-center gap-2 cursor-pointer whitespace-nowrap border border-sky-300/90 bg-gradient-to-r from-sky-700 via-cyan-600 to-sky-700 hover:from-sky-600 hover:via-cyan-500 hover:to-sky-600 text-white shadow-[0_0_18px_rgba(56,189,248,0.48)] transition-all"
               >
                 {activeResearch && (
                   <span
@@ -897,7 +913,7 @@ export function GalaxyView({
                     style={{ width: `${resPct}%` }}
                   />
                 )}
-                <FlaskConical className="relative z-10 w-3.5 h-3.5 text-sky-100 shrink-0" />
+                <FlaskConical className="relative z-10 w-4 h-4 text-sky-100 shrink-0" />
                 <span className="relative z-10 sm:hidden">
                   {activeResearch ? `Research ${resPct}%` : 'Research'}
                 </span>
@@ -974,7 +990,7 @@ export function GalaxyView({
                         : pf === 'xyntaria'
                           ? 'bg-[#166534]'
                           : pf === 'dronos'
-                            ? 'bg-[#c2410c]'
+                            ? 'bg-[#ea580c]'
                             : 'bg-[#0284c7]'
                     }`}
                   />
@@ -1009,9 +1025,9 @@ export function GalaxyView({
             {/* Mount & Blade-style floating live AI vs AI battle power bars */}
             {(campaign.activeAiBattles ?? []).map((b) => {
               const colA =
-                b.factionA === 'thanaric' ? '#dc2626' : b.factionA === 'xyntaria' ? '#16a34a' : b.factionA === 'dronos' ? '#ea6c24' : '#0284c7';
+                b.factionA === 'thanaric' ? '#dc2626' : b.factionA === 'xyntaria' ? '#16a34a' : b.factionA === 'dronos' ? '#ea580c' : '#0284c7';
               const colB =
-                b.factionB === 'thanaric' ? '#dc2626' : b.factionB === 'xyntaria' ? '#16a34a' : b.factionB === 'dronos' ? '#ea6c24' : '#0284c7';
+                b.factionB === 'thanaric' ? '#dc2626' : b.factionB === 'xyntaria' ? '#16a34a' : b.factionB === 'dronos' ? '#ea580c' : '#0284c7';
               const tot = Math.max(0.001, b.currentPowerA + b.currentPowerB);
               const pctA = Math.max(0, Math.min(100, Math.round((b.currentPowerA / tot) * 100)));
               const pctB = 100 - pctA;
@@ -1207,17 +1223,6 @@ export function GalaxyView({
               type="button"
               onClick={() => {
                 audio.playUiClick();
-                map3dRef.current?.focusSector(selectedSecDef.id, 'closeup');
-              }}
-              className="hud-btn px-2 sm:px-2.5 py-1.5 text-[10.5px] sm:text-[11px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-            >
-              <Moon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Inspect World</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                audio.playUiClick();
                 setMinimapOpen((v) => !v);
               }}
               className={`md:hidden px-2 py-1.5 text-[10.5px] uppercase tracking-wider flex items-center gap-1 border cursor-pointer ${
@@ -1227,9 +1232,6 @@ export function GalaxyView({
               <MapIcon className="w-3.5 h-3.5" />
               Map
             </button>
-            <span className="hidden sm:inline-block text-[10px] font-mono-hud uppercase tracking-wider px-2 py-1 border border-slate-700/70 bg-[#070d18]/80 text-slate-300">
-              {zoomTier}
-            </span>
           </div>
 
           {/* Contextual Portrait Comms Transmission */}
@@ -1309,17 +1311,19 @@ export function GalaxyView({
             const pendingFleetBuilds = campaign.buildQueues[pf].filter(
               (q) => q.kind === 'unit' && q.targetFleetId === selectedFleet.id
             ).length;
-            const friendlyStationedSameSector = !selectedFleet.movingToSectorId && !isDelegated
+            const isStanding = Boolean(selectedFleet.isStandingArmy);
+            const friendlyStationedSameSector = !selectedFleet.movingToSectorId && !isDelegated && !isStanding
               ? campaign.fleets.filter(
                   (f) =>
                     f.faction === pf &&
                     f.sectorId === selectedFleet.sectorId &&
                     !f.movingToSectorId &&
                     !f.delegated &&
+                    !f.isStandingArmy &&
                     f.ships.length > 0
                 )
               : [];
-            const canCombineHere = !isDelegated && friendlyStationedSameSector.length >= 2;
+            const canCombineHere = !isDelegated && !isStanding && friendlyStationedSameSector.length >= 2;
             const hasMergeablePartner =
               canCombineHere &&
               friendlyStationedSameSector.some((f) => {
@@ -1393,6 +1397,11 @@ export function GalaxyView({
                         BLOCKADING
                       </span>
                     )}
+                    {selectedFleet.isStandingArmy && (
+                      <span className="px-1.5 py-px text-[8.5px] font-mono-hud uppercase border border-amber-400/80 bg-amber-950/80 text-amber-200">
+                        STANDING
+                      </span>
+                    )}
                     {selectedFleet.delegated && (
                       <span
                         className={`px-1.5 py-px text-[8.5px] font-mono-hud uppercase border ${
@@ -1401,7 +1410,7 @@ export function GalaxyView({
                             : pf === 'xyntaria'
                               ? 'border-lime-400/80 bg-lime-950/75 text-lime-200'
                               : pf === 'dronos'
-                                ? 'border-amber-400/80 bg-amber-950/75 text-amber-200'
+                                ? 'border-yellow-400/80 bg-yellow-950/75 text-yellow-200'
                                 : 'border-teal-400/80 bg-teal-950/75 text-teal-200'
                         }`}
                       >
@@ -1574,7 +1583,7 @@ export function GalaxyView({
                               : pf === 'xyntaria'
                                 ? 'border-lime-400 bg-lime-950/75 hover:bg-lime-900/80 text-lime-100'
                                 : pf === 'dronos'
-                                  ? 'border-amber-400 bg-amber-950/75 hover:bg-amber-900/80 text-amber-100'
+                                  ? 'border-yellow-400 bg-yellow-950/75 hover:bg-yellow-900/80 text-yellow-100'
                                   : 'border-teal-400 bg-teal-950/75 hover:bg-teal-900/80 text-teal-100'
                           }`}
                         >
@@ -1921,13 +1930,32 @@ export function GalaxyView({
             </div>
             );
           })()}
-          {/* Separate Collapsible Right-Side Production Queue Drawer */}
-          <div
-            data-testid="production-queue-panel"
-            className={`absolute top-2 right-2 md:top-auto md:bottom-3 md:right-3 z-10 ${
-              queueOpen ? 'w-[min(264px,calc(100vw-16px))]' : 'w-auto'
-            } md:w-[264px] border border-slate-700/85 bg-[#090f1a]/95 shadow-2xl overflow-hidden`}
-          >
+          {/* Separate Collapsible Right-Side Stack: Create Fleet + Production Queue */}
+          <div className="absolute top-2 right-2 md:top-auto md:bottom-3 md:right-3 z-10 flex flex-col gap-1.5 items-end">
+            <button
+              type="button"
+              data-testid="create-fleet-btn"
+              onClick={() => {
+                audio.playUiClick(620);
+                const academyPlanets = Object.values(campaign.sectors).filter(
+                  (s) => s.owner === pf && s.structures.includes('military_academy')
+                );
+                setCfSectorId(academyPlanets[0]?.id ?? '');
+                setCfSelectedAdms([]);
+                setCfName('');
+                setShowCreateFleetModal(true);
+              }}
+              className="w-[min(264px,calc(100vw-16px))] md:w-[264px] px-3 py-2 flex items-center justify-center gap-2 text-[10.5px] font-bold font-mono-hud uppercase tracking-[0.14em] border border-amber-400/75 bg-amber-950/85 hover:bg-amber-900/90 text-amber-100 shadow-lg cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-amber-300" />
+              Create Fleet
+            </button>
+            <div
+              data-testid="production-queue-panel"
+              className={`${
+                queueOpen ? 'w-[min(264px,calc(100vw-16px))]' : 'w-auto'
+              } md:w-[264px] border border-slate-700/85 bg-[#090f1a]/95 shadow-2xl overflow-hidden`}
+            >
             <button
               type="button"
               onClick={() => setQueueOpen((v) => !v)}
@@ -1965,7 +1993,7 @@ export function GalaxyView({
                                   : pf === 'xyntaria'
                                     ? 'bg-emerald-400'
                                     : pf === 'dronos'
-                                      ? 'bg-orange-400'
+                                      ? 'bg-orange-500'
                                       : 'bg-sky-400'
                             }`}
                             style={{ width: `${pct}%` }}
@@ -1977,6 +2005,7 @@ export function GalaxyView({
                 )}
               </div>
             )}
+          </div>
           </div>
         </div>
 
@@ -2441,45 +2470,102 @@ export function GalaxyView({
                     full ||
                     campaign.credits[pf] < st.cost ||
                     alloys < alloyCost;
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => {
-                        const err = queueStructureBuild(campaign, pf, st.id, selectedSecDef.id);
-                        if (err) notify(err);
-                        else {
-                          audio.playOrderConfirm();
-                          saveCampaignToStorage(campaign);
-                          onCampaignChange();
-                        }
-                      }}
-                      className="w-full text-left p-2 border border-slate-800 hover:border-sky-500/60 disabled:opacity-45 bg-slate-900/55 hover:bg-slate-900/80 cursor-pointer disabled:cursor-not-allowed flex items-start gap-2.5 transition-colors"
-                    >
-                      <StructureThumbnail structureId={st.id} name={st.name} factionId={pf} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex justify-between items-baseline gap-2">
-                          <span className="text-xs font-semibold text-slate-100 truncate">{st.name}</span>
-                          <span className="text-[10px] font-mono-hud shrink-0">
-                            <span className={campaign.credits[pf] >= st.cost ? 'text-amber-300' : 'text-red-400'}>
-                              {st.cost} cr
-                            </span>
-                            {alloyCost > 0 && (
-                              <span className={alloys >= alloyCost ? 'text-cyan-300' : 'text-red-400'}>
-                                {' '}/ {alloyCost} al
+                    const isDefStation = st.id === 'defense_station';
+                    const hasDefStationHere = isDefStation && selectedSec.structures.includes('defense_station');
+                    const defLv = hasDefStationHere ? Math.max(1, selectedSec.defenseStationLevel ?? 1) : 0;
+                    const nextLv = defLv + 1;
+                    const upgCost = hasDefStationHere && defLv < MAX_DEFENSE_STATION_LEVEL
+                      ? getDefenseStationUpgradeCost(nextLv)
+                      : null;
+                    const garSummary = hasDefStationHere
+                      ? getDefenseStationGarrisonSummary(pf, defLv)
+                      : [];
+                    return (
+                      <div key={st.id} className="border border-slate-800 bg-slate-900/55">
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => {
+                            const err = queueStructureBuild(campaign, pf, st.id, selectedSecDef.id);
+                            if (err) notify(err);
+                            else {
+                              audio.playOrderConfirm();
+                              saveCampaignToStorage(campaign);
+                              onCampaignChange();
+                            }
+                          }}
+                          className="w-full text-left p-2 hover:bg-slate-900/80 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed flex items-start gap-2.5 transition-colors"
+                        >
+                          <StructureThumbnail structureId={st.id} name={st.name} factionId={pf} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex justify-between items-baseline gap-2">
+                              <span className="text-xs font-semibold text-slate-100 truncate">
+                                {st.name}
+                                {hasDefStationHere && (
+                                  <span className="ml-1.5 text-[10px] font-mono-hud text-amber-300">
+                                    Lv {defLv}/{MAX_DEFENSE_STATION_LEVEL}
+                                  </span>
+                                )}
                               </span>
+                              <span className="text-[10px] font-mono-hud shrink-0">
+                                <span className={campaign.credits[pf] >= st.cost ? 'text-amber-300' : 'text-red-400'}>
+                                  {st.cost} cr
+                                </span>
+                                {alloyCost > 0 && (
+                                  <span className={alloys >= alloyCost ? 'text-cyan-300' : 'text-red-400'}>
+                                    {' '}/ {alloyCost} al
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] text-slate-400 mt-0.5 leading-snug">{st.description}</div>
+                            <div className="text-[9.5px] font-mono-hud uppercase tracking-wider text-slate-500 mt-1">
+                              Build {st.buildTime}s
+                            </div>
+                          </div>
+                        </button>
+                        {isDefStation && hasDefStationHere && selectedSec.owner === pf && (
+                          <div className="px-2 pb-2 pt-1 border-t border-slate-800/80 bg-[#070d18] space-y-1.5">
+                            <div className="flex items-center justify-between text-[9.5px] font-mono-hud">
+                              <span className="text-amber-300 uppercase">
+                                Garrison: {getDefenseStationGarrisonLabel(defLv)}
+                              </span>
+                              <span className="text-slate-400">
+                                {garSummary.reduce((sum, g) => sum + g.count, 0)} hulls
+                              </span>
+                            </div>
+                            <div className="text-[9.5px] text-slate-400 leading-snug">
+                              {garSummary.map((g) => `${UNITS[g.unitId]?.name ?? g.unitId} ×${g.count}`).join(', ')}
+                            </div>
+                            {upgCost ? (
+                              <button
+                                type="button"
+                                data-testid="upgrade-defense-station-btn"
+                                disabled={campaign.credits[pf] < upgCost.credits || alloys < upgCost.alloys}
+                                onClick={() => {
+                                  const res = upgradeDefenseStation(campaign, pf, selectedSecDef.id);
+                                  if (res.error) notify(res.error);
+                                  else {
+                                    audio.playOrderConfirm();
+                                    notify(`Defense Station upgraded to Lv ${res.level}!`);
+                                    onCampaignChange();
+                                  }
+                                }}
+                                className="w-full py-1 px-2 text-[10px] font-mono-hud font-bold uppercase tracking-wider border border-amber-400/70 bg-amber-950/60 hover:bg-amber-900/75 text-amber-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed flex items-center justify-between"
+                              >
+                                <span>Upgrade to Lv {nextLv}</span>
+                                <span>{upgCost.credits}cr / {upgCost.alloys}al</span>
+                              </button>
+                            ) : (
+                              <div className="text-[9.5px] font-mono-hud uppercase tracking-wider text-emerald-400 text-center py-0.5">
+                                Max Defense Tier Reached
+                              </div>
                             )}
-                          </span>
-                        </div>
-                        <div className="text-[10.5px] text-slate-400 mt-0.5 leading-snug">{st.description}</div>
-                        <div className="text-[9.5px] font-mono-hud uppercase tracking-wider text-slate-500 mt-1">
-                          Build {st.buildTime}s
-                        </div>
+                          </div>
+                        )}
                       </div>
-                    </button>
-                  );
-                })}
+                    );
+                  })}
               </>
             )}
 
@@ -2968,6 +3054,212 @@ export function GalaxyView({
           </div>
         </div>
       )}
+
+      {/* Create Standing Fleet Modal (Requires Military Academy, 1-5 Admirals) */}
+      {showCreateFleetModal && (() => {
+        const academySectors = Object.values(campaign.sectors).filter(
+          (s) => s.owner === pf && s.structures.includes('military_academy')
+        );
+        const hiredSet = new Set(campaign.hiredAdmirals?.[pf] ?? []);
+        const assignedSet = new Set(
+          campaign.fleets
+            .filter((f) => f.faction === pf)
+            .flatMap((f) => getFleetAdmiralIds(f))
+        );
+        const completedTech = campaign.completedResearch?.[pf] ?? [];
+        const availableAdmirals = getFactionAdmirals(pf).filter((a) => !assignedSet.has(a.id));
+        const unlockedCount = availableAdmirals.filter((a) =>
+          isAdmiralRoleUnlocked(pf, a.role, completedTech)
+        ).length;
+        const selectedAllUnlocked = cfSelectedAdms.every((id) => {
+          const p = getAdmiralProfile(id);
+          return Boolean(p && isAdmiralRoleUnlocked(pf, p.role, completedTech));
+        });
+        const totalCost = cfSelectedAdms.reduce((sum, id) => {
+          if (hiredSet.has(id)) return sum;
+          const p = getAdmiralProfile(id);
+          return sum + (p?.hireCost ?? 0);
+        }, 0);
+        const canSubmit =
+          academySectors.length > 0 &&
+          Boolean(cfSectorId) &&
+          cfSelectedAdms.length >= 1 &&
+          cfSelectedAdms.length <= MAX_ADMIRALS_PER_FLEET &&
+          selectedAllUnlocked &&
+          campaign.credits[pf] >= totalCost;
+
+        return (
+          <div
+            data-testid="create-fleet-modal"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3"
+            onClick={() => setShowCreateFleetModal(false)}
+          >
+            <div
+              className="w-full max-w-[560px] max-h-[88dvh] flex flex-col border border-amber-400/60 bg-[#080e1a] text-slate-100 shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 border-b border-slate-800 bg-[#0b1322] flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold uppercase tracking-[0.16em] text-amber-300">
+                    Create Standing Fleet
+                  </h2>
+                  <p className="text-[10.5px] text-slate-400">
+                    Assign up to {MAX_ADMIRALS_PER_FLEET} Admirals &amp; spawn at a planet with a Military Academy. Standing fleets cannot freely merge with other fleets.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateFleetModal(false)}
+                  className="hud-btn p-1.5 cursor-pointer"
+                  aria-label="Close create fleet modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto hud-scroll p-4 space-y-4">
+                <div>
+                  <label className="block text-[10px] font-mono-hud uppercase tracking-wider text-slate-400 mb-1">
+                    Fleet Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={cfName}
+                    onChange={(e) => setCfName(e.target.value)}
+                    placeholder="e.g., First Vanguard"
+                    maxLength={32}
+                    className="w-full px-2.5 py-1.5 text-xs bg-[#050a14] border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono-hud uppercase tracking-wider text-slate-400 mb-1">
+                    Spawn Planet (Military Academy Required)
+                  </label>
+                  {academySectors.length === 0 ? (
+                    <div className="p-3 border border-amber-500/40 bg-amber-950/25 text-xs text-amber-200">
+                      No controlled worlds currently have a Military Academy. Construct a Military Academy on a friendly planet to commission new standing fleets.
+                    </div>
+                  ) : (
+                    <select
+                      data-testid="create-fleet-planet-select"
+                      value={cfSectorId}
+                      onChange={(e) => setCfSectorId(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs bg-[#050a14] border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-400"
+                    >
+                      {academySectors.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {SECTOR_BY_ID[s.id]?.name ?? s.id}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[10px] font-mono-hud uppercase tracking-wider text-slate-400 mb-1.5">
+                    <span>
+                      Select Admirals ({cfSelectedAdms.length}/{MAX_ADMIRALS_PER_FLEET}) · {unlockedCount}/{availableAdmirals.length} Unlocked
+                    </span>
+                    <span className="text-amber-300">Commission Cost: {totalCost} Cr</span>
+                  </div>
+                  <div className="space-y-1.5 max-h-[260px] overflow-y-auto hud-scroll pr-1">
+                    {availableAdmirals.length === 0 ? (
+                      <div className="text-xs text-slate-500 p-3 border border-slate-800 text-center">
+                        All faction Admirals are currently commanding fleets.
+                      </div>
+                    ) : (
+                      availableAdmirals.map((adm) => {
+                        const checked = cfSelectedAdms.includes(adm.id);
+                        const alreadyHired = hiredSet.has(adm.id);
+                        const unlocked = isAdmiralRoleUnlocked(pf, adm.role, completedTech);
+                        const reqTech = unlocked ? null : getAdmiralUnlockTech(pf, adm.role);
+                        const disabledPick = !unlocked || (!checked && cfSelectedAdms.length >= MAX_ADMIRALS_PER_FLEET);
+                        return (
+                          <button
+                            key={adm.id}
+                            type="button"
+                            disabled={disabledPick}
+                            data-testid={`cf-admiral-${adm.id}`}
+                            data-locked={unlocked ? 'false' : 'true'}
+                            onClick={() => {
+                              if (!unlocked) return;
+                              audio.playUiClick(checked ? 420 : 580);
+                              setCfSelectedAdms((prev) =>
+                                prev.includes(adm.id)
+                                  ? prev.filter((id) => id !== adm.id)
+                                  : prev.length < MAX_ADMIRALS_PER_FLEET
+                                    ? [...prev, adm.id]
+                                    : prev
+                              );
+                            }}
+                            className={`w-full text-left px-2.5 py-2 border flex items-center justify-between gap-2 disabled:cursor-not-allowed ${
+                              !unlocked
+                                ? 'border-slate-800/80 bg-slate-950/60 opacity-60'
+                                : checked
+                                  ? 'border-amber-400 bg-amber-950/40 cursor-pointer'
+                                  : 'border-slate-800 bg-slate-900/50 hover:border-slate-600 cursor-pointer disabled:opacity-40'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-100 truncate flex items-center gap-1.5">
+                                {!unlocked && <Lock className="w-3 h-3 text-slate-400 shrink-0" />}
+                                <span className="truncate">{adm.name}</span>
+                                <span className="text-[10px] font-mono-hud text-slate-400 shrink-0">· {adm.rankLabel}</span>
+                              </div>
+                              <div className="text-[10px] text-slate-400 truncate">
+                                {!unlocked
+                                  ? reqTech
+                                    ? `Requires Research: ${reqTech.name}`
+                                    : 'Rank locked by tech tree'
+                                  : `${adm.archetype} · Cap ${adm.maxCommandPoints}`}
+                              </div>
+                            </div>
+                            <span
+                              className={`text-[10px] font-mono-hud shrink-0 ${
+                                !unlocked ? 'text-slate-500 uppercase' : alreadyHired ? 'text-emerald-300' : 'text-amber-300'
+                              }`}
+                            >
+                              {!unlocked ? 'Locked' : alreadyHired ? 'Ready' : `${adm.hireCost} cr`}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-4 py-3 border-t border-slate-800 bg-[#060b14] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateFleetModal(false)}
+                  className="hud-btn px-3 py-1.5 text-xs uppercase tracking-wider cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  data-testid="confirm-create-fleet-btn"
+                  disabled={!canSubmit}
+                  onClick={() => {
+                    const res = createStandingFleet(campaign, pf, cfSectorId, cfSelectedAdms, cfName);
+                    if (res.error) notify(res.error);
+                    else {
+                      audio.playOrderConfirm();
+                      setShowCreateFleetModal(false);
+                      onCampaignChange();
+                    }
+                  }}
+                  className="px-4 py-1.5 text-xs font-bold uppercase tracking-wider border border-amber-400 bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Commission Fleet
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -19,14 +19,14 @@ interface GameOverModalProps {
 function factionAccentText(f: FactionId): string {
   if (f === 'thanaric') return 'text-amber-300';
   if (f === 'xyntaria') return 'text-emerald-300';
-  if (f === 'dronos') return 'text-orange-300';
+  if (f === 'dronos') return 'text-orange-400';
   return 'text-sky-300';
 }
 
 function factionDotBg(f: FactionId): string {
   if (f === 'thanaric') return 'bg-amber-400';
   if (f === 'xyntaria') return 'bg-emerald-400';
-  if (f === 'dronos') return 'bg-orange-400';
+  if (f === 'dronos') return 'bg-orange-500';
   return 'bg-sky-400';
 }
 
@@ -94,6 +94,29 @@ export function GameOverModal({
             </div>
           )}
         </div>
+
+        {summary?.dominationSummary && (
+          <div className="mb-4 px-3 py-2 border border-sky-500/35 bg-slate-900/70" data-testid="gameover-domination-scores">
+            <div className="text-[10px] font-mono-hud uppercase tracking-[0.2em] text-slate-400 mb-1.5">
+              Domination Final Score · Target {summary.dominationSummary.scoreLimit}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 font-mono-hud text-xs">
+              {summary.dominationSummary.entries.map((entry) => (
+                <div
+                  key={entry.key}
+                  className={`px-2.5 py-1 border ${
+                    entry.isPlayerSide ? 'border-sky-500/50 bg-sky-950/40' : 'border-slate-700 bg-slate-950/60'
+                  }`}
+                >
+                  <span className="text-slate-300 mr-2">{entry.label}:</span>
+                  <span className={`font-bold tabular-nums ${entry.isPlayerSide ? 'text-sky-200' : factionAccentText(entry.faction)}`}>
+                    {entry.score}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Post-Battle MVP Warships & Casualty Breakdown */}
         {summary && (

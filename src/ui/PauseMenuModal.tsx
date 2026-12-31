@@ -48,6 +48,7 @@ import {
   loadGameSettings,
   patchGameSettings,
   resetGameSettings,
+  type BattleSizeOption,
   type DefaultBattleSpeed,
   type FpsCapOption,
   type GameSettings,
@@ -1254,6 +1255,19 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                     { value: 3, label: '3× Rapid' },
                   ]}
                   onChange={(v) => updateGs({ defaultBattleSpeed: v })}
+                />
+                <SegmentedCard<BattleSizeOption>
+                  label="Battle Size (Per Side)"
+                  description="Maximum active warships per side before rear reserves reinforce (default 20 = 40 total)."
+                  value={gs.battleSize}
+                  options={[
+                    { value: 10, label: '10' },
+                    { value: 20, label: '20' },
+                    { value: 40, label: '40' },
+                    { value: 80, label: '80' },
+                    { value: 100, label: '100' },
+                  ]}
+                  onChange={(v) => updateGs({ battleSize: v })}
                 />
                 <SliderCard
                   label="Battle HUD Scale"

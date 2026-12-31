@@ -3,8 +3,6 @@ import {
   ChevronDown,
   ChevronUp,
   Crosshair,
-  Flame,
-  Gauge,
   Hand,
   Map as MapIcon,
   Menu,
@@ -14,14 +12,15 @@ import {
   RotateCcw,
   Shield,
   ShieldAlert,
-  ShieldOff,
   SkipForward,
   SlidersHorizontal,
+  UserPlus,
   Users,
   Video,
   X,
   Zap,
 } from 'lucide-react';
+import { formatSpeedLabel, getNextCycleSpeed } from '../engine/garrison';
 import type {
   FactionId,
   FormationParams,
@@ -31,16 +30,26 @@ import type {
   SubsystemTargetPriority,
 } from '../data/types';
 import { BATTLE_CONFIG } from '../data/battleConfig';
-import type { DirectorHudState, KillCamHudState } from '../render3d/BattleRenderer3D';
+import type { DirectorHudState, DirectorMode, KillCamHudState } from '../render3d/BattleRenderer3D';
+import { DIRECTOR_MODES } from '../render3d/cinematicDirector';
 import { UNITS } from '../data/units';
 import { WEAPONS, getWeaponTag } from '../data/weapons';
 import { renderShipPreview } from '../render/shipSprites';
 import type { CommsMessage } from '../engine/comms';
 import { getAdmiralProfile } from '../engine/admirals';
 import type { BattleAdmiralStatus, CaptureZone } from '../engine/simulation';
+import {
+  filterReinforcementDeck,
+  orderBattleAdmirals,
+  type BattleRosterUnitGroup,
+  type ReinforcementFilterMode,
+} from '../engine/battleFleetHud';
+import type { DominationHudState } from '../engine/domination';
+import { FACTIONS } from '../data/factions';
 import { useAnimatedPresence } from './AnimatedPresence';
 import { CommsBanner } from './CommsBanner';
 import { FormationPresetMenu } from './FormationPresetMenu';
+import { ShipThumbnailCard } from './ShipThumbnailCard';
 import { audio } from '../engine/audio';
 
 export interface SelectedUnitSnapshot {
@@ -111,12 +120,16 @@ export interface BattleHUDSnapshot {
   isSkirmishLoadoutBattle?: boolean;
   skirmishLoadout?: string[];
   captureZones?: CaptureZone[];
+  domination?: DominationHudState | null;
   battleAdmirals?: BattleAdmiralStatus[];
   selectedDelegatedCount?: number;
   playerReserveCount?: number;
   enemyReserveCount?: number;
   rearWaveTimer?: number;
   maxActiveWarships?: number;
+  selectedUnitGroups?: BattleRosterUnitGroup[];
+  activeUnitGroups?: BattleRosterUnitGroup[];
+  selectedAdmiralIds?: string[];
 }
 
 interface BattleHUDProps {
@@ -150,8 +163,13 @@ interface BattleHUDProps {
   onToggleTouchDragMode?: () => void;
   onSelectAllUnits?: () => void;
   onSelectOnScreen?: () => void;
+  onSelectUnitType?: (unitId: string, shiftKey: boolean) => void;
+  onSelectAdmiralForce?: (admiralId: string, shiftKey: boolean, focusCamera?: boolean) => void;
+  onDeselectAll?: () => void;
   onToggleDirector?: () => void;
+  onSetDirectorMode?: (mode: DirectorMode) => void;
   onCycleDirectorNext?: () => void;
+  onFocusPoint?: (x: number, y: number) => void;
 }
 
 function UnitInfoPortrait({ unitId }: { unitId: string }) {
@@ -173,14 +191,14 @@ function formatDamageNum(val: number): string {
 function factionTextClass(f: FactionId): string {
   if (f === 'thanaric') return 'text-amber-300';
   if (f === 'xyntaria') return 'text-emerald-300';
-  if (f === 'dronos') return 'text-orange-300';
+  if (f === 'dronos') return 'text-orange-400';
   return 'text-sky-300';
 }
 
 function factionBarClass(f: FactionId): string {
   if (f === 'thanaric') return 'bg-amber-400';
   if (f === 'xyntaria') return 'bg-emerald-400';
-  if (f === 'dronos') return 'bg-orange-400';
+  if (f === 'dronos') return 'bg-orange-500';
   return 'bg-sky-400';
 }
 
@@ -215,18 +233,26 @@ export function BattleHUD({
   onToggleTouchDragMode,
   onSelectAllUnits,
   onSelectOnScreen,
+  onSelectUnitType,
+  onSelectAdmiralForce,
+  onDeselectAll,
   onToggleDirector,
+  onSetDirectorMode,
   onCycleDirectorNext,
+  onFocusPoint,
 }: BattleHUDProps) {
   const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 768;
   const [feedExpanded, setFeedExpanded] = useState(!isCompactViewport);
-  const [reinforceExpanded, setReinforceExpanded] = useState(false);
+  const [reinforceExpanded, setReinforceExpanded] = useState(!isCompactViewport);
+  const [reinforceFilter, setReinforceFilter] = useState<ReinforcementFilterMode>('all');
+  const [fleetDockTab, setFleetDockTab] = useState<'commands' | 'admirals'>('commands');
   const [mobileMinimapOpen, setMobileMinimapOpen] = useState(false);
   const [mobileUnitPanelOpen, setMobileUnitPanelOpen] = useState(false);
   const primary = snap.primarySelected;
   const primaryDef = primary ? UNITS[primary.unitId] : null;
   const mins = Math.floor(snap.elapsed / 60);
   const secs = Math.floor(snap.elapsed % 60).toString().padStart(2, '0');
+  const factionAccent = FACTIONS[playerFaction]?.accentColor ?? '#38bdf8';
 
   const handleMinimapMouse = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -265,10 +291,10 @@ export function BattleHUD({
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2 sm:p-3">
-      {/* Contextual Portrait Comms Transmission */}
+      {/* Contextual Portrait Comms Transmission — anchored top-left below fleet bar so it never collides with Bottom-Center Fleet Dock */}
       {commsAnim.rendered && (
         <div
-          className={`fixed bottom-[154px] md:bottom-[152px] left-2 sm:left-3 max-w-[calc(100vw-16px)] z-30 pointer-events-none ${
+          className={`fixed top-[66px] sm:top-[68px] left-2 sm:left-3 max-w-[calc(100vw-16px)] z-30 pointer-events-none ${
             commsAnim.exiting ? 'anim-exit-left' : ''
           }`}
         >
@@ -456,61 +482,215 @@ export function BattleHUD({
           )}
         </div>
 
-        {/* Top-center Skirmish Capture Strip & Cinematic Auto-Director Banner */}
+        {/* Top-center Domination Scoreboard & Capture Flag Strip + Auto-Director Banner */}
         <div className="flex flex-col items-center gap-1.5 shrink-0">
           {snap.captureZones && snap.captureZones.length > 0 && (
             <div
               data-testid="capture-zones-hud"
-              className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-3 py-1.5 flex items-center gap-2 pointer-events-auto shrink-0`}
+              className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-2.5 py-1 flex flex-col items-center gap-1 pointer-events-auto shrink-0 min-w-[236px]`}
             >
-              {snap.captureZones.map((z) => {
-                const isAllied = z.owner === playerFaction;
-                const isEnemy = z.owner === snap.enemyFaction;
-                const tone = z.contested
-                  ? 'border-amber-400/80 bg-amber-950/60 text-amber-200'
-                  : isAllied
-                    ? 'border-sky-400/80 bg-sky-950/70 text-sky-200'
-                    : isEnemy
-                      ? 'border-red-400/80 bg-red-950/65 text-red-200'
-                      : 'border-slate-600/80 bg-slate-900/75 text-slate-300';
-                return (
-                  <div
-                    key={z.id}
-                    title={`${z.label}: ${z.contested ? 'Contested' : z.owner ? (isAllied ? 'Allied (+7.5 cr/s)' : 'Hostile') : 'Neutral'} (${Math.round(Math.abs(z.progress))}%)`}
-                    className={`px-2 py-0.5 text-[10px] font-mono-hud font-bold border flex items-center gap-1.5 ${tone}`}
-                  >
-                    <span>{z.label[0]}</span>
-                    <span className="text-[9px] font-normal opacity-90">
-                      {z.contested ? '!' : `${Math.round(Math.abs(z.progress))}%`}
+              {/* CoD Domination Score Counters toward 100 / 200 / 300 / 400 / 500 */}
+              {snap.domination?.enabled && snap.domination.entries.length > 0 && (
+                <div data-testid="domination-scoreboard" className="w-full flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-3 text-[10px] font-mono-hud uppercase tracking-wider">
+                    <span className="text-slate-400 font-semibold">Domination</span>
+                    <span className="text-amber-300 font-bold tabular-nums">
+                      Goal {snap.domination.scoreLimit}
                     </span>
                   </div>
-                );
-              })}
+                  <div
+                    className={`grid gap-1.5 ${
+                      snap.domination.entries.length >= 4
+                        ? 'grid-cols-2 sm:grid-cols-4'
+                        : snap.domination.entries.length === 3
+                          ? 'grid-cols-3'
+                          : 'grid-cols-2'
+                    }`}
+                  >
+                    {snap.domination.entries.map((entry) => {
+                      const pct = Math.min(100, Math.max(0, (entry.score / Math.max(1, snap.domination!.scoreLimit)) * 100));
+                      const fillColor = entry.isPlayerSide
+                        ? 'bg-sky-400'
+                        : entry.faction === 'thanaric'
+                          ? 'bg-red-500'
+                          : entry.faction === 'xyntaria'
+                            ? 'bg-emerald-400'
+                            : entry.faction === 'dronos'
+                              ? 'bg-orange-400'
+                              : 'bg-rose-400';
+                      const scoreTextColor = entry.isPlayerSide
+                        ? 'text-sky-200'
+                        : entry.faction === 'thanaric'
+                          ? 'text-red-300'
+                          : entry.faction === 'xyntaria'
+                            ? 'text-emerald-300'
+                            : entry.faction === 'dronos'
+                              ? 'text-orange-300'
+                              : 'text-rose-300';
+                      return (
+                        <div
+                          key={entry.key}
+                          className={`px-2 py-0.5 border ${
+                            entry.isPlayerSide
+                              ? 'border-sky-500/45 bg-sky-950/35'
+                              : 'border-slate-700/70 bg-slate-950/55'
+                          }`}
+                        >
+                          <div className="flex items-baseline justify-between gap-2 font-mono-hud">
+                            <span className="text-[9px] uppercase tracking-wider text-slate-300 truncate max-w-[78px]">
+                              {entry.label}
+                            </span>
+                            <div className="flex items-baseline gap-1 shrink-0">
+                              <span className={`text-sm font-bold leading-none tabular-nums ${scoreTextColor}`}>
+                                {entry.score}
+                              </span>
+                              {entry.ratePerSec > 0 && (
+                                <span className="text-[9px] text-emerald-300 tabular-nums">+{entry.ratePerSec}</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="mt-1 h-1 w-full bg-slate-900/90 overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-300 ${fillColor}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Clickable Flag Nodes (A / B / C / D) */}
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                {snap.captureZones.map((z) => {
+                  const isAllied =
+                    z.owner !== null &&
+                    (z.owner === playerFaction ||
+                      (snap.domination?.entries.some((e) => e.isPlayerSide && e.faction === z.owner) ?? false));
+                  const isEnemy = z.owner !== null && !isAllied;
+                  const capFaction = z.owner ?? z.capturingFaction ?? null;
+                  const isAlliedCapping = capFaction === playerFaction;
+                  const pctVal = Math.round(Math.min(100, Math.abs(z.progress)));
+                  const tone = z.contested
+                    ? 'border-amber-400/90 bg-amber-950/70 text-amber-200'
+                    : isAllied
+                      ? 'border-sky-400/85 bg-sky-950/75 text-sky-100'
+                      : isEnemy
+                        ? 'border-red-400/85 bg-red-950/70 text-red-100'
+                        : isAlliedCapping && pctVal > 0
+                          ? 'border-sky-500/60 bg-slate-900/85 text-sky-200'
+                          : capFaction && pctVal > 0
+                            ? 'border-red-500/55 bg-slate-900/85 text-red-200'
+                            : 'border-slate-600/80 bg-slate-900/80 text-slate-300';
+                  const barTone = z.contested
+                    ? 'bg-amber-400'
+                    : isAllied || (isAlliedCapping && !isEnemy)
+                      ? 'bg-sky-400'
+                      : isEnemy || capFaction
+                        ? 'bg-red-400'
+                        : 'bg-slate-500';
+                  const ownerName = z.owner ? FACTIONS[z.owner].shortName : 'Neutral';
+                  return (
+                    <button
+                      key={z.id}
+                      type="button"
+                      data-testid={`domination-flag-${z.id}`}
+                      tabIndex={-1}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        audio.playUiClick(700);
+                        onFocusPoint?.(z.x, z.y);
+                      }}
+                      title={`${z.label} Flag (${z.contested ? 'Contested' : ownerName}, ${pctVal}%) — Click to focus camera`}
+                      className={`relative px-2.5 pt-1 pb-1.5 text-[10px] font-mono-hud font-bold border flex items-center gap-1.5 cursor-pointer hover:brightness-110 transition-colors ${tone}`}
+                    >
+                      <span className="text-[11px] leading-none">{z.label[0]}</span>
+                      <span className="text-[9px] font-normal opacity-90 tabular-nums">
+                        {z.contested ? 'CONTEST' : z.owner ? 'HELD' : `${pctVal}%`}
+                      </span>
+                      <span
+                        className={`absolute left-0 bottom-0 h-[2px] transition-all duration-200 ${barTone}`}
+                        style={{ width: `${z.owner ? 100 : pctVal}%` }}
+                      />
+                    </button>
+                  );
+                })}
+                {snap.domination && snap.domination.playerRespawnSec > 0 && (
+                  <span
+                    data-testid="domination-respawn-timer"
+                    className="px-2 py-0.5 text-[10px] font-mono-hud uppercase tracking-wider border border-sky-400/60 bg-sky-950/75 text-sky-200 tabular-nums"
+                  >
+                    Warp Respawn {snap.domination.playerRespawnSec}s
+                  </span>
+                )}
+              </div>
+
+              {snap.domination?.banner && (
+                <div
+                  data-testid="domination-banner"
+                  className={`px-2.5 py-0.5 text-[10px] font-mono-hud font-bold uppercase tracking-[0.16em] border ${
+                    snap.domination.banner.tone === 'allied'
+                      ? 'border-sky-400/75 bg-sky-950/80 text-sky-200'
+                      : snap.domination.banner.tone === 'hostile'
+                        ? 'border-red-400/75 bg-red-950/80 text-red-200'
+                        : 'border-amber-400/75 bg-amber-950/80 text-amber-200'
+                  }`}
+                >
+                  {snap.domination.banner.text}
+                </div>
+              )}
             </div>
           )}
 
           {snap.director?.active && !killCamActive && (
             <div
               data-testid="cinematic-director-banner"
-              className={`hud-panel hud-scan-panel ${scanClass} px-3 py-1 bg-[#050911]/92 border border-sky-500/60 flex items-center gap-2.5 pointer-events-auto max-w-[calc(100vw-24px)]`}
+              className={`hud-panel hud-scan-panel ${scanClass} px-2.5 py-1 bg-[#050911]/92 border border-sky-500/60 flex flex-wrap items-center justify-center gap-2 pointer-events-auto max-w-[calc(100vw-24px)]`}
             >
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
                   snap.director.status === 'combat' ? 'bg-emerald-400 animate-pulse' : 'bg-sky-400'
                 }`}
               />
-              <span className="text-[10px] font-mono-hud uppercase tracking-[0.18em] text-sky-300 font-semibold shrink-0">
-                Auto-Director
+              <span className="text-[10px] font-mono-hud uppercase tracking-[0.16em] text-sky-300 font-semibold shrink-0">
+                Director
               </span>
-              <span className="text-[11px] text-slate-100 font-medium truncate max-w-[240px] sm:max-w-[340px]">
+              <span
+                data-testid="director-shot-badge"
+                className="px-1.5 py-0.5 text-[9px] font-mono-hud font-bold uppercase tracking-[0.14em] border border-sky-400/50 bg-sky-950/75 text-sky-200 shrink-0"
+              >
+                {snap.director.shotLabel}
+              </span>
+              <span className="text-[11px] text-slate-100 font-medium truncate max-w-[190px] sm:max-w-[270px]">
                 {snap.director.engagementLabel}
               </span>
+              {onSetDirectorMode && (
+                <select
+                  aria-label="Director camera mode"
+                  data-testid="director-mode-select"
+                  value={snap.director.mode}
+                  onChange={(e) => {
+                    audio.playUiClick(700);
+                    onSetDirectorMode(e.target.value as DirectorMode);
+                    e.currentTarget.blur();
+                  }}
+                  className="bg-slate-950/95 border border-slate-600/80 hover:border-sky-400/80 text-[10px] font-mono-hud uppercase tracking-wider text-slate-100 px-1.5 py-0.5 cursor-pointer shrink-0 focus:outline-none focus:border-sky-400"
+                >
+                  {DIRECTOR_MODES.map((m) => (
+                    <option key={m.id} value={m.id} title={m.description}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              )}
               {onCycleDirectorNext && (
                 <button
                   type="button"
                   tabIndex={-1}
                   data-testid="director-next-btn"
-                  title="Glide to next active capital engagement"
+                  title="Cut to next cinematic engagement"
                   onClick={(e) => {
                     e.currentTarget.blur();
                     audio.playUiClick(680);
@@ -561,25 +741,25 @@ export function BattleHUD({
             >
               {snap.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
             </button>
-            {BATTLE_CONFIG.speeds.map((spd) => (
-              <button
-                key={spd}
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  audio.playUiClick(580 + spd * 60);
-                  onSetSpeed(spd);
-                }}
-                className={`px-2 py-1 text-[11px] font-mono-hud cursor-pointer border ${
-                  !snap.paused && snap.speed === spd
-                    ? 'bg-slate-200 text-slate-950 border-white font-semibold'
-                    : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                {spd}x
-              </button>
-            ))}
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="battle-speed-cycle-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                const next = getNextCycleSpeed(snap.speed);
+                audio.playUiClick(580 + Math.min(800, next * 40));
+                onSetSpeed(next);
+              }}
+              className={`px-2.5 py-1 text-[11px] font-mono-hud font-semibold cursor-pointer border min-w-[44px] text-center ${
+                !snap.paused
+                  ? 'bg-slate-200 text-slate-950 border-white'
+                  : 'border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800'
+              }`}
+              title="Cycle speed: 1x → 2x → 4x → 8x → 16x → 0.5x"
+            >
+              {formatSpeedLabel(snap.speed)}
+            </button>
             {onAutoResolve && (snap.canAutoResolve || (snap.autoResolveCooldownRemaining ?? 0) > 0) && (
               <>
                 <div className="h-4 w-px bg-slate-700/70 mx-0.5" />
@@ -635,15 +815,12 @@ export function BattleHUD({
                 <span className="hidden xl:inline text-[9px] font-mono-hud opacity-75">[C]</span>
               </button>
             )}
-            <span className="hidden 2xl:inline px-1.5 text-[10px] font-mono-hud text-slate-400 whitespace-nowrap">
-              F Screen · G All · T Target
-            </span>
             <button
               type="button"
               tabIndex={-1}
               data-testid="open-pause-menu-btn"
               aria-label="Open pause menu"
-              title="Menu · Hotkeys: C Auto-Director · F Screen · G All · T Target"
+              title="Menu · Hotkeys: C Auto-Director"
               onClick={(e) => {
                 e.currentTarget.blur();
                 audio.playUiClick();
@@ -725,6 +902,102 @@ export function BattleHUD({
               </div>
             )}
           </div>
+
+          {/* Right-Side Skirmish Reinforcements Deck (Ship Thumbnails + Bottom-Right Prices + Filter Dropdown) */}
+          {snap.isSkirmishLoadoutBattle && snap.skirmishLoadout && snap.skirmishLoadout.length > 0 && onSummonReinforcement && (() => {
+            const filteredLoadout = filterReinforcementDeck(snap.skirmishLoadout, reinforceFilter, snap.credits);
+            return (
+              <div
+                data-testid="skirmish-reinforcements-panel"
+                className={`hud-panel hud-scan-panel ${scanClass} w-full sm:w-[276px] md:w-[292px] pointer-events-auto`}
+              >
+                <div className="px-2 py-1 flex items-center justify-between gap-2 border-b border-slate-800/80">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="toggle-reinforcements-btn"
+                    aria-expanded={reinforceExpanded}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      audio.playUiClick();
+                      setReinforceExpanded((v) => !v);
+                    }}
+                    className="flex items-center gap-1.5 min-w-0 text-[10px] font-mono-hud uppercase tracking-wider text-slate-200 hover:text-white cursor-pointer"
+                  >
+                    {reinforceExpanded ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                    )}
+                    <span className="font-semibold whitespace-nowrap">Reinforce ({snap.skirmishLoadout.length})</span>
+                    <span className="text-amber-300 font-bold tabular-nums whitespace-nowrap shrink-0">
+                      · {Math.floor(snap.credits)}cr
+                    </span>
+                  </button>
+
+                  <select
+                    data-testid="reinforcements-filter-select"
+                    aria-label="Filter reinforcement ship classes"
+                    value={reinforceFilter}
+                    onChange={(e) => {
+                      audio.playUiClick(620);
+                      setReinforceFilter(e.target.value as ReinforcementFilterMode);
+                      setReinforceExpanded(true);
+                    }}
+                    className="bg-[#070d18] border border-slate-700/85 hover:border-sky-400/80 text-[9.5px] font-mono-hud uppercase tracking-wider text-slate-200 px-1.5 py-0.5 focus:outline-none focus:border-sky-400 cursor-pointer shrink-0"
+                  >
+                    <option value="all">All</option>
+                    <option value="affordable">Affordable</option>
+                    <option value="capital">Capitals</option>
+                    <option value="cruiser">Cruisers</option>
+                    <option value="escort">Escorts</option>
+                  </select>
+                </div>
+
+                {reinforceExpanded && (
+                  <div className="p-1.5 space-y-1">
+                    {(snap.playerReserveCount ?? 0) > 0 && (
+                      <div className="px-1 text-[9px] font-mono-hud uppercase tracking-wider text-sky-300 flex items-center justify-between">
+                        <span>Rear Reserve Queue</span>
+                        <span className="tabular-nums font-semibold">{snap.playerReserveCount} queued</span>
+                      </div>
+                    )}
+                    {filteredLoadout.length > 0 ? (
+                      <div
+                        data-testid="skirmish-reinforcements-grid"
+                        className="grid grid-cols-4 gap-1 max-h-[136px] overflow-y-auto hud-scroll pr-0.5"
+                      >
+                        {filteredLoadout.map((uid, idx) => {
+                          const def = UNITS[uid];
+                          if (!def) return null;
+                          const canAfford = snap.credits >= def.cost;
+                          return (
+                            <ShipThumbnailCard
+                              key={`${uid}-${idx}`}
+                              size="sm"
+                              unitId={uid}
+                              name={def.name}
+                              classLabel={def.shipClass}
+                              accentColor={factionAccent}
+                              priceCr={def.cost}
+                              disabled={!canAfford}
+                              testId={`reinforce-btn-${uid}`}
+                              title={`Warp in ${def.name} (${def.shipClass}) for ${def.cost} Credits`}
+                              onClick={() => onSummonReinforcement(uid)}
+                            />
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="py-3 text-center text-[10px] font-mono-hud text-slate-500">
+                        No hulls match filter
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -922,86 +1195,463 @@ export function BattleHUD({
           </div>
         </div>
 
-        {/* Bottom-center Orders & Formations (compact 2-row dock + preset popover) */}
-        <div className="relative flex flex-col items-center gap-2 pointer-events-none">
-          {formationMenuOpen && (
-            <div className="absolute bottom-full mb-2.5 left-1/2 -translate-x-1/2 z-30">
-              <FormationPresetMenu
-                open={formationMenuOpen}
-                playerFaction={playerFaction}
-                activeParams={snap.activeFormationParams}
-                selectedCount={snap.selectedCount}
-                onApply={(params) => {
-                  onSetFormationPreset(params);
-                  onCloseFormationMenu();
-                }}
-                onClose={onCloseFormationMenu}
-              />
-            </div>
-          )}
-          {/* Skirmish 10-Ship Loadout Reinforcements Deck */}
-          {snap.isSkirmishLoadoutBattle && snap.skirmishLoadout && snap.skirmishLoadout.length > 0 && onSummonReinforcement && (
-            <div className={`hud-panel hud-scan-panel ${scanClass} pointer-events-auto max-w-[680px]`}>
-              <button
-                type="button"
-                data-testid="toggle-reinforcements-btn"
-                onClick={() => {
-                  audio.playUiClick();
-                  setReinforceExpanded((v) => !v);
-                }}
-                className="w-full px-3 py-1 flex items-center justify-between gap-4 text-[10px] font-mono-hud uppercase tracking-wider text-slate-200 hover:text-white cursor-pointer"
-              >
-                <span>
-                  Reinforcements ({snap.skirmishLoadout.length}/10) ·{' '}
-                  <span className="text-amber-300 font-bold">{Math.floor(snap.credits)} cr</span>
-                  {(snap.playerReserveCount ?? 0) > 0 && (
-                    <span className="ml-2 text-sky-300">
-                      · {snap.playerReserveCount} queued in rear reserve
-                    </span>
-                  )}
-                </span>
-                {reinforceExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-              </button>
-              {reinforceExpanded && (
-                <div
-                  data-testid="skirmish-reinforcements-grid"
-                  className="px-2 pb-2 pt-1 border-t border-slate-800/80 flex flex-wrap justify-center gap-1"
-                >
-                  {snap.skirmishLoadout.map((uid) => {
-                    const def = UNITS[uid];
-                    if (!def) return null;
-                    const canAfford = snap.credits >= def.cost;
-                    return (
-                      <button
-                        key={uid}
-                        type="button"
-                        disabled={!canAfford}
-                        data-testid={`reinforce-btn-${uid}`}
-                        onClick={() => onSummonReinforcement(uid)}
-                        title={`Warp in ${def.name} (${def.shipClass}) for ${def.cost} Credits`}
-                        className={`px-2 py-1 text-[10px] font-mono-hud border text-left transition-colors ${
-                          canAfford
-                            ? 'border-sky-400/60 bg-sky-950/60 hover:bg-sky-900/75 text-slate-100 cursor-pointer'
-                            : 'border-slate-800 bg-slate-950/70 text-slate-500 opacity-55 cursor-not-allowed'
-                        }`}
-                      >
-                        <div className="font-semibold truncate max-w-[110px]">{def.name}</div>
-                        <div className={canAfford ? 'text-amber-300 text-[9px]' : 'text-slate-600 text-[9px]'}>
-                          {def.cost} cr
-                        </div>
-                      </button>
-                    );
-                  })}
+        {/* Bottom-center Galaxy-Map-Style Fleet Selection & Command Dock */}
+        {(() => {
+          const orderedAdmirals = orderBattleAdmirals(snap.battleAdmirals ?? []);
+          const mainAdmiralEntry = orderedAdmirals[0] ?? null;
+          const secondaryAdmiralEntries = orderedAdmirals.slice(1);
+          const mainAdmiralProfile = mainAdmiralEntry
+            ? getAdmiralProfile(mainAdmiralEntry.admiralId)
+            : getAdmiralProfile(snap.playerAdmiralId);
+          const selectedAdmSet = new Set(snap.selectedAdmiralIds ?? []);
+          const hasSelection = snap.selectedCount > 0;
+          const rosterGroups = hasSelection ? (snap.selectedUnitGroups ?? []) : (snap.activeUnitGroups ?? []);
+          const targetPriorityCycle: SubsystemTargetPriority[] = ['balanced', 'engines', 'weapons', 'shields'];
+          const nextPriority =
+            targetPriorityCycle[(targetPriorityCycle.indexOf(snap.targetPriority) + 1) % targetPriorityCycle.length];
+          const cmdUsed = orderedAdmirals.reduce((sum, a) => sum + a.usedPoints, 0);
+          const cmdCap = orderedAdmirals.reduce((sum, a) => sum + (a.alive ? a.commandCap : 0), 0);
+
+          return (
+            <div
+              data-testid="battle-fleet-dock"
+              className="hidden md:flex relative flex-col items-center pointer-events-none flex-1 min-w-0 max-w-[740px] mx-auto"
+            >
+              {formationMenuOpen && (
+                <div className="absolute bottom-full mb-2.5 left-1/2 -translate-x-1/2 z-30">
+                  <FormationPresetMenu
+                    open={formationMenuOpen}
+                    playerFaction={playerFaction}
+                    activeParams={snap.activeFormationParams}
+                    selectedCount={snap.selectedCount}
+                    onApply={(params) => {
+                      onSetFormationPreset(params);
+                      onCloseFormationMenu();
+                    }}
+                    onClose={onCloseFormationMenu}
+                  />
                 </div>
               )}
-            </div>
-          )}
 
-        </div>
+              <div
+                className={`w-full hud-panel hud-scan-panel ${scanClass} anim-enter-bottom border border-slate-600/90 bg-[#080e19]/95 p-2 shadow-2xl pointer-events-auto`}
+                style={{ animationDelay: '90ms' }}
+              >
+                {/* Header + Sub-tabs + Quick Select / Deselect */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono-hud uppercase tracking-wider text-amber-300 flex items-center gap-2 flex-wrap">
+                      <span>
+                        {hasSelection
+                          ? `Fleet · ${snap.selectedCount} Selected`
+                          : `Active Fleet · ${snap.playerShipCount} Ships`}
+                      </span>
+                      {cmdCap > 0 && (
+                        <span className="text-sky-300 tabular-nums">
+                          Cmd {cmdUsed}/{cmdCap}
+                        </span>
+                      )}
+                      {snap.crossingTActive && (
+                        <span className="px-1 py-px text-[8.5px] font-mono-hud uppercase border border-amber-400/75 bg-amber-950/60 text-amber-200">
+                          Crossing T
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-300 truncate">
+                      {hasSelection && primaryDef
+                        ? `${primaryDef.name} · Order: ${(primary?.order ?? 'idle').toUpperCase()}${
+                            rosterGroups.length > 1 ? ` · ${rosterGroups.length} Hull Classes` : ''
+                          }`
+                        : 'Click an Admiral or hull thumbnail to select · Click empty space to clear'}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0 ml-auto">
+                    {(['commands', 'admirals'] as const).map((tabKey) => (
+                      <button
+                        key={tabKey}
+                        type="button"
+                        tabIndex={-1}
+                        data-testid={`fleet-dock-tab-${tabKey}`}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          audio.playUiClick(580);
+                          setFleetDockTab(tabKey);
+                        }}
+                        className={`px-2 py-1 text-[9.5px] font-mono-hud uppercase tracking-wider border cursor-pointer ${
+                          fleetDockTab === tabKey
+                            ? 'border-sky-400 bg-sky-500/20 text-sky-100 font-semibold'
+                            : 'border-slate-700/80 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {tabKey === 'commands' ? 'Orders' : `Admirals (${orderedAdmirals.length})`}
+                      </button>
+                    ))}
+                    {hasSelection && onDeselectAll && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-label="Deselect fleet"
+                        data-testid="fleet-dock-clear-btn"
+                        title="Clear selection"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          audio.playUiClick();
+                          onDeselectAll();
+                        }}
+                        className="hud-btn p-1 cursor-pointer ml-0.5"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Tab 1: Visual Roster Strip (Main Admiral -> Secondary Admirals -> Ship Unit Cards) + Orders Row */}
+                {fleetDockTab === 'commands' && (
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1.5">
+                    <div className="flex items-end gap-2 overflow-x-auto hud-scroll pb-0.5">
+                      {/* Main Fleet Admiral (far left, slightly larger to emphasize flagship authority) */}
+                      {mainAdmiralProfile ? (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          data-testid={`fleet-admiral-card-${mainAdmiralProfile.id}`}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            audio.playUiClick(600);
+                            if (mainAdmiralEntry && onSelectAdmiralForce) {
+                              onSelectAdmiralForce(mainAdmiralEntry.admiralId, e.shiftKey, false);
+                            } else {
+                              setFleetDockTab('admirals');
+                            }
+                          }}
+                          onDoubleClick={() => {
+                            if (mainAdmiralEntry && onSelectAdmiralForce) {
+                              onSelectAdmiralForce(mainAdmiralEntry.admiralId, false, true);
+                            }
+                          }}
+                          title={`Main Admiral: ${mainAdmiralProfile.name} (${mainAdmiralProfile.rankLabel}) — Click to select flagship force, double-click to focus camera`}
+                          className={`relative w-[66px] h-[82px] shrink-0 border-2 bg-slate-950 overflow-hidden cursor-pointer group transition-all ${
+                            mainAdmiralEntry && !mainAdmiralEntry.alive ? 'opacity-50 grayscale' : ''
+                          } ${
+                            mainAdmiralEntry && selectedAdmSet.has(mainAdmiralEntry.admiralId)
+                              ? 'shadow-[0_0_0_1px_rgba(56,189,248,0.6)] brightness-110'
+                              : ''
+                          }`}
+                          style={{
+                            borderColor:
+                              mainAdmiralEntry && !mainAdmiralEntry.alive ? '#64748b' : mainAdmiralProfile.accentColor,
+                          }}
+                        >
+                          <img
+                            src={mainAdmiralProfile.src}
+                            alt={mainAdmiralProfile.name}
+                            draggable={false}
+                            className="w-full h-full object-cover object-top transition-transform duration-200 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/85 to-transparent px-1 pt-3 pb-0.5 text-center">
+                            <div
+                              className="text-[7.5px] font-mono-hud font-bold uppercase tracking-widest leading-none"
+                              style={{ color: mainAdmiralProfile.accentColor }}
+                            >
+                              {mainAdmiralEntry && !mainAdmiralEntry.alive ? 'Fallen' : 'Flagship'}
+                            </div>
+                            <div className="text-[8.5px] font-semibold text-slate-100 truncate leading-tight mt-0.5">
+                              {mainAdmiralProfile.name.split(' ').slice(-1)[0]}
+                            </div>
+                          </div>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={() => {
+                            audio.playUiClick(580);
+                            setFleetDockTab('admirals');
+                          }}
+                          title="No Admiral attached to this battle force"
+                          className="w-[66px] h-[82px] shrink-0 border border-dashed border-amber-500/50 bg-slate-950/70 flex flex-col items-center justify-center gap-1 px-1 text-center cursor-pointer hover:border-amber-300"
+                        >
+                          <UserPlus className="w-4 h-4 text-amber-300/75" />
+                          <span className="text-[8px] font-mono-hud uppercase tracking-wider text-amber-200/80 leading-tight">
+                            No Adm
+                          </span>
+                        </button>
+                      )}
+
+                      {/* Secondary Admirals (slightly smaller than Main Admiral) */}
+                      {secondaryAdmiralEntries.map((adm) => {
+                        const prof = getAdmiralProfile(adm.admiralId);
+                        if (!prof) return null;
+                        const isAdmSelected = selectedAdmSet.has(adm.admiralId);
+                        return (
+                          <button
+                            key={adm.admiralId}
+                            type="button"
+                            tabIndex={-1}
+                            data-testid={`fleet-admiral-card-${adm.admiralId}`}
+                            onClick={(e) => {
+                              e.currentTarget.blur();
+                              audio.playUiClick(600);
+                              onSelectAdmiralForce?.(adm.admiralId, e.shiftKey, false);
+                            }}
+                            onDoubleClick={() => onSelectAdmiralForce?.(adm.admiralId, false, true)}
+                            title={`Secondary Admiral: ${prof.name} (${prof.rankLabel}) — Click to select detachment, double-click to focus`}
+                            className={`relative w-[48px] h-[60px] shrink-0 border bg-slate-950 overflow-hidden cursor-pointer group transition-all ${
+                              !adm.alive ? 'opacity-45 grayscale' : ''
+                            } ${
+                              isAdmSelected ? 'shadow-[0_0_0_1px_rgba(56,189,248,0.65)] brightness-110' : ''
+                            }`}
+                            style={{ borderColor: adm.alive ? prof.accentColor : '#64748b' }}
+                          >
+                            <img
+                              src={prof.src}
+                              alt={prof.name}
+                              draggable={false}
+                              className="w-full h-full object-cover object-top transition-transform duration-200 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/85 to-transparent px-0.5 pt-2 pb-0.5 text-center">
+                              <div className="text-[7.5px] font-mono-hud text-slate-200 truncate leading-tight">
+                                {prof.name.split(' ').slice(-1)[0]}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+
+                      {/* Vertical Hairline Divider between Admirals and Ship Cards */}
+                      <div className="self-stretch w-px bg-slate-700/80 my-1 shrink-0" />
+
+                      {/* Ship Unit Thumbnail Cards (Selected hulls, or Active Fleet hulls when 0 selected) */}
+                      <div className="flex items-end gap-1.5 min-w-0">
+                        {rosterGroups.length > 0 ? (
+                          rosterGroups.map((grp) => (
+                            <ShipThumbnailCard
+                              key={grp.unitId}
+                              unitId={grp.unitId}
+                              name={grp.name}
+                              classLabel={grp.shipClass}
+                              count={grp.count}
+                              avgHullPct={grp.avgHullPct}
+                              accentColor={factionAccent}
+                              active={hasSelection}
+                              muted={!hasSelection}
+                              testId={`fleet-unit-card-${grp.unitId}`}
+                              title={
+                                hasSelection
+                                  ? `${grp.name} (×${grp.count}) · Click to isolate hull type · Shift+Click to toggle`
+                                  : `${grp.name} (×${grp.count}) · Click to select all ${grp.name}s`
+                              }
+                              onClick={(e) => {
+                                audio.playUiClick(640);
+                                onSelectUnitType?.(grp.unitId, e.shiftKey);
+                              }}
+                            />
+                          ))
+                        ) : (
+                          <div className="h-[62px] flex items-center px-2 text-[10px] font-mono-hud text-slate-500">
+                            No active warships
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Action Row: Tactical Orders + Formation + Priority Focus + Quick Select */}
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                      {hasSelection && (
+                        <>
+                          <OrderBtn
+                            label="Move"
+                            hotkey="M"
+                            icon={<Navigation className="w-3 h-3" />}
+                            active={snap.activeOrderMode === 'move'}
+                            onClick={() => onSetOrderMode('move')}
+                          />
+                          <OrderBtn
+                            label="Attack"
+                            hotkey="A"
+                            icon={<Crosshair className="w-3 h-3" />}
+                            active={snap.activeOrderMode === 'attack'}
+                            onClick={() => onSetOrderMode('attack')}
+                          />
+                          <OrderBtn
+                            label="Defend"
+                            icon={<Shield className="w-3 h-3" />}
+                            active={primary?.order === 'defend'}
+                            onClick={() => onQuickOrder('defend')}
+                          />
+                          <OrderBtn
+                            label="Retreat"
+                            icon={<RotateCcw className="w-3 h-3" />}
+                            active={primary?.order === 'retreat'}
+                            onClick={() => onQuickOrder('retreat')}
+                          />
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={(e) => {
+                              e.currentTarget.blur();
+                              audio.playUiClick();
+                              onToggleFormationMenu();
+                            }}
+                            title="Open formation presets"
+                            className={`px-2 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1 border cursor-pointer whitespace-nowrap transition-colors ${
+                              formationMenuOpen
+                                ? 'bg-amber-600/35 border-amber-400 text-amber-100 font-semibold'
+                                : 'hud-btn'
+                            }`}
+                          >
+                            <SlidersHorizontal className="w-3 h-3" />
+                            <span className="capitalize">{snap.activeFormation.replace(/_/g, ' ')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={(e) => {
+                              e.currentTarget.blur();
+                              audio.playUiClick(620);
+                              onSetTargetPriority(nextPriority);
+                            }}
+                            title="Cycle subsystem targeting priority"
+                            className="hud-btn px-2 py-1 text-[10px] font-mono-hud uppercase tracking-wider cursor-pointer whitespace-nowrap"
+                          >
+                            Focus: <span className="text-amber-300 font-semibold">{snap.targetPriority}</span>
+                          </button>
+                        </>
+                      )}
+                      <div className="flex items-center gap-1 ml-auto">
+                        {onSelectOnScreen && (
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={(e) => {
+                              e.currentTarget.blur();
+                              audio.playUiClick(620);
+                              onSelectOnScreen();
+                            }}
+                            className="hud-btn px-2 py-1 text-[10px] font-mono-hud uppercase tracking-wider cursor-pointer"
+                            title="Select all warships currently on screen [F]"
+                          >
+                            Screen [F]
+                          </button>
+                        )}
+                        {onSelectAllUnits && (
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            data-testid="fleet-dock-select-all-btn"
+                            onClick={(e) => {
+                              e.currentTarget.blur();
+                              audio.playUiClick(620);
+                              onSelectAllUnits();
+                            }}
+                            className="hud-btn px-2 py-1 text-[10px] font-mono-hud uppercase tracking-wider cursor-pointer"
+                            title="Select entire fleet [G]"
+                          >
+                            All [G]
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Tab 2: Admirals Roster & Command Detachment */}
+                {fleetDockTab === 'admirals' && (
+                  <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1.5 max-h-[150px] overflow-y-auto hud-scroll">
+                    {orderedAdmirals.length > 0 ? (
+                      orderedAdmirals.map((adm, idx) => {
+                        const prof = getAdmiralProfile(adm.admiralId);
+                        const pct = Math.min(100, Math.round((adm.usedPoints / Math.max(1, adm.commandCap)) * 100));
+                        return (
+                          <div
+                            key={adm.admiralId}
+                            className="flex items-center justify-between gap-2.5 p-1.5 border border-slate-800 bg-slate-950/70"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              {prof && (
+                                <img
+                                  src={prof.src}
+                                  alt={prof.name}
+                                  className="w-8 h-10 object-cover object-top border shrink-0 bg-slate-900"
+                                  style={{ borderColor: adm.alive ? prof.accentColor : '#64748b' }}
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-semibold text-slate-100 truncate">
+                                  {prof?.name ?? adm.name}
+                                </div>
+                                <div className="text-[9.5px] font-mono-hud uppercase tracking-wider text-slate-400">
+                                  {idx === 0 ? 'Main Admiral' : 'Sub-Commander'} · {adm.alive ? adm.rankLabel : 'Fallen'}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="w-20 hidden sm:block">
+                                <div className="flex justify-between text-[9px] font-mono-hud text-slate-400">
+                                  <span>CMD</span>
+                                  <span className="tabular-nums">
+                                    {adm.usedPoints}/{adm.commandCap}
+                                  </span>
+                                </div>
+                                <div className="h-1 bg-slate-900 mt-0.5 overflow-hidden">
+                                  <div
+                                    className="h-full"
+                                    style={{ width: `${pct}%`, backgroundColor: adm.accentColor }}
+                                  />
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                tabIndex={-1}
+                                disabled={!adm.alive}
+                                onClick={() => {
+                                  audio.playUiClick(620);
+                                  onSelectAdmiralForce?.(adm.admiralId, false, true);
+                                }}
+                                className="hud-btn px-2 py-1 text-[9.5px] font-mono-hud uppercase tracking-wider cursor-pointer disabled:opacity-45"
+                              >
+                                Select
+                              </button>
+                              {hasSelection && onDelegateSelected && (
+                                <button
+                                  type="button"
+                                  tabIndex={-1}
+                                  disabled={!adm.alive}
+                                  onClick={() => {
+                                    audio.playOrderConfirm();
+                                    onDelegateSelected(adm.admiralId);
+                                  }}
+                                  className="px-2 py-1 text-[9.5px] font-mono-hud uppercase tracking-wider border border-sky-500/60 bg-sky-950/60 text-sky-200 hover:bg-sky-900/75 cursor-pointer disabled:opacity-45"
+                                >
+                                  Delegate
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div className="py-3 text-center text-[11px] font-mono-hud text-slate-500">
+                        No named Admirals commanding this engagement.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Bottom-right Unit Info & Delegation Panel */}
         <div
-          className={`${mobileUnitPanelOpen ? 'block' : 'hidden'} md:block hud-panel hud-scan-panel ${scanClass} anim-enter-right w-full md:w-[292px] max-h-[42dvh] md:max-h-[calc(100vh-180px)] overflow-y-auto hud-scroll p-2 md:p-2.5 pointer-events-auto shrink-0 relative`}
+          className={`${mobileUnitPanelOpen ? 'block' : 'hidden'} md:block hud-panel hud-scan-panel ${scanClass} anim-enter-right w-full md:w-[292px] max-h-[42dvh] ${
+            snap.isSkirmishLoadoutBattle && snap.skirmishLoadout && snap.skirmishLoadout.length > 0
+              ? 'md:max-h-[calc(100vh-380px)]'
+              : 'md:max-h-[calc(100vh-180px)]'
+          } overflow-y-auto hud-scroll p-2 md:p-2.5 pointer-events-auto shrink-0 relative`}
           style={{ animationDelay: '120ms' }}
         >
           <button

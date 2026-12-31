@@ -438,6 +438,38 @@ export function calculateFactionIncomeBreakdown(
   const upkeepMult = Math.max(0.4, 1 - upkeepReduction);
   upkeep *= upkeepMult;
 
+  // Anti-snowball: progressive empire overextension upkeep beyond 4 worlds
+  const ownedSectorCounts: Record<FactionId, number> = {
+    thanaric: 0,
+    vanati: 0,
+    xyntaria: 0,
+    dronos: 0,
+  };
+  for (const s of Object.values(campaign.sectors)) {
+    if (s.owner) ownedSectorCounts[s.owner] = (ownedSectorCounts[s.owner] ?? 0) + 1;
+  }
+  const ownedCount = ownedSectorCounts[faction] ?? 0;
+  if (ownedCount > 4) {
+    const overext = Math.min(1.2, (ownedCount - 4) * 0.06);
+    upkeep *= 1 + overext;
+  }
+
+  // Anti-snowball: AI factions trailing behind the leader receive modest logistical parity
+  if (faction !== campaign.playerFaction) {
+    const maxOwned = Math.max(
+      ownedSectorCounts.thanaric,
+      ownedSectorCounts.vanati,
+      ownedSectorCounts.xyntaria,
+      ownedSectorCounts.dronos,
+    );
+    const deficit = maxOwned - ownedCount;
+    if (deficit > 0) {
+      const parityMult = 1 + Math.min(0.35, deficit * 0.04);
+      grossCredits *= parityMult;
+      alloys *= 1 + Math.min(0.28, deficit * 0.03);
+    }
+  }
+
   return {
     grossCredits: Number(grossCredits.toFixed(2)),
     upkeep: Number(upkeep.toFixed(2)),

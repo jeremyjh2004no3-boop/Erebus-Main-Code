@@ -134,7 +134,7 @@ export function ShipGalleryContent({
                     : tab === 'thanaric'
                       ? 'bg-red-800 text-amber-100 font-semibold'
                       : tab === 'dronos'
-                        ? 'bg-orange-700 text-orange-50 font-semibold'
+                        ? 'bg-orange-600 text-orange-50 font-semibold'
                         : 'bg-slate-200 text-slate-950 font-semibold'
                   : 'text-slate-400 hover:text-slate-100'
               }`}
@@ -208,7 +208,7 @@ export function ShipGalleryContent({
                             : u.faction === 'xyntaria'
                               ? 'border-[#34d399]'
                               : u.faction === 'dronos'
-                                ? 'border-[#ea6c24]'
+                                ? 'border-[#f97316]'
                                 : 'border-[#38bdf8]'
                           : 'border-slate-800 hover:border-slate-600'
                       }`}
@@ -260,7 +260,7 @@ export function ShipGalleryContent({
                             : u.faction === 'xyntaria'
                               ? 'border-[#34d399]'
                               : u.faction === 'dronos'
-                                ? 'border-[#ea6c24]'
+                                ? 'border-[#f97316]'
                                 : 'border-[#38bdf8]'
                           : 'border-slate-800/90 hover:border-slate-600'
                       }`}

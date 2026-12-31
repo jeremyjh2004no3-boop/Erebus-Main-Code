@@ -15,8 +15,8 @@
     --vanati-white: #dce6f2;
     --xyntaria-primary: #166534;
     --xyntaria-accent: #34d399;
-    --dronos-primary: #c2410c;
-    --dronos-accent: #ea6c24;
+    --dronos-primary: #ea580c;
+    --dronos-accent: #f97316;
   }
 
   * {
@@ -113,14 +113,14 @@
 }
 
 .hud-btn-primary-dronos {
-  background: rgba(154, 52, 18, 0.94);
-  border: 1px solid rgba(234, 108, 36, 0.78);
-  color: #fff3eb;
+  background: rgba(194, 65, 12, 0.94);
+  border: 1px solid rgba(251, 146, 60, 0.8);
+  color: #fff7ed;
 }
 
 .hud-btn-primary-dronos:hover:not(:disabled) {
-  background: rgba(194, 65, 12, 0.98);
-  border-color: rgba(251, 146, 60, 0.96);
+  background: rgba(234, 88, 12, 0.98);
+  border-color: rgba(253, 186, 116, 0.96);
 }
 
 .hud-scroll {
@@ -228,7 +228,7 @@
 }
 
 .hud-scan-dronos {
-  --scan-rgb: 234, 108, 36;
+  --scan-rgb: 249, 115, 22;
 }
 
 .hud-scan-hostile {

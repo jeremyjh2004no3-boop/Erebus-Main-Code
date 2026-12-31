@@ -22,23 +22,23 @@ export const BATTLE_CONFIG = {
    */
   incomingDamageMultByClass: {
     fighter: 1.0,
-    corvette: 0.92,
-    frigate: 0.56,
-    cruiser: 0.34,
-    capital: 0.16,
-    structure: 0.14,
-    base: 0.11,
+    corvette: 0.95,
+    frigate: 0.80,
+    cruiser: 0.62,
+    capital: 0.42,
+    structure: 0.35,
+    base: 0.30,
   } as Record<ShipClass, number>,
 
-  /** Extra multiplier on shields/armor/hull pools for large hulls to reinforce long naval duels. */
+  /** Extra multiplier on shields/armor/hull pools for large hulls to keep capital duels weighty without dragging. */
   poolScaleByClass: {
     fighter: 1.0,
     corvette: 1.0,
-    frigate: 1.25,
-    cruiser: 1.55,
-    capital: 2.15,
-    structure: 2.3,
-    base: 2.75,
+    frigate: 1.1,
+    cruiser: 1.25,
+    capital: 1.45,
+    structure: 1.6,
+    base: 1.8,
   } as Record<ShipClass, number>,
 
   /** Staged damage thresholds (fraction of max hull remaining). */
@@ -119,7 +119,7 @@ export const BATTLE_CONFIG = {
   },
 
   /** Battle speeds supported in UI. */
-  speeds: [0.5, 1, 2, 4] as readonly number[],
+  speeds: [0.5, 1, 2, 4, 8, 16] as readonly number[],
 
   /** Auto-resolve threshold: unlocked only after 60s of battle time. */
   autoResolveRatio: 1.35,

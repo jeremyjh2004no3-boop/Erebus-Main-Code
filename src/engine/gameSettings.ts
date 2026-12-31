@@ -8,6 +8,7 @@
 export type HealthBarsMode = 'always' | 'damaged' | 'selected' | 'off';
 export type FpsCapOption = 0 | 30 | 60 | 120;
 export type DefaultBattleSpeed = 1 | 2 | 3;
+export type BattleSizeOption = 10 | 20 | 40 | 80 | 100;
 
 export type SoundtrackIntensityPresetId = 'balanced' | 'war_horns' | 'deep_space' | 'cinematic' | 'custom';
 
@@ -54,6 +55,7 @@ export interface GameSettings {
   hudScale: number; // 0.8 .. 1.25
   commsDurationScale: number; // 0.6 .. 2.0
   defaultBattleSpeed: DefaultBattleSpeed;
+  battleSize: BattleSizeOption;
   autoPauseOnBattleStart: boolean;
   pauseOnBlur: boolean;
   showFpsCounter: boolean;
@@ -106,6 +108,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   hudScale: 1.0,
   commsDurationScale: 1.0,
   defaultBattleSpeed: 1,
+  battleSize: 20,
   autoPauseOnBattleStart: false,
   pauseOnBlur: false,
   showFpsCounter: false,
@@ -219,6 +222,7 @@ export const GAMEPLAY_DEFAULTS = {
   hudScale: DEFAULT_GAME_SETTINGS.hudScale,
   commsDurationScale: DEFAULT_GAME_SETTINGS.commsDurationScale,
   defaultBattleSpeed: DEFAULT_GAME_SETTINGS.defaultBattleSpeed,
+  battleSize: DEFAULT_GAME_SETTINGS.battleSize,
   autoPauseOnBattleStart: DEFAULT_GAME_SETTINGS.autoPauseOnBattleStart,
   pauseOnBlur: DEFAULT_GAME_SETTINGS.pauseOnBlur,
   showFpsCounter: DEFAULT_GAME_SETTINGS.showFpsCounter,
@@ -264,6 +268,15 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
     raw.defaultBattleSpeed === 1 || raw.defaultBattleSpeed === 2 || raw.defaultBattleSpeed === 3
       ? raw.defaultBattleSpeed
       : d.defaultBattleSpeed;
+
+  const battleSize: BattleSizeOption =
+    raw.battleSize === 10 ||
+    raw.battleSize === 20 ||
+    raw.battleSize === 40 ||
+    raw.battleSize === 80 ||
+    raw.battleSize === 100
+      ? raw.battleSize
+      : d.battleSize;
 
   const soundtrackPreset: SoundtrackIntensityPresetId =
     raw.soundtrackPreset === 'balanced' ||
@@ -312,6 +325,7 @@ export function sanitizeGameSettings(raw: Partial<GameSettings> | null | undefin
     hudScale: clamp(raw.hudScale, 0.8, 1.25, d.hudScale),
     commsDurationScale: clamp(raw.commsDurationScale, 0.6, 2.0, d.commsDurationScale),
     defaultBattleSpeed,
+    battleSize,
     autoPauseOnBattleStart: bool(raw.autoPauseOnBattleStart, d.autoPauseOnBattleStart),
     pauseOnBlur: bool(raw.pauseOnBlur, d.pauseOnBlur),
     showFpsCounter: bool(raw.showFpsCounter, d.showFpsCounter),

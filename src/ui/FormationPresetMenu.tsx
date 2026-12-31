@@ -67,7 +67,7 @@ export function FormationPresetMenu({
       : playerFaction === 'xyntaria'
         ? '#10b981'
         : playerFaction === 'dronos'
-          ? '#ea6c24'
+          ? '#f97316'
           : '#38bdf8';
 
   const allPresets = useMemo(

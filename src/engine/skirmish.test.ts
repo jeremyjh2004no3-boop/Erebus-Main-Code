@@ -93,13 +93,18 @@ test('BattleSimulation.setupSkirmish spawns custom fleets on both sides and supp
   assert.ok(sim.ships.filter((s) => s.faction === 'vanati' && s.unitId === 'defiler').length === 1);
   assert.equal(getDefaultSkirmishFleet('vanati').length > 0, true);
 
-  // Xyntaria vs Vanati skirmish with explicit enemyFactionOverride spawns 5 hierarchy admirals + command ships per side
+  // Xyntaria vs Vanati Domination Skirmish (captureZonesEnabled: true) removes rear bases and spawns 5 command ships per side
   const baseCfg = createDefaultMultiSkirmishConfig('xyntaria', 1);
   const resized = resizeMultiSkirmishConfig(baseCfg, 1, 'xyntaria', 'vanati');
   const xynSim = new BattleSimulation({ playerFaction: 'xyntaria', enemyFaction: 'vanati', difficulty: 'normal' });
   xynSim.setupMultiSkirmish(resized);
-  assert.ok(xynSim.ships.some((s) => s.faction === 'xyntaria' && s.unitId === 'xyntaria_base'));
-  assert.ok(xynSim.ships.some((s) => s.faction === 'vanati' && s.unitId === 'vanati_base'));
+  assert.equal(xynSim.isDominationMode, true);
+  assert.equal(xynSim.dominationScoreLimit, 200);
+  assert.equal(
+    xynSim.ships.some((s) => UNITS[s.unitId]?.shipClass === 'base'),
+    false,
+    'Domination Skirmish must not spawn Command Defense Platforms in the back',
+  );
   assert.ok(!xynSim.ships.some((s) => s.faction === 'thanaric'));
   assert.equal(xynSim.playerAdmiralIds.length, 5, 'Player should have 5 hierarchy admirals');
   assert.equal(xynSim.enemyAdmiralIds.length, 5, 'Enemy should have 5 hierarchy admirals');
@@ -113,9 +118,17 @@ test('BattleSimulation.setupSkirmish spawns custom fleets on both sides and supp
     5,
     'Enemy should spawn 5 command ships',
   );
+
+  // Turning Capture Zones OFF restores classic Fleet Battle with orbital Command Defense Platforms
+  const fleetSim = new BattleSimulation({ playerFaction: 'xyntaria', enemyFaction: 'vanati', difficulty: 'normal' });
+  fleetSim.setupMultiSkirmish({ ...resized, captureZonesEnabled: false });
+  assert.equal(fleetSim.isDominationMode, false);
+  assert.equal(fleetSim.captureZones.length, 0);
+  assert.ok(fleetSim.ships.some((s) => s.faction === 'xyntaria' && s.unitId === 'xyntaria_base'));
+  assert.ok(fleetSim.ships.some((s) => s.faction === 'vanati' && s.unitId === 'vanati_base'));
 });
 
-test('1v1v1 Skirmish spawns all 3 factions, 3 orbital bases, 3 capture zones, and 15 command ships', () => {
+test('1v1v1 Skirmish spawns all 3 factions, 3 capture zones, 15 command ships, and no bases in Domination', () => {
   const baseCfg = createDefaultMultiSkirmishConfig('thanaric', 1);
   const threeWayCfg = resizeMultiSkirmishConfig(baseCfg, 1, 'thanaric', 'vanati', true);
   assert.equal(threeWayCfg.isThreeWay, true);
@@ -135,9 +148,9 @@ test('1v1v1 Skirmish spawns all 3 factions, 3 orbital bases, 3 capture zones, an
   assert.equal(sim.worldW, 6800);
   assert.equal(sim.worldH, 4400);
   assert.equal(sim.captureZones.length, 3);
+  assert.equal(sim.ships.some((s) => UNITS[s.unitId]?.shipClass === 'base'), false);
 
   for (const fac of ['thanaric', 'vanati', 'xyntaria'] as const) {
-    assert.ok(sim.ships.some((s) => s.faction === fac && UNITS[s.unitId]?.shipClass === 'base'), `${fac} base missing`);
     assert.equal(
       sim.ships.filter((s) => s.faction === fac && UNITS[s.unitId]?.isCommandShip).length,
       5,
@@ -221,5 +234,53 @@ test('1v1v1v1 Four-Way Skirmish spawns all 4 distinct factions, 4 capture zones,
     }
   }
 });
+
+test('Domination mode plays to configured score limit (100/500), respawns wiped fleets, and finishes with summary', () => {
+  const baseCfg = createDefaultMultiSkirmishConfig('thanaric', 1);
+  const cfg100 = { ...baseCfg, dominationScoreLimit: 100 as const };
+  const sim = new BattleSimulation({ playerFaction: 'thanaric', enemyFaction: 'vanati', difficulty: 'normal' });
+  sim.setupMultiSkirmish(cfg100);
+
+  assert.equal(sim.dominationScoreLimit, 100);
+  assert.equal(sim.ships.some((s) => UNITS[s.unitId]?.shipClass === 'base'), false);
+
+  // Wipe out all Vanati warships mid-match: Domination must NOT end immediately, and must start 10s Warp Respawn
+  sim.ships = sim.ships.filter((s) => s.faction !== 'vanati');
+  sim.reinforcementReserves.vanati = [];
+  sim.step(0.1);
+  assert.equal(sim.winner, null, 'Match must continue via score counter even when one side is temporarily wiped out');
+  assert.ok(sim.dominationRespawnTimers.vanati > 0, 'Wiped faction should enter Warp Respawn countdown');
+
+  // Fast-forward 10.5s (step clamps dt to 0.05s) -> Vanati respawns fresh warships
+  for (let i = 0; i < 210; i++) sim.step(0.05);
+  assert.ok(
+    sim.ships.some((s) => s.faction === 'vanati' && s.dyingTimer <= 0 && !UNITS[s.unitId]?.isStarfighter),
+    'Wiped side must warp in fresh warships after 10s respawn timer',
+  );
+
+  // Hold all 3 flags for Thanaric at 97 pts -> ticks up to 100 and triggers winner after gameOverBeat
+  for (const z of sim.captureZones) {
+    z.owner = 'thanaric';
+    z.progress = 100;
+    z.contested = false;
+  }
+  sim.dominationScores.team_0 = 97;
+  sim.dominationTickTimer = 0;
+  for (let i = 0; i < 40; i++) sim.step(0.05);
+
+  assert.equal(sim.dominationScores.team_0, 100);
+  assert.equal(sim.winner, 'thanaric');
+  const summary = sim.getSummary();
+  assert.ok(summary);
+  assert.equal(summary.dominationSummary?.scoreLimit, 100);
+  assert.ok((summary.dominationSummary?.entries.length ?? 0) === 2);
+
+  // Also verify 500 score limit configuration passes through setupMultiSkirmish
+  const cfg500 = { ...baseCfg, dominationScoreLimit: 500 as const };
+  const sim500 = new BattleSimulation({ playerFaction: 'thanaric', enemyFaction: 'vanati', difficulty: 'normal' });
+  sim500.setupMultiSkirmish(cfg500);
+  assert.equal(sim500.dominationScoreLimit, 500);
+});
+
 
 

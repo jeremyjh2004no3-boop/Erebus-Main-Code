@@ -144,7 +144,7 @@ export function getSpacePaletteForSector(
  * Procedural deep-space sky dome kept dark and crisp so 3D stars and distant worlds pop with strong depth.
  */
 export function createSpaceSkyDome(palette: SpaceBackdropPalette): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(29000, 48, 32);
+  const geo = new THREE.SphereGeometry(96000, 48, 32);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uVoidTop: { value: palette.voidTop.clone() },

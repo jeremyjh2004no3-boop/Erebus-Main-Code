@@ -1257,6 +1257,82 @@ class SpaceAudioEngine {
     this.trackVoice(0.7);
   }
 
+  public playStealthRadarPing(pan = 0, isCloaked = true): void {
+    if (!this.canPlayAlertSfx()) return;
+    if (!this.throttle('stealthPing', 1100)) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const clampedPan = Math.max(-0.9, Math.min(0.9, Number.isFinite(pan) ? pan : 0));
+
+    const outNode: AudioNode = this.getChannelDest(ctx, 'alert');
+    let bus: AudioNode = outNode;
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(clampedPan, t);
+      panner.connect(outNode);
+      bus = panner;
+    }
+
+    // Primary resonant radar sonar ping (subtle rising lock-on shimmer for cloaked contacts)
+    const baseFreq = isCloaked ? 1480 : 1220;
+    const pingOsc = ctx.createOscillator();
+    const pingGain = ctx.createGain();
+    const pingBp = ctx.createBiquadFilter();
+    pingBp.type = 'bandpass';
+    pingBp.frequency.setValueAtTime(baseFreq, t);
+    pingBp.Q.setValueAtTime(6.0, t);
+
+    pingOsc.type = 'sine';
+    pingOsc.frequency.setValueAtTime(baseFreq, t);
+    pingOsc.frequency.exponentialRampToValueAtTime(isCloaked ? 1760 : 1340, t + 0.08);
+    pingOsc.frequency.exponentialRampToValueAtTime(baseFreq * 0.92, t + 0.42);
+
+    pingGain.gain.setValueAtTime(0.0001, t);
+    pingGain.gain.linearRampToValueAtTime(isCloaked ? 0.068 : 0.052, t + 0.012);
+    pingGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+
+    pingOsc.connect(pingBp);
+    pingBp.connect(pingGain);
+    pingGain.connect(bus);
+    pingOsc.start(t);
+    pingOsc.stop(t + 0.5);
+
+    // Secondary sonar echo pulse
+    const echoDelay = 0.19;
+    const echoOsc = ctx.createOscillator();
+    const echoGain = ctx.createGain();
+    echoOsc.type = 'triangle';
+    echoOsc.frequency.setValueAtTime(baseFreq * 1.5, t + echoDelay);
+    echoOsc.frequency.exponentialRampToValueAtTime(baseFreq * 1.44, t + echoDelay + 0.28);
+    echoGain.gain.setValueAtTime(0.0001, t + echoDelay);
+    echoGain.gain.linearRampToValueAtTime(isCloaked ? 0.028 : 0.02, t + echoDelay + 0.012);
+    echoGain.gain.exponentialRampToValueAtTime(0.0001, t + echoDelay + 0.36);
+
+    echoOsc.connect(echoGain);
+    echoGain.connect(bus);
+    echoOsc.start(t + echoDelay);
+    echoOsc.stop(t + echoDelay + 0.38);
+
+    // Sub-octave tactical lock blip for cloaked threats
+    if (isCloaked) {
+      const subOsc = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(520, t);
+      subOsc.frequency.exponentialRampToValueAtTime(440, t + 0.18);
+      subGain.gain.setValueAtTime(0.0001, t);
+      subGain.gain.linearRampToValueAtTime(0.036, t + 0.01);
+      subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      subOsc.connect(subGain);
+      subGain.connect(bus);
+      subOsc.start(t);
+      subOsc.stop(t + 0.24);
+    }
+
+    this.trackVoice(0.58);
+  }
+
   public playUiClick(pitch = 620): void {
     if (this.uiVolume <= 0.001 || this.effectivelyMuted) return;
     if (!this.throttle('ui', 40)) return;

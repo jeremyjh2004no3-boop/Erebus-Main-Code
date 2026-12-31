@@ -62,12 +62,18 @@ import {
 import { audio } from './audio';
 import {
   BattleSimulation,
-  MAX_ACTIVE_WARSHIPS_PER_SIDE,
   WORLD_H,
   WORLD_W,
   type BattleResearchBonus,
   type BattleSummary,
 } from './simulation';
+import {
+  DEFAULT_BATTLE_SIZE,
+  MAX_DEFENSE_STATION_LEVEL,
+  getDefenseStationGarrisonUnits,
+  getDefenseStationUpgradeCost,
+  sanitizeBattleSize,
+} from './garrison';
 
 const STORAGE_KEY = 'erebus_conflict_campaign_save_v1';
 
@@ -1153,12 +1159,18 @@ export function combineFleetsInSector(
   );
   if (primaryFleetId) {
     const requested = allStationed.find((f) => f.id === primaryFleetId);
+    if (requested?.isStandingArmy) {
+      return 'Standing army fleets cannot combine with other fleets.';
+    }
     if (requested?.delegated) {
       return 'Deactivate Autonomous AI on this fleet before combining.';
     }
   }
-  const stationary = allStationed.filter((f) => !f.delegated);
+  const stationary = allStationed.filter((f) => !f.delegated && !f.isStandingArmy);
   if (stationary.length <= 1) {
+    if (allStationed.some((f) => f.isStandingArmy) && allStationed.length > 1) {
+      return 'Standing army fleets cannot combine with other fleets.';
+    }
     return allStationed.length > 1
       ? 'Deactivate Autonomous AI on delegated fleets before combining them.'
       : 'Need at least two friendly fleets orbiting this planet to combine.';
@@ -1193,6 +1205,147 @@ export function combineFleetsInSector(
     state.selectedFleetId = primary.id;
   }
   return null;
+}
+
+/**
+ * Upgrades a planet's existing Defense Station from Lv 1..4 up to Lv 5.
+ * Higher levels automatically deploy stronger defensive garrisons when attacked.
+ */
+export function upgradeDefenseStation(
+  state: CampaignState,
+  faction: FactionId,
+  sectorId: string,
+): { error: string | null; level?: number } {
+  const sec = state.sectors[sectorId];
+  if (!sec || sec.owner !== faction) return { error: 'You must control this planet.' };
+  if (!sec.structures.includes('defense_station')) {
+    return { error: 'Build a Defense Station first.' };
+  }
+  const curLv = Math.max(1, sec.defenseStationLevel ?? 1);
+  if (curLv >= MAX_DEFENSE_STATION_LEVEL) {
+    return { error: `Defense Station is already at max level (${MAX_DEFENSE_STATION_LEVEL}).` };
+  }
+  const nextLv = curLv + 1;
+  const cost = getDefenseStationUpgradeCost(nextLv);
+  if ((state.credits[faction] ?? 0) < cost.credits) {
+    return { error: `Need ${cost.credits} Credits to upgrade to Lv ${nextLv}.` };
+  }
+  if ((state.alloys[faction] ?? 0) < cost.alloys) {
+    return { error: `Need ${cost.alloys} Alloys to upgrade to Lv ${nextLv}.` };
+  }
+  state.credits[faction] -= cost.credits;
+  state.alloys[faction] -= cost.alloys;
+  sec.defenseStationLevel = nextLv;
+  if (faction === state.playerFaction) {
+    pushAlert(state, 'info', `${SECTOR_BY_ID[sectorId]?.name ?? sectorId} Defense Station upgraded to Lv ${nextLv}.`, {
+      sectorId,
+      ttl: 5,
+    });
+  }
+  saveCampaignToStorage(state);
+  return { error: null, level: nextLv };
+}
+
+/**
+ * Commissions a new standalone Standing Army fleet at a player-owned planet that
+ * contains a Military Academy. Accepts 1..5 admirals and marks the fleet with
+ * `isStandingArmy: true` so it cannot freely combine with other fleets.
+ */
+export function createStandingFleet(
+  state: CampaignState,
+  faction: FactionId,
+  sectorId: string,
+  admiralIds: string[],
+  customName?: string,
+): { error: string | null; fleetId?: string } {
+  const sec = state.sectors[sectorId];
+  if (!sec || sec.owner !== faction) {
+    return { error: 'Select a planet you control.' };
+  }
+  if (!sec.structures.includes('military_academy')) {
+    return { error: 'Planet must have a Military Academy to commission a standing fleet.' };
+  }
+  const uniqueIds = Array.from(new Set(admiralIds.filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    return { error: 'Select at least 1 Admiral.' };
+  }
+  if (uniqueIds.length > MAX_ADMIRALS_PER_FLEET) {
+    return { error: `Maximum ${MAX_ADMIRALS_PER_FLEET} Admirals per standing fleet.` };
+  }
+
+  const hiredList = state.hiredAdmirals?.[faction] ?? [];
+  const assignedElsewhere = new Set(
+    state.fleets
+      .filter((f) => f.faction === faction)
+      .flatMap((f) => getFleetAdmiralIds(f))
+  );
+
+  const completedResearch = state.completedResearch?.[faction] ?? [];
+  let totalHireCredits = 0;
+  const toHire: string[] = [];
+  for (const id of uniqueIds) {
+    const profile = getAdmiralProfile(id);
+    if (!profile || profile.faction !== faction) {
+      return { error: 'Invalid Admiral selection.' };
+    }
+    if (!isAdmiralRoleUnlocked(faction, profile.role, completedResearch)) {
+      const req = getAdmiralUnlockTech(faction, profile.role);
+      return {
+        error: req
+          ? `${profile.name} locked: Research ${req.name} first.`
+          : `${profile.rankLabel} rank locked by tech tree.`,
+      };
+    }
+    if (assignedElsewhere.has(id)) {
+      return { error: `${profile.name} is already commanding another fleet.` };
+    }
+    if (!hiredList.includes(id)) {
+      totalHireCredits += profile.hireCost;
+      toHire.push(id);
+    }
+  }
+  if ((state.credits[faction] ?? 0) < totalHireCredits) {
+    return { error: `Need ${totalHireCredits} Credits to commission selected Admirals.` };
+  }
+
+  state.credits[faction] -= totalHireCredits;
+  if (!state.hiredAdmirals) {
+    state.hiredAdmirals = makeFactionRecord(() => []);
+  }
+  for (const id of toHire) {
+    if (!state.hiredAdmirals[faction].includes(id)) {
+      state.hiredAdmirals[faction].push(id);
+    }
+  }
+
+  const ships: FleetComposition[] = uniqueIds.map((admId) => makeCommandShipComp(faction, admId));
+  const standingCount = state.fleets.filter((f) => f.faction === faction && f.isStandingArmy).length + 1;
+  const fleet: StrategicFleet = {
+    id: uid('flt_std'),
+    faction,
+    sectorId,
+    ships,
+    originSectorId: null,
+    movingToSectorId: null,
+    travelProgress: 0,
+    travelDuration: 6.0,
+    patrolMoonId: null,
+    admiralId: uniqueIds[0],
+    admiralIds: uniqueIds,
+    isStandingArmy: true,
+    name: customName?.trim() || `Standing Fleet ${standingCount}`,
+  };
+  state.fleets.push(fleet);
+  if (faction === state.playerFaction) {
+    state.selectedFleetId = fleet.id;
+    state.selectedSectorId = sectorId;
+    pushAlert(state, 'info', `${fleet.name} commissioned at ${SECTOR_BY_ID[sectorId]?.name ?? sectorId}.`, {
+      sectorId,
+      ttl: 5,
+    });
+  }
+  saveCampaignToStorage(state);
+  return { error: null, fleetId: fleet.id };
 }
 
 export function splitAdmiralFromFleet(
@@ -1408,6 +1561,9 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
           } else if (item.kind === 'structure') {
             if (buildSec && buildSec.owner === faction) {
               buildSec.structures.push(item.targetId as StructureDef['id']);
+              if (item.targetId === 'defense_station') {
+                buildSec.defenseStationLevel = Math.max(1, buildSec.defenseStationLevel ?? 0);
+              }
               if (item.targetId === 'sensor_array') {
                 for (const nb of SECTOR_BY_ID[item.sectorId].neighbors) {
                   state.sectors[nb].exploredBy[faction] = true;
@@ -1490,7 +1646,9 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
           if (!ongoingBattle.fleetIdB) ongoingBattle.fleetIdB = fleet.id;
         }
       }
-      mergeFleetsInSector(state, fleet.faction, fleet.sectorId);
+      if (!fleet.isStandingArmy) {
+        mergeFleetsInSector(state, fleet.faction, fleet.sectorId);
+      }
     }
   }
 
@@ -1678,10 +1836,21 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
       // Start a live Mount & Blade-style sector battle
       const powerForSide = (f: FactionId) => {
         const fPow = fleetsByFaction[f].reduce((sum, fl) => sum + fleetPowerCalc(fl), 0);
+        const defLv = sec.structures.includes('defense_station')
+          ? Math.max(1, sec.defenseStationLevel ?? 1)
+          : 0;
+        const garrisonPower =
+          sec.owner === f && defLv > 0
+            ? getDefenseStationGarrisonUnits(f, defLv).reduce(
+                (acc, id) => acc + (UNITS[id]?.threatRating ?? 12) * 1.15,
+                0
+              )
+            : 0;
         const defBonus =
           sec.owner === f
             ? (sec.hasBase ? 135 * sec.baseHpRatio : 0) +
               sec.structures.filter((st) => st === 'defense_station').length * 42 +
+              garrisonPower +
               sec.structures.filter((st) => st === 'shield_generator').length * 18
             : 0;
         return Math.max(10, Math.round(fPow + defBonus));
@@ -1892,7 +2061,12 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
   return { autoSaved: false };
 }
 
-export function buildBattleForSector(state: CampaignState, sectorId: string): BattleSimulation {
+export function buildBattleForSector(
+  state: CampaignState,
+  sectorId: string,
+  battleSize: number = DEFAULT_BATTLE_SIZE,
+): BattleSimulation {
+  const maxWarships = sanitizeBattleSize(battleSize);
   const secDef = SECTOR_BY_ID[sectorId];
   const sec = state.sectors[sectorId];
   const playerFaction = state.playerFaction;
@@ -1931,6 +2105,7 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
     enemyAdmiralId: enemyAdmIds[0] ?? null,
     playerAdmiralIds: playerAdmIds,
     enemyAdmiralIds: enemyAdmIds,
+    maxActiveWarshipsPerSide: maxWarships,
   });
   sim.credits[playerFaction] = state.credits[playerFaction];
   sim.credits[enemyFaction] = state.credits[enemyFaction];
@@ -1965,6 +2140,25 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
           { shieldMult: orbitalShieldMult }
         );
       }
+      // Spawn automatic planetary garrison granted by Defense Station level (1..5)
+      if (defCount > 0) {
+        const garrisonLv = Math.max(1, sec.defenseStationLevel ?? 1);
+        const garrisonUnits = getDefenseStationGarrisonUnits(faction, garrisonLv);
+        garrisonUnits.forEach((gUnitId, gIdx) => {
+          const gDef = UNITS[gUnitId];
+          if (!gDef) return;
+          const gRow = gIdx % 5;
+          const gCol = Math.floor(gIdx / 5);
+          sim.spawnShip(
+            gUnitId,
+            faction,
+            sideX - dir * (60 - gCol * 150),
+            WORLD_H / 2 + (gRow - 2) * 190,
+            dir === 1 ? 0 : Math.PI,
+            { shieldMult: orbitalShieldMult }
+          );
+        });
+      }
     }
     const sideFleets = state.fleets.filter(
       (f) => f.faction === faction && f.sectorId === sectorId && !f.movingToSectorId && f.ships.length > 0
@@ -1990,7 +2184,7 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
     // Command Ships default to backline behind main line formation
     cmdShips.forEach((sc, cIdx) => {
       const admId = sc.admiralId ?? sideAdmIds[cIdx] ?? null;
-      if (spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+      if (spawnedWarships >= maxWarships) {
         sim.enqueueReserveShip(faction, {
           unitId: sc.unitId,
           campaignShipId: sc.id,
@@ -2020,7 +2214,7 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
     sortedLine.forEach((sc, idx) => {
       const def = UNITS[sc.unitId];
       if (!def) return;
-      if (!def.isStarfighter && spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+      if (!def.isStarfighter && spawnedWarships >= maxWarships) {
         sim.enqueueReserveShip(faction, {
           unitId: sc.unitId,
           campaignShipId: sc.id,
@@ -2129,6 +2323,7 @@ export function buildDeepSpaceBattle(
     enemyAdmiralId: eAdmIds[0] ?? null,
     playerAdmiralIds: pAdmIds,
     enemyAdmiralIds: eAdmIds,
+    maxActiveWarshipsPerSide: DEFAULT_BATTLE_SIZE,
   });
   sim.battleKind = 'fleet';
   sim.credits[playerFaction] = state.credits[playerFaction];
@@ -2155,7 +2350,7 @@ export function buildDeepSpaceBattle(
 
     cmdShips.forEach((sc, cIdx) => {
       const admId = sc.admiralId ?? getFleetAdmiralIds(fleet)[cIdx] ?? null;
-      if (spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+      if (spawnedWarships >= sim.maxActiveWarshipsPerSide) {
         sim.enqueueReserveShip(faction, {
           unitId: sc.unitId,
           campaignShipId: sc.id,
@@ -2185,7 +2380,7 @@ export function buildDeepSpaceBattle(
     sortedLine.forEach((sc, idx) => {
       const def = UNITS[sc.unitId];
       if (!def) return;
-      if (!def.isStarfighter && spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+      if (!def.isStarfighter && spawnedWarships >= sim.maxActiveWarshipsPerSide) {
         sim.enqueueReserveShip(faction, {
           unitId: sc.unitId,
           campaignShipId: sc.id,
@@ -2355,6 +2550,7 @@ export function stepActiveAiBattles(state: CampaignState, dt: number): void {
         }
         if (sec.owner === loseFac) {
           sec.structures = sec.structures.filter((st) => st !== 'defense_station');
+          sec.defenseStationLevel = 0;
           if (sec.hasBase) {
             const baseDamage = lossFrac < 0.25 ? 1.0 : 0.55;
             sec.baseHpRatio = Math.max(0, sec.baseHpRatio - baseDamage);
@@ -2564,6 +2760,7 @@ export function buildThreeWayBattle(state: CampaignState, battle: ActiveAiBattle
     thirdBonus: getResearchBonus(state, facB),
     playerAdmiralIds: playerAdmIds,
     enemyAdmiralIds: fleetA ? getFleetAdmiralIds(fleetA) : [],
+    maxActiveWarshipsPerSide: DEFAULT_BATTLE_SIZE,
   });
   sim.battleKind = 'fleet';
   sim.credits[pf] = state.credits[pf];
@@ -2582,7 +2779,7 @@ export function buildThreeWayBattle(state: CampaignState, battle: ActiveAiBattle
     ships.forEach((sc, idx) => {
       const def = UNITS[sc.unitId];
       if (!def) return;
-      if (!def.isStarfighter && spawnedWarships >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+      if (!def.isStarfighter && spawnedWarships >= sim.maxActiveWarshipsPerSide) {
         sim.enqueueReserveShip(faction, {
           unitId: sc.unitId,
           campaignShipId: sc.id,
@@ -2738,9 +2935,11 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
       sec.hasBase = false;
       sec.baseUnitId = null;
       sec.structures = sec.structures.filter((st) => st !== 'defense_station');
+      sec.defenseStationLevel = 0;
       transferPlanetMoons(state, sectorId, pf);
     } else if (sec && summary.winner !== sec.owner && sec.owner !== null) {
       sec.structures = sec.structures.filter((st) => st !== 'defense_station');
+      sec.defenseStationLevel = 0;
       if (sec.hasBase) {
         sec.hasBase = false;
         sec.baseUnitId = null;
@@ -2797,8 +2996,9 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
         patrolMoonId: null,
         admiralId: pSurvAdms[0] ?? null,
         admiralIds: pSurvAdms,
+        isStandingArmy: Boolean(pFleetOld?.isStandingArmy),
+        name: pFleetOld?.name,
       });
-      mergeFleetsInSector(state, playerFaction, pReturnSec);
     }
     if (summary.survivingEnemyShips.length > 0) {
       state.fleets.push({
@@ -2814,7 +3014,6 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
         admiralId: eSurvAdms[0] ?? null,
         admiralIds: eSurvAdms,
       });
-      mergeFleetsInSector(state, enemyFaction, eReturnSec);
     }
     if (summary.winner === playerFaction) state.battlesWon++;
     state.shipsLost += summary.shipsLost[playerFaction];
@@ -2847,20 +3046,71 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
 
   const pWasDelegated = oldPlayerFleets.length > 0 && oldPlayerFleets.every((f) => f.delegated) && pSurvAdms.length > 0;
   if (summary.survivingPlayerShips.length > 0) {
-    state.fleets.push({
-      id: uid('flt_p'),
-      faction: playerFaction,
-      sectorId,
-      ships: summary.survivingPlayerShips,
-      originSectorId: null,
-      movingToSectorId: null,
-      travelProgress: 0,
-      travelDuration: 6.0,
-      patrolMoonId: null,
-      admiralId: pSurvAdms[0] ?? null,
-      admiralIds: pSurvAdms,
-      delegated: pWasDelegated,
-    });
+    // Do NOT auto-combine separate player fleets after a battle; restore each surviving ship to its original fleet when possible.
+    if (oldPlayerFleets.length > 1) {
+      const shipById = new Map(summary.survivingPlayerShips.map((s) => [s.id, s]));
+      const claimed = new Set<string>();
+      for (const oldF of oldPlayerFleets) {
+        const shipsForF: FleetComposition[] = [];
+        for (const orig of oldF.ships) {
+          const surv = shipById.get(orig.id);
+          if (surv && !claimed.has(surv.id)) {
+            shipsForF.push(surv);
+            claimed.add(surv.id);
+          }
+        }
+        if (shipsForF.length > 0) {
+          const oldAdms = resolveSurvivingAdmirals(playerFaction, getFleetAdmiralIds(oldF), shipsForF);
+          state.fleets.push({
+            ...oldF,
+            ships: shipsForF,
+            movingToSectorId: null,
+            travelProgress: 0,
+            admiralId: oldAdms[0] ?? null,
+            admiralIds: oldAdms,
+          });
+        }
+      }
+      const leftover = summary.survivingPlayerShips.filter((s) => !claimed.has(s.id));
+      if (leftover.length > 0) {
+        const target = state.fleets.find((f) => f.sectorId === sectorId && f.faction === playerFaction && !f.isStandingArmy);
+        if (target) {
+          target.ships.push(...leftover);
+        } else {
+          state.fleets.push({
+            id: uid('flt_p'),
+            faction: playerFaction,
+            sectorId,
+            ships: leftover,
+            originSectorId: null,
+            movingToSectorId: null,
+            travelProgress: 0,
+            travelDuration: 6.0,
+            patrolMoonId: null,
+            admiralId: pSurvAdms[0] ?? null,
+            admiralIds: pSurvAdms,
+          });
+        }
+      }
+    } else {
+      const single = oldPlayerFleets[0];
+      state.fleets.push({
+        id: single?.id ?? uid('flt_p'),
+        faction: playerFaction,
+        sectorId,
+        ships: summary.survivingPlayerShips,
+        originSectorId: null,
+        movingToSectorId: null,
+        travelProgress: 0,
+        travelDuration: 6.0,
+        patrolMoonId: null,
+        admiralId: pSurvAdms[0] ?? null,
+        admiralIds: pSurvAdms,
+        delegated: pWasDelegated,
+        isStandingArmy: Boolean(single?.isStandingArmy),
+        name: single?.name,
+      });
+    }
   }
   if (summary.survivingEnemyShips.length > 0) {
     state.fleets.push({
@@ -2903,6 +3153,7 @@ export function applyBattleResultToCampaign(state: CampaignState, sectorId: stri
       sec.captureProgress = 0;
       sec.capturingFaction = null;
       sec.structures = sec.structures.filter((st) => st !== 'defense_station');
+      sec.defenseStationLevel = 0;
       for (const nb of SECTOR_BY_ID[sectorId].neighbors) {
         state.sectors[nb].exploredBy[playerFaction] = true;
       }

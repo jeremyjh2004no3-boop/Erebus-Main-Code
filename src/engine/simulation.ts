@@ -18,12 +18,26 @@ import { WEAPONS } from '../data/weapons';
 import { getFactionWeaponDamageMult } from '../data/factionBalance';
 import {
   clampLoadout,
+  DEFAULT_DOMINATION_SCORE_LIMIT,
   DEFAULT_SKIRMISH_CREDITS,
   getSlotAdmiralIds,
   getSlotLoadout,
+  normalizeDominationScoreLimit,
   resolveSkirmishMode,
+  type DominationScoreLimit,
   type MultiSkirmishConfig,
 } from '../data/skirmishPresets';
+import {
+  buildDominationCompetitors,
+  DOMINATION_CAPTURE_CREDIT_BONUS,
+  DOMINATION_RESPAWN_DELAY_SEC,
+  DOMINATION_ZONE_INCOME_PER_SEC,
+  getCompetitorKeyForFaction,
+  stepDominationCaptureZones,
+  stepDominationScoring,
+  type DominationHudState,
+  type DominationTeamScoreEntry,
+} from './domination';
 import { ECONOMY_CONFIG } from '../data/economyConfig';
 import { appendBattleLog, BATTLE_CONFIG, type BattleKind } from '../data/battleConfig';
 import { audio } from './audio';
@@ -46,6 +60,7 @@ import {
 import { computeCommandShipBacklineSlots } from '../ai/tacticalAI';
 import { getDefaultFormationParams, sanitizeFormationParams } from './formationPresets';
 import { computeDynamicFxLod, FULL_DYNAMIC_FX_LOD, scaleEmitCount, type DynamicFxLodState } from './dynamicLod';
+import { computeShipIdsForCardClick } from './battleFleetHud';
 
 function makeFactionRecord<T>(factory: () => T): Record<FactionId, T> {
   return {
@@ -324,9 +339,10 @@ export interface CaptureZone {
   y: number;
   radius: number;
   owner: FactionId | null;
-  /** -100 (enemy) .. 0 (neutral) .. +100 (player) */
+  /** -100 (enemy) .. 0 (neutral) .. +100 (player) in 2-team, or 0..100 in FFA */
   progress: number;
   contested: boolean;
+  capturingFaction?: FactionId | null;
 }
 
 export interface BattleAdmiralStatus {
@@ -459,6 +475,10 @@ export interface BattleSummary {
   playerAdmiralId?: string | null;
   playerAdmiralIds?: string[];
   fallenAdmiralIds?: string[];
+  dominationSummary?: {
+    scoreLimit: number;
+    entries: DominationTeamScoreEntry[];
+  };
 }
 
 export interface OrderPing {
@@ -539,6 +559,16 @@ export class BattleSimulation {
   public skirmishLoadouts: Record<FactionId, string[]> = makeFactionRecord(() => []);
   public skirmishReinforceCooldown: Record<FactionId, number> = makeFactionRecord(() => 0);
   public captureZones: CaptureZone[] = [];
+  public isDominationMode = false;
+  public dominationScoreLimit: DominationScoreLimit = DEFAULT_DOMINATION_SCORE_LIMIT;
+  public dominationScores: Record<string, number> = {};
+  public dominationTickTimer = 0;
+  public dominationLeadingKey: string | null = null;
+  public dominationWinnerFaction: FactionId | null = null;
+  public dominationRespawnTimers: Record<FactionId, number> = makeFactionRecord(() => 0);
+  public dominationRespawnTemplates: Record<FactionId, string[]> = makeFactionRecord(() => []);
+  public dominationBanner: { text: string; tone: 'allied' | 'hostile' | 'neutral'; timer: number } | null = null;
+  public factionSpawnAnchors: Partial<Record<FactionId, { x: number; y: number; heading: number }>> = {};
   private loggedBattle = false;
   private lastCrossingTAlert = false;
   private shipById = new Map<number, ShipEntity>();
@@ -549,6 +579,8 @@ export class BattleSimulation {
   public nextId = 1;
   public worldW = WORLD_W;
   public worldH = WORLD_H;
+  /** Active non-fighter warship cap per side (10, 20 [default], 40, 80, or 100). */
+  public maxActiveWarshipsPerSide: number = MAX_ACTIVE_WARSHIPS_PER_SIDE;
   public thirdFaction: FactionId | null = null;
   public fourthFaction: FactionId | null = null;
   public isThreeWay = false;
@@ -561,6 +593,17 @@ export class BattleSimulation {
   public reconReportedIds: Set<number> = new Set();
   public reconContactCount = 0;
   public onReconReport?: (observerFaction: FactionId, target: ShipEntity) => void;
+  public radarPulses: Array<{
+    shipId: number;
+    x: number;
+    y: number;
+    life: number;
+    maxLife: number;
+    color: string;
+    isStealth: boolean;
+  }> = [];
+  private stealthPingCooldowns = new Map<number, number>();
+  public onStealthDetected?: (target: ShipEntity, identified: boolean) => void;
 
   public areFactionsAllied(a: FactionId, b: FactionId): boolean {
     if (a === b) return true;
@@ -631,7 +674,12 @@ export class BattleSimulation {
     enemyAdmiralId?: string | null;
     playerAdmiralIds?: string[];
     enemyAdmiralIds?: string[];
+    maxActiveWarshipsPerSide?: number;
   }) {
+    this.maxActiveWarshipsPerSide =
+      options.maxActiveWarshipsPerSide && Number.isFinite(options.maxActiveWarshipsPerSide)
+        ? Math.max(5, Math.min(100, Math.round(options.maxActiveWarshipsPerSide)))
+        : MAX_ACTIVE_WARSHIPS_PER_SIDE;
     this.playerFaction = options.playerFaction;
     this.enemyFaction =
       options.enemyFaction && options.enemyFaction !== options.playerFaction
@@ -1114,7 +1162,19 @@ export class BattleSimulation {
     this.credits = makeFactionRecord(() => 650);
     this.reconReportedIds.clear();
     this.reconContactCount = 0;
+    this.radarPulses = [];
+    this.stealthPingCooldowns.clear();
     this.factionDetectedShipIds = makeFactionRecord(() => new Set<number>());
+    this.captureZones = [];
+    this.isDominationMode = false;
+    this.dominationScores = {};
+    this.dominationTickTimer = 0;
+    this.dominationLeadingKey = null;
+    this.dominationWinnerFaction = null;
+    this.dominationBanner = null;
+    this.dominationRespawnTimers = makeFactionRecord(() => 0);
+    this.dominationRespawnTemplates = makeFactionRecord(() => []);
+    this.factionSpawnAnchors = {};
     this.generateTerrain(this.sectorId ?? 'skirmish');
 
     const leftFaction: FactionId = this.playerFaction;
@@ -1212,6 +1272,8 @@ export class BattleSimulation {
     this.credits = makeFactionRecord(() => config.startingCredits ?? DEFAULT_SKIRMISH_CREDITS);
     this.reconReportedIds.clear();
     this.reconContactCount = 0;
+    this.radarPulses = [];
+    this.stealthPingCooldowns.clear();
     this.factionDetectedShipIds = makeFactionRecord(() => new Set<number>());
     this.isSkirmishLoadoutBattle = true;
     this.skirmishReinforceCooldown = makeFactionRecord(() => 0);
@@ -1273,6 +1335,18 @@ export class BattleSimulation {
       this.worldH = WORLD_H;
     }
 
+    const zonesEnabled = config.captureZonesEnabled ?? true;
+    this.isDominationMode = zonesEnabled;
+    this.dominationScoreLimit = normalizeDominationScoreLimit(config.dominationScoreLimit);
+    this.dominationScores = {};
+    this.dominationTickTimer = 0;
+    this.dominationLeadingKey = null;
+    this.dominationWinnerFaction = null;
+    this.dominationBanner = null;
+    this.dominationRespawnTimers = makeFactionRecord(() => 0);
+    this.dominationRespawnTemplates = makeFactionRecord(() => []);
+    this.factionSpawnAnchors = {};
+
     this.battleKind = isFourWay || isThreeWay || config.teamSize >= 2 ? 'fleet' : 'skirmish';
     this.loggedBattle = false;
     this.reinforcementTimer = BATTLE_CONFIG.reinforcements.waveIntervalSec;
@@ -1283,6 +1357,24 @@ export class BattleSimulation {
 
     const leftFaction = this.playerFaction;
     const rightFaction = this.enemyFaction;
+
+    // Seed Domination scores cleanly at 0 for each competing team/faction
+    const initCompetitors = buildDominationCompetitors({
+      participatingFactions: this.getParticipatingFactions(),
+      playerFaction: leftFaction,
+      enemyFaction: rightFaction,
+      teamByFaction: this.teamByFaction,
+      isFreeForAll: isThreeWay || isFourWay,
+      isTwoVTwoAlliance: Boolean(
+        mode === '2v2' &&
+          config.allies.length >= 2 &&
+          config.enemies.length >= 2 &&
+          (config.allies[1]?.faction !== leftFaction || config.enemies[1]?.faction !== rightFaction),
+      ),
+    });
+    for (const c of initCompetitors) {
+      this.dominationScores[c.key] = 0;
+    }
 
     // Lock each side's in-battle reinforcement deck to up to 10 chosen unique ship types
     const collectLoadout = (slots: MultiSkirmishConfig['allies'], fac: FactionId): string[] => {
@@ -1313,10 +1405,14 @@ export class BattleSimulation {
       isAlliedAiFlag = false,
     ) => {
       const heading = Math.atan2(centerY - baseY, centerX - baseX);
-      this.spawnShip(FACTIONS[faction].baseUnitId, faction, baseX, baseY, heading, {
-        isAlliedAi: isAlliedAiFlag,
-        slotId: slotCfg.id,
-      });
+      this.factionSpawnAnchors[faction] = { x: baseX, y: baseY, heading };
+      // Domination mode omits rear Command Defense Platforms so combat centers on Capture Zones
+      if (!zonesEnabled) {
+        this.spawnShip(FACTIONS[faction].baseUnitId, faction, baseX, baseY, heading, {
+          isAlliedAi: isAlliedAiFlag,
+          slotId: slotCfg.id,
+        });
+      }
 
       const unitsToPlace: Array<{ id: string; unitId: string; shipClass: string; radius: number }> = [];
       let uidIdx = 0;
@@ -1333,6 +1429,9 @@ export class BattleSimulation {
             radius: def.radius,
           });
         }
+      }
+      if (unitsToPlace.length > 0 && this.dominationRespawnTemplates[faction].length === 0) {
+        this.dominationRespawnTemplates[faction] = unitsToPlace.slice(0, 5).map((u) => u.unitId);
       }
       const fleetCx = baseX + Math.cos(heading) * 720;
       const fleetCy = baseY + Math.sin(heading) * 720;
@@ -1396,8 +1495,8 @@ export class BattleSimulation {
       if (config.captureZonesEnabled ?? true) {
         this.captureZones = [
           { id: 'alpha', label: 'ALPHA', x: Math.round(cx), y: Math.round(cy - 680), radius: 460, owner: null, progress: 0, contested: false },
-          { id: 'beta', label: 'BETA', x: Math.round(cx - 760), y: Math.round(cy), radius: 460, owner: null, progress: 0, contested: false },
-          { id: 'gamma', label: 'GAMMA', x: Math.round(cx + 760), y: Math.round(cy), radius: 460, owner: null, progress: 0, contested: false },
+          { id: 'beta', label: 'BRAVO', x: Math.round(cx - 760), y: Math.round(cy), radius: 460, owner: null, progress: 0, contested: false },
+          { id: 'gamma', label: 'CHARLIE', x: Math.round(cx + 760), y: Math.round(cy), radius: 460, owner: null, progress: 0, contested: false },
           { id: 'delta', label: 'DELTA', x: Math.round(cx), y: Math.round(cy + 680), radius: 460, owner: null, progress: 0, contested: false },
         ];
       } else {
@@ -1443,8 +1542,8 @@ export class BattleSimulation {
         if (config.captureZonesEnabled ?? true) {
           this.captureZones = [
             { id: 'alpha', label: 'ALPHA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.24), radius: 460, owner: null, progress: 0, contested: false },
-            { id: 'beta', label: 'BETA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.5), radius: 480, owner: null, progress: 0, contested: false },
-            { id: 'gamma', label: 'GAMMA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.76), radius: 460, owner: null, progress: 0, contested: false },
+            { id: 'beta', label: 'BRAVO', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.5), radius: 480, owner: null, progress: 0, contested: false },
+            { id: 'gamma', label: 'CHARLIE', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.76), radius: 460, owner: null, progress: 0, contested: false },
           ];
         } else {
           this.captureZones = [];
@@ -1474,8 +1573,8 @@ export class BattleSimulation {
       if (config.captureZonesEnabled ?? true) {
         this.captureZones = [
           { id: 'alpha', label: 'ALPHA', x: Math.round(centerX), y: Math.round(centerY - 560), radius: 460, owner: null, progress: 0, contested: false },
-          { id: 'beta', label: 'BETA', x: Math.round(centerX - 620), y: Math.round(centerY + 380), radius: 460, owner: null, progress: 0, contested: false },
-          { id: 'gamma', label: 'GAMMA', x: Math.round(centerX + 620), y: Math.round(centerY + 380), radius: 460, owner: null, progress: 0, contested: false },
+          { id: 'beta', label: 'BRAVO', x: Math.round(centerX - 620), y: Math.round(centerY + 380), radius: 460, owner: null, progress: 0, contested: false },
+          { id: 'gamma', label: 'CHARLIE', x: Math.round(centerX + 620), y: Math.round(centerY + 380), radius: 460, owner: null, progress: 0, contested: false },
         ];
       } else {
         this.captureZones = [];
@@ -1489,7 +1588,10 @@ export class BattleSimulation {
         isPlayerSide: boolean,
       ) => {
         const heading = Math.atan2(centerY - baseY, centerX - baseX);
-        this.spawnShip(FACTIONS[faction].baseUnitId, faction, baseX, baseY, heading);
+        this.factionSpawnAnchors[faction] = { x: baseX, y: baseY, heading };
+        if (!zonesEnabled) {
+          this.spawnShip(FACTIONS[faction].baseUnitId, faction, baseX, baseY, heading);
+        }
 
         const unitsToPlace: Array<{ id: string; unitId: string; shipClass: string; radius: number }> = [];
         let uidIdx = 0;
@@ -1506,6 +1608,9 @@ export class BattleSimulation {
               radius: def.radius,
             });
           }
+        }
+        if (unitsToPlace.length > 0 && this.dominationRespawnTemplates[faction].length === 0) {
+          this.dominationRespawnTemplates[faction] = unitsToPlace.slice(0, 5).map((u) => u.unitId);
         }
         const fleetCx = baseX + Math.cos(heading) * 720;
         const fleetCy = baseY + Math.sin(heading) * 720;
@@ -1579,16 +1684,21 @@ export class BattleSimulation {
     if (config.captureZonesEnabled ?? true) {
       this.captureZones = [
         { id: 'alpha', label: 'ALPHA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.24), radius: 460, owner: null, progress: 0, contested: false },
-        { id: 'beta', label: 'BETA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.5), radius: 480, owner: null, progress: 0, contested: false },
-        { id: 'gamma', label: 'GAMMA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.76), radius: 460, owner: null, progress: 0, contested: false },
+        { id: 'beta', label: 'BRAVO', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.5), radius: 480, owner: null, progress: 0, contested: false },
+        { id: 'gamma', label: 'CHARLIE', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.76), radius: 460, owner: null, progress: 0, contested: false },
       ];
     } else {
       this.captureZones = [];
     }
 
-    // Orbital Home Bases at opposing flanks
-    this.spawnShip(FACTIONS[leftFaction].baseUnitId, leftFaction, 520, WORLD_H / 2, 0);
-    this.spawnShip(FACTIONS[rightFaction].baseUnitId, rightFaction, WORLD_W - 520, WORLD_H / 2, Math.PI);
+    this.factionSpawnAnchors[leftFaction] = { x: 520, y: WORLD_H / 2, heading: 0 };
+    this.factionSpawnAnchors[rightFaction] = { x: WORLD_W - 520, y: WORLD_H / 2, heading: Math.PI };
+
+    // Orbital Home Bases at opposing flanks ONLY when Capture Zones (Domination) are disabled
+    if (!zonesEnabled) {
+      this.spawnShip(FACTIONS[leftFaction].baseUnitId, leftFaction, 520, WORLD_H / 2, 0);
+      this.spawnShip(FACTIONS[rightFaction].baseUnitId, rightFaction, WORLD_W - 520, WORLD_H / 2, Math.PI);
+    }
 
     const n = Math.max(1, Math.min(6, config.teamSize));
     const laneTop = 760;
@@ -1619,6 +1729,9 @@ export class BattleSimulation {
               radius: def.radius,
             });
           }
+        }
+        if (unitsToPlace.length > 0 && this.dominationRespawnTemplates[faction].length === 0) {
+          this.dominationRespawnTemplates[faction] = unitsToPlace.slice(0, 5).map((u) => u.unitId);
         }
         const cy = laneY(idx);
         const cx = baseX + (idx % 2 === 0 ? 0 : dir * 320);
@@ -1754,6 +1867,39 @@ export class BattleSimulation {
       if (match) count++;
     }
     return count;
+  }
+
+  public selectUnitTypeFromHud(unitId: string, shiftKey = false): number {
+    const ids = computeShipIdsForCardClick(this.ships, this.playerFaction, unitId, shiftKey);
+    return this.selectUnitsByIds(ids);
+  }
+
+  public selectAdmiralTaskForce(
+    admiralId: string,
+    additive = false,
+  ): { count: number; focusX?: number; focusY?: number } {
+    if (!additive) {
+      for (const s of this.ships) s.selected = false;
+    }
+    let count = 0;
+    let cmdShip: ShipEntity | undefined;
+    let firstSelected: ShipEntity | undefined;
+    for (const s of this.ships) {
+      if (s.faction !== this.playerFaction || s.isAlliedAi || s.dyingTimer > 0) continue;
+      const belongs = s.admiralId === admiralId || s.delegatedAdmiralId === admiralId;
+      if (belongs) {
+        s.selected = true;
+        if (s.admiralId === admiralId) cmdShip = s;
+        if (!firstSelected) firstSelected = s;
+        count++;
+      } else if (additive && s.selected) {
+        count++;
+      }
+    }
+    const anchor = cmdShip ?? firstSelected;
+    return anchor
+      ? { count, focusX: anchor.x, focusY: anchor.y }
+      : { count };
   }
 
   public selectInRect(x1: number, y1: number, x2: number, y2: number, additive = false): void {
@@ -2053,10 +2199,10 @@ export class BattleSimulation {
     this.reinforcementReserves[faction].push(entry);
   }
 
-  public deployFromReserves(faction: FactionId, maxCount = MAX_ACTIVE_WARSHIPS_PER_SIDE): number {
+  public deployFromReserves(faction: FactionId, maxCount = this.maxActiveWarshipsPerSide): number {
     const queue = this.reinforcementReserves[faction];
     if (!queue || queue.length === 0) return 0;
-    const openSlots = Math.max(0, MAX_ACTIVE_WARSHIPS_PER_SIDE - this.getActiveWarshipCount(faction));
+    const openSlots = Math.max(0, this.maxActiveWarshipsPerSide - this.getActiveWarshipCount(faction));
     const count = Math.min(openSlots, maxCount, queue.length);
     if (count <= 0) return 0;
 
@@ -2124,19 +2270,22 @@ export class BattleSimulation {
 
     this.credits[faction] -= def.cost;
     const isPlayer = faction === this.playerFaction;
-    if (!def.isStarfighter && this.getActiveWarshipCount(faction) >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+    if (!def.isStarfighter && this.getActiveWarshipCount(faction) >= this.maxActiveWarshipsPerSide) {
       this.enqueueReserveShip(faction, { unitId });
       return { queued: true };
     }
     const base = this.ships.find((s) => s.faction === faction && UNITS[s.unitId].shipClass === 'base' && s.dyingTimer <= 0);
+    const anchor = this.factionSpawnAnchors[faction];
     const isThird = this.isThreeWay && this.thirdFaction === faction;
-    const anchorX = base ? base.x : isThird ? this.worldW / 2 : isPlayer ? 520 : this.worldW - 520;
-    const anchorY = base ? base.y : isThird ? 740 : this.worldH / 2;
-    const heading = this.isThreeWay
-      ? Math.atan2(this.worldH / 2 - anchorY, this.worldW / 2 - anchorX)
-      : isPlayer
-        ? 0
-        : Math.PI;
+    const anchorX = base ? base.x : anchor ? anchor.x : isThird ? this.worldW / 2 : isPlayer ? 520 : this.worldW - 520;
+    const anchorY = base ? base.y : anchor ? anchor.y : isThird ? 740 : this.worldH / 2;
+    const heading = anchor
+      ? anchor.heading
+      : this.isThreeWay
+        ? Math.atan2(this.worldH / 2 - anchorY, this.worldW / 2 - anchorX)
+        : isPlayer
+          ? 0
+          : Math.PI;
     const jitter = (Math.random() - 0.5) * 680;
     const spawnX = Math.max(220, Math.min(this.worldW - 220, anchorX + Math.cos(heading) * 260 - Math.sin(heading) * jitter));
     const spawnY = Math.max(260, Math.min(this.worldH - 260, anchorY + Math.sin(heading) * 260 + Math.cos(heading) * jitter));
@@ -2336,6 +2485,97 @@ export class BattleSimulation {
     return count;
   }
 
+  public getDominationHudState(): DominationHudState {
+    const isFreeForAll = Boolean(this.isFourWay || (this.isThreeWay && this.thirdFaction));
+    const competitors = buildDominationCompetitors({
+      participatingFactions: this.getParticipatingFactions(),
+      playerFaction: this.playerFaction,
+      enemyFaction: this.enemyFaction,
+      teamByFaction: this.teamByFaction,
+      isFreeForAll,
+      isTwoVTwoAlliance: this.isTwoVTwoAlliance,
+    });
+    const heldByKey: Record<string, number> = {};
+    for (const c of competitors) heldByKey[c.key] = 0;
+    for (const z of this.captureZones) {
+      if (!z.owner) continue;
+      const key = getCompetitorKeyForFaction(z.owner, this.teamByFaction, isFreeForAll);
+      heldByKey[key] = (heldByKey[key] ?? 0) + 1;
+    }
+    const entries: DominationTeamScoreEntry[] = competitors.map((c) => {
+      const held = heldByKey[c.key] ?? 0;
+      return {
+        key: c.key,
+        label: c.label,
+        faction: c.faction,
+        teamId: c.teamId,
+        score: Math.round(this.dominationScores[c.key] ?? 0),
+        zonesHeld: held,
+        ratePerSec: held,
+        isPlayerSide: c.isPlayerSide,
+      };
+    });
+    return {
+      enabled: this.isDominationMode && this.captureZones.length > 0,
+      scoreLimit: this.dominationScoreLimit,
+      leadingKey: this.dominationLeadingKey,
+      entries,
+      playerRespawnSec: Math.max(0, Math.ceil(this.dominationRespawnTimers[this.playerFaction] ?? 0)),
+      banner: this.dominationBanner ? { ...this.dominationBanner } : null,
+    };
+  }
+
+  private deployDominationRespawnWave(faction: FactionId): void {
+    const anchor = this.factionSpawnAnchors[faction] ?? {
+      x: faction === this.playerFaction ? 520 : this.worldW - 520,
+      y: this.worldH / 2,
+      heading: faction === this.playerFaction ? 0 : Math.PI,
+    };
+    const fallbackDeck = this.skirmishLoadouts[faction] ?? [];
+    const template =
+      this.dominationRespawnTemplates[faction]?.length > 0
+        ? this.dominationRespawnTemplates[faction]
+        : fallbackDeck.slice(0, 4);
+    const waveIds = template.slice(0, 4);
+    if (waveIds.length === 0) return;
+
+    const perpX = -Math.sin(anchor.heading);
+    const perpY = Math.cos(anchor.heading);
+    const openZones = this.captureZones.filter((z) => z.owner !== faction);
+    const rallyZone = openZones[0] ?? this.captureZones[0];
+    const isPlayer = faction === this.playerFaction;
+
+    waveIds.forEach((uid, idx) => {
+      const offset = (idx - (waveIds.length - 1) * 0.5) * 210;
+      const sx = Math.max(220, Math.min(this.worldW - 220, anchor.x + Math.cos(anchor.heading) * 320 + perpX * offset));
+      const sy = Math.max(220, Math.min(this.worldH - 220, anchor.y + Math.sin(anchor.heading) * 320 + perpY * offset));
+      const ent = this.spawnShip(uid, faction, sx, sy, anchor.heading);
+      if (ent) {
+        ent.order = rallyZone ? 'move' : 'attack';
+        ent.orderX = rallyZone ? rallyZone.x + perpX * (offset * 0.35) : this.worldW / 2;
+        ent.orderY = rallyZone ? rallyZone.y + perpY * (offset * 0.35) : this.worldH / 2;
+        this.rings.push({
+          x: sx,
+          y: sy,
+          radius: 18,
+          maxRadius: Math.max(115, (UNITS[uid]?.radius ?? 26) * 3.0),
+          color: isPlayer ? '#38bdf8' : '#f87171',
+          life: 0.7,
+          maxLife: 0.7,
+          width: 2.5,
+        });
+      }
+    });
+    if (isPlayer) {
+      audio.playReinforcementHorn();
+      this.dominationBanner = {
+        text: 'TASK FORCE WARPED IN — CONTEST FLAGS',
+        tone: 'allied',
+        timer: 3.0,
+      };
+    }
+  }
+
   private updateCaptureZones(dt: number): void {
     if (this.captureZones.length === 0) return;
     for (const f of FACTION_IDS) {
@@ -2343,42 +2583,101 @@ export class BattleSimulation {
         this.skirmishReinforceCooldown[f] = Math.max(0, this.skirmishReinforceCooldown[f] - dt);
       }
     }
+    if (this.dominationBanner) {
+      this.dominationBanner.timer -= dt;
+      if (this.dominationBanner.timer <= 0) this.dominationBanner = null;
+    }
+
+    const isFreeForAll = Boolean(this.isFourWay || (this.isThreeWay && this.thirdFaction));
+    const events = stepDominationCaptureZones({
+      zones: this.captureZones,
+      ships: this.ships.map((s) => {
+        const d = UNITS[s.unitId];
+        return {
+          faction: s.faction,
+          x: s.x,
+          y: s.y,
+          shipClass: d ? d.shipClass : 'frigate',
+          isStarfighter: d?.isStarfighter,
+          dyingTimer: s.dyingTimer,
+        };
+      }),
+      dt,
+      teamByFaction: this.teamByFaction,
+      isFreeForAll,
+      playerFaction: this.playerFaction,
+    });
+
+    for (const ev of events) {
+      this.credits[ev.faction] = (this.credits[ev.faction] ?? 0) + DOMINATION_CAPTURE_CREDIT_BONUS;
+      if (ev.isPlayerSide) {
+        audio.playOrderConfirm();
+        const playerHeld = this.captureZones.filter(
+          (z) => z.owner !== null && this.areFactionsAllied(z.owner, this.playerFaction),
+        ).length;
+        const text =
+          playerHeld === this.captureZones.length
+            ? `TOTAL DOMINATION — ${ev.zoneLabel} SECURED`
+            : `${ev.zoneLabel} SECURED (+${DOMINATION_CAPTURE_CREDIT_BONUS} CR)`;
+        this.dominationBanner = { text, tone: 'allied', timer: 3.4 };
+      } else {
+        this.dominationBanner = {
+          text: `${ev.zoneLabel} LOST TO ${FACTIONS[ev.faction].shortName.toUpperCase()}`,
+          tone: 'hostile',
+          timer: 3.0,
+        };
+      }
+    }
+
+    // Owned zones grant steady bonus Credits for calling in reinforcements
     for (const z of this.captureZones) {
-      let playerWeight = 0;
-      let enemyWeight = 0;
-      for (let si = 0; si < this.ships.length; si++) {
-        const s = this.ships[si];
-        if (s.dyingTimer > 0) continue;
-        const def = UNITS[s.unitId];
-        if (!def || def.isStarfighter || def.shipClass === 'base' || def.shipClass === 'structure') continue;
-        const dx = s.x - z.x;
-        const dy = s.y - z.y;
-        if (dx * dx + dy * dy <= z.radius * z.radius) {
-          const w = def.shipClass === 'capital' ? 3 : def.shipClass === 'cruiser' ? 2 : 1;
-          if (this.areFactionsAllied(s.faction, this.playerFaction)) playerWeight += w;
-          else enemyWeight += w;
-        }
-      }
-      z.contested = playerWeight > 0 && enemyWeight > 0;
-      if (!z.contested) {
-        if (playerWeight > 0) {
-          const rate = 6.5 + Math.min(20, playerWeight * 3.2);
-          z.progress = Math.min(100, z.progress + rate * dt);
-          if (z.progress >= 100 && z.owner !== this.playerFaction) {
-            z.owner = this.playerFaction;
-            audio.playOrderConfirm();
-          }
-        } else if (enemyWeight > 0) {
-          const rate = 6.5 + Math.min(20, enemyWeight * 3.2);
-          z.progress = Math.max(-100, z.progress - rate * dt);
-          if (z.progress <= -100 && z.owner !== this.enemyFaction) {
-            z.owner = this.enemyFaction;
-          }
-        }
-      }
-      // Owned zones grant steady bonus Credits for calling in reinforcements
       if (z.owner) {
-        this.credits[z.owner] += dt * 7.5;
+        this.credits[z.owner] += dt * DOMINATION_ZONE_INCOME_PER_SEC;
+      }
+    }
+
+    if (!this.isDominationMode || this.winner || this.isDemo) return;
+
+    const competitors = buildDominationCompetitors({
+      participatingFactions: this.getParticipatingFactions(),
+      playerFaction: this.playerFaction,
+      enemyFaction: this.enemyFaction,
+      teamByFaction: this.teamByFaction,
+      isFreeForAll,
+      isTwoVTwoAlliance: this.isTwoVTwoAlliance,
+    });
+    const res = stepDominationScoring({
+      zones: this.captureZones,
+      competitors,
+      scores: this.dominationScores,
+      tickTimer: this.dominationTickTimer,
+      dt,
+      scoreLimit: this.dominationScoreLimit,
+      teamByFaction: this.teamByFaction,
+      isFreeForAll,
+    });
+    this.dominationTickTimer = res.nextTickTimer;
+    this.dominationLeadingKey = res.leadingKey;
+    if (res.winnerFaction && !this.dominationWinnerFaction) {
+      this.dominationWinnerFaction = res.winnerFaction;
+    }
+
+    // Keep Domination combat flowing up to scoreLimit by warping in fresh task forces if any side is wiped out
+    for (const fac of this.getParticipatingFactions()) {
+      const hasCombat =
+        this.getActiveWarshipCount(fac) > 0 || (this.reinforcementReserves[fac]?.length ?? 0) > 0;
+      if (!hasCombat) {
+        if (this.dominationRespawnTimers[fac] <= 0) {
+          this.dominationRespawnTimers[fac] = DOMINATION_RESPAWN_DELAY_SEC;
+        } else {
+          this.dominationRespawnTimers[fac] -= dt;
+          if (this.dominationRespawnTimers[fac] <= 0) {
+            this.dominationRespawnTimers[fac] = 0;
+            this.deployDominationRespawnWave(fac);
+          }
+        }
+      } else {
+        this.dominationRespawnTimers[fac] = 0;
       }
     }
   }
@@ -2444,11 +2743,9 @@ export class BattleSimulation {
       // - Sensor-Masking Nebulae slash external sensor reach to 0.45x
       // - Ion Storms interfere with long-range lock (0.72x range)
       // - Starfighters in Recon Mode sweep at 1.45x sensor reach
-      const tgtTerrain = this.getTerrainAt(s.x, s.y);
-      s.inNebula = tgtTerrain.inNebula;
-      s.inAsteroidBelt = tgtTerrain.inAsteroidBelt;
-      const inSensorCloud = tgtTerrain.inNebula === 'sensor_cloud';
-      const inIonStorm = tgtTerrain.inNebula === 'ion_storm';
+      // Reuse terrain concealment already computed in the observer pass above
+      const inSensorCloud = s.inNebula === 'sensor_cloud';
+      const inIonStorm = s.inNebula === 'ion_storm';
 
       // Per-faction detection for AI fair fog-of-war + recon reporting
       for (const viewerFac of FACTION_IDS) {
@@ -2529,8 +2826,31 @@ export class BattleSimulation {
           if (obsDef.isStarfighter && obs.reconMode && !spottedByRecon) spottedByRecon = obs;
         }
       }
+      const wasDetected = s.detected;
+      const wasIdentified = s.identified;
       s.identified = identified;
       s.detected = contact;
+      const isStealthShip = Boolean(def.cloaked || (def.stealthFactor !== undefined && def.stealthFactor < 1));
+      if (isStealthShip && contact && ((!wasDetected) || (identified && !wasIdentified))) {
+        const cooldown = this.stealthPingCooldowns.get(s.id) ?? 0;
+        if (cooldown <= 0) {
+          this.stealthPingCooldowns.set(s.id, 8.0);
+          const color = def.cloaked ? '#fb7185' : '#f59e0b';
+          if (this.radarPulses.length >= 16) {
+            this.radarPulses.shift();
+          }
+          this.radarPulses.push({
+            shipId: s.id,
+            x: s.x,
+            y: s.y,
+            life: 2.4,
+            maxLife: 2.4,
+            color,
+            isStealth: true,
+          });
+          this.onStealthDetected?.(s, identified);
+        }
+      }
       if (contact && spottedByRecon && !this.reconReportedIds.has(s.id)) {
         this.reconReportedIds.add(s.id);
         this.reconContactCount++;
@@ -3270,22 +3590,41 @@ export class BattleSimulation {
     if (anyIdleCmd) {
       for (const fac of FACTION_IDS) {
         const facList = nonFighterCombatByFaction[fac];
-        const cmds = facList.filter((c) => UNITS[c.unitId].isCommandShip && c.order === 'idle');
+        const cmds: ShipEntity[] = [];
+        let combatCount = 0;
+        let combatSumX = 0;
+        let combatSumY = 0;
+        for (let fi = 0; fi < facList.length; fi++) {
+          const c = facList[fi];
+          const cDef = UNITS[c.unitId];
+          if (cDef.isCommandShip) {
+            if (c.order === 'idle') cmds.push(c);
+          } else if (cDef.shipClass !== 'base' && cDef.shipClass !== 'structure') {
+            combatSumX += c.x;
+            combatSumY += c.y;
+            combatCount++;
+          }
+        }
         if (cmds.length === 0) continue;
         const base = baseByFaction[fac];
-        const combat = facList.filter(
-          (c) => !UNITS[c.unitId].isCommandShip && UNITS[c.unitId].shipClass !== 'base' && UNITS[c.unitId].shipClass !== 'structure',
-        );
-        const combatCx = combat.length > 0 ? combat.reduce((a, c) => a + c.x, 0) / combat.length : (base?.x ?? cmds[0].x);
-        const combatCy = combat.length > 0 ? combat.reduce((a, c) => a + c.y, 0) / combat.length : (base?.y ?? cmds[0].y);
-        const hostiles: ShipEntity[] = [];
+        const combatCx = combatCount > 0 ? combatSumX / combatCount : (base?.x ?? cmds[0].x);
+        const combatCy = combatCount > 0 ? combatSumY / combatCount : (base?.y ?? cmds[0].y);
+        const hostilePts: Array<{ x: number; y: number }> = [];
+        let threatSumX = 0;
+        let threatSumY = 0;
         for (const otherFac of FACTION_IDS) {
           if (!this.areFactionsHostile(fac, otherFac)) continue;
-          hostiles.push(...nonFighterCombatByFaction[otherFac]);
+          const oList = nonFighterCombatByFaction[otherFac];
+          for (let oi = 0; oi < oList.length; oi++) {
+            const h = oList[oi];
+            threatSumX += h.x;
+            threatSumY += h.y;
+            hostilePts.push({ x: h.x, y: h.y });
+          }
         }
-        if (hostiles.length === 0) continue;
-        const threatCx = hostiles.reduce((a, e) => a + e.x, 0) / hostiles.length;
-        const threatCy = hostiles.reduce((a, e) => a + e.y, 0) / hostiles.length;
+        if (hostilePts.length === 0) continue;
+        const threatCx = threatSumX / hostilePts.length;
+        const threatCy = threatSumY / hostilePts.length;
         const avoidObstacles: Array<{ x: number; y: number; minDist?: number }> = [];
         if (base) avoidObstacles.push({ x: base.x, y: base.y, minDist: 320 });
         for (const otherFac of FACTION_IDS) {
@@ -3304,7 +3643,7 @@ export class BattleSimulation {
           combatCenterY: combatCy,
           threatX: threatCx,
           threatY: threatCy,
-          hostiles: hostiles.map((h) => ({ x: h.x, y: h.y })),
+          hostiles: hostilePts,
           avoidObstacles,
           worldW: this.worldW,
           worldH: this.worldH,
@@ -3832,8 +4171,9 @@ export class BattleSimulation {
       (s.commandStatMult ?? 1) *
       moraleDmgMult;
 
-    const cosA = Math.cos(s.angle);
-    const sinA = Math.sin(s.angle);
+    let cosA = 0;
+    let sinA = 0;
+    let trigReady = false;
 
     for (let ti = 0; ti < s.turrets.length; ti++) {
       const t = s.turrets[ti];
@@ -3842,6 +4182,17 @@ export class BattleSimulation {
 
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 16);
 
+      // Fast-skip cooling-down turrets before computing ship trig or turret world mount coords
+      if (t.chargeTimer <= 0 && t.burstRemaining <= 0) {
+        t.cooldown -= dt * fireRateMult;
+        if (t.cooldown > 0) continue;
+      }
+
+      if (!trigReady) {
+        cosA = Math.cos(s.angle);
+        sinA = Math.sin(s.angle);
+        trigReady = true;
+      }
       // Compute turret world mount position
       const wx = s.x + t.x * cosA - t.y * sinA;
       const wy = s.y + t.x * sinA + t.y * cosA;
@@ -3874,9 +4225,6 @@ export class BattleSimulation {
         }
         continue;
       }
-
-      t.cooldown -= dt * fireRateMult;
-      if (t.cooldown > 0) continue;
 
       // Layered Defense Priority 1/2: Point Defense & Flak intercept incoming enemy missiles/torpedoes
       if (weapon.kind === 'pointDefense' || weapon.kind === 'flak' || weapon.id === 'alpha_emp_flak') {
@@ -4259,6 +4607,16 @@ export class BattleSimulation {
       }
     }
 
+    // Pre-filter asteroid belts with rocks once per step so nebula-only sectors skip terrain collision completely
+    let asteroidBelts: typeof this.terrain | null = null;
+    for (let ti = 0; ti < this.terrain.length; ti++) {
+      const tf = this.terrain[ti];
+      if (tf.kind === 'asteroid_belt' && tf.rocks && tf.rocks.length > 0) {
+        if (!asteroidBelts) asteroidBelts = [];
+        asteroidBelts.push(tf);
+      }
+    }
+
     let write = 0;
 
     for (let pi = 0; pi < this.projectiles.length; pi++) {
@@ -4298,28 +4656,30 @@ export class BattleSimulation {
 
       let hit = false;
       // Asteroid Belt rock cover: solid boulders can block incoming ballistic/plasma/missile shots
-      for (let ti = 0; ti < this.terrain.length; ti++) {
-        const tf = this.terrain[ti];
-        if (tf.kind !== 'asteroid_belt' || !tf.rocks) continue;
-        const bdx = p.x - tf.x;
-        const bdy = p.y - tf.y;
-        const bound = tf.halfLength + 60;
-        if (bdx * bdx + bdy * bdy > bound * bound) continue;
-        for (let ri = 0; ri < tf.rocks.length; ri++) {
-          const rk = tf.rocks[ri];
-          const rdx = p.x - rk.x;
-          const rdy = p.y - rk.y;
-          const rr = rk.radius * 0.88;
-          if (rdx * rdx + rdy * rdy <= rr * rr) {
-            // Guided missiles weave around boulders half the time; unguided fire impacts rock
-            if (p.interceptable && ((p.id + ri) % 2 === 0)) continue;
-            this.spawnParticle(p.x, p.y, (Math.random() - 0.5) * 75, (Math.random() - 0.5) * 75, 4.5, '#cbd5e1', 0.3, 0.9);
-            this.spawnParticle(p.x, p.y, -p.vx * 0.08, -p.vy * 0.08, 3.5, '#f97316', 0.24, 0.95);
-            hit = true;
-            break;
+      if (asteroidBelts) {
+        for (let ti = 0; ti < asteroidBelts.length; ti++) {
+          const tf = asteroidBelts[ti];
+          const bdx = p.x - tf.x;
+          const bdy = p.y - tf.y;
+          const bound = tf.halfLength + 60;
+          if (bdx * bdx + bdy * bdy > bound * bound) continue;
+          const rocks = tf.rocks!;
+          for (let ri = 0; ri < rocks.length; ri++) {
+            const rk = rocks[ri];
+            const rdx = p.x - rk.x;
+            const rdy = p.y - rk.y;
+            const rr = rk.radius * 0.88;
+            if (rdx * rdx + rdy * rdy <= rr * rr) {
+              // Guided missiles weave around boulders half the time; unguided fire impacts rock
+              if (p.interceptable && ((p.id + ri) % 2 === 0)) continue;
+              this.spawnParticle(p.x, p.y, (Math.random() - 0.5) * 75, (Math.random() - 0.5) * 75, 4.5, '#cbd5e1', 0.3, 0.9);
+              this.spawnParticle(p.x, p.y, -p.vx * 0.08, -p.vy * 0.08, 3.5, '#f97316', 0.24, 0.95);
+              hit = true;
+              break;
+            }
           }
+          if (hit) break;
         }
-        if (hit) break;
       }
 
       if (!hit) {
@@ -4973,6 +5333,32 @@ export class BattleSimulation {
     this.orderPings.length = w;
 
     w = 0;
+    for (let i = 0; i < this.radarPulses.length; i++) {
+      const rp = this.radarPulses[i];
+      rp.life -= dt;
+      if (rp.life > 0) {
+        const tracked = this.shipById.get(rp.shipId);
+        if (tracked && tracked.dyingTimer <= 0 && tracked.detected) {
+          rp.x = tracked.x;
+          rp.y = tracked.y;
+        }
+        this.radarPulses[w++] = rp;
+      }
+    }
+    this.radarPulses.length = w;
+
+    if (this.stealthPingCooldowns.size > 0) {
+      for (const [sid, rem] of this.stealthPingCooldowns.entries()) {
+        const next = rem - dt;
+        if (next <= 0) {
+          this.stealthPingCooldowns.delete(sid);
+        } else {
+          this.stealthPingCooldowns.set(sid, next);
+        }
+      }
+    }
+
+    w = 0;
     for (let i = 0; i < this.debris.length; i++) {
       const d = this.debris[i];
       d.life -= dt;
@@ -5006,80 +5392,102 @@ export class BattleSimulation {
     if (anyReserves) {
       for (const fac of allFacs) {
         if (this.reinforcementReserves[fac].length > 0 && this.getActiveWarshipCount(fac) === 0) {
-          this.deployFromReserves(fac, MAX_ACTIVE_WARSHIPS_PER_SIDE);
+          this.deployFromReserves(fac, this.maxActiveWarshipsPerSide);
         }
       }
       this.rearWaveTimer -= simDt;
       if (this.rearWaveTimer <= 0) {
         this.rearWaveTimer = REINFORCEMENT_WAVE_INTERVAL_SEC;
         for (const fac of allFacs) {
-          this.deployFromReserves(fac, MAX_ACTIVE_WARSHIPS_PER_SIDE);
+          this.deployFromReserves(fac, this.maxActiveWarshipsPerSide);
         }
       }
       this.reserveDripTimer -= simDt;
       if (this.reserveDripTimer <= 0) {
         this.reserveDripTimer = REINFORCEMENT_CASUALTY_DELAY_SEC;
         for (const fac of allFacs) {
-          if (this.reinforcementReserves[fac].length > 0 && this.getActiveWarshipCount(fac) < MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+          if (this.reinforcementReserves[fac].length > 0 && this.getActiveWarshipCount(fac) < this.maxActiveWarshipsPerSide) {
             this.deployFromReserves(fac, 4);
           }
         }
       }
     }
 
-    const pShips = this.ships.filter((s) => s.faction === this.playerFaction && s.dyingTimer <= 0);
-    const eShips = this.ships.filter((s) => s.faction === this.enemyFaction && s.dyingTimer <= 0);
-
-    const pBase = pShips.find((s) => UNITS[s.unitId].shipClass === 'base');
-    const eBase = eShips.find((s) => UNITS[s.unitId].shipClass === 'base');
+    let pShipCount = 0;
+    let eShipCount = 0;
+    let pHasCombatShip = false;
+    let eHasCombatShip = false;
+    let pHasBase = false;
+    let eHasBase = false;
+    let team0HasCombat = false;
+    let team1HasCombat = false;
+    const aliveCombatByFaction: Partial<Record<FactionId, boolean>> = {};
+    const aliveAnyByFaction: Partial<Record<FactionId, boolean>> = {};
+    for (let i = 0; i < this.ships.length; i++) {
+      const s = this.ships[i];
+      if (s.dyingTimer > 0) continue;
+      const def = UNITS[s.unitId];
+      aliveAnyByFaction[s.faction] = true;
+      const isCombat = !def.isStarfighter;
+      if (isCombat) {
+        aliveCombatByFaction[s.faction] = true;
+        if (this.teamByFaction[s.faction] === 0) team0HasCombat = true;
+        else if (this.teamByFaction[s.faction] === 1) team1HasCombat = true;
+      }
+      if (s.faction === this.playerFaction) {
+        pShipCount++;
+        if (isCombat) pHasCombatShip = true;
+        if (def.shipClass === 'base') pHasBase = true;
+      } else if (s.faction === this.enemyFaction) {
+        eShipCount++;
+        if (isCombat) eHasCombatShip = true;
+        if (def.shipClass === 'base') eHasBase = true;
+      }
+    }
 
     let nextWinner: FactionId | null = null;
-    if (this.isFourWay || (this.isThreeWay && this.thirdFaction)) {
-      const activeFactions = allFacs.filter(
-        (fac) =>
-          this.reinforcementReserves[fac].length > 0 ||
-          this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
-      );
-      if (activeFactions.length === 1) nextWinner = activeFactions[0];
-      else if (activeFactions.length === 0) {
-        const anyAlive = allFacs.find((fac) =>
-          this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0)
-        );
-        nextWinner = anyAlive ?? this.playerFaction;
+    if (this.isDominationMode && this.captureZones.length > 0) {
+      // Call of Duty Domination mode: first side/faction to reach the score limit wins
+      nextWinner = this.dominationWinnerFaction;
+    } else if (this.isFourWay || (this.isThreeWay && this.thirdFaction)) {
+      let activeCount = 0;
+      let lastActive: FactionId | null = null;
+      let firstAlive: FactionId | null = null;
+      for (let i = 0; i < allFacs.length; i++) {
+        const fac = allFacs[i];
+        if (!firstAlive && aliveAnyByFaction[fac]) firstAlive = fac;
+        if (this.reinforcementReserves[fac].length > 0 || aliveCombatByFaction[fac]) {
+          activeCount++;
+          lastActive = fac;
+        }
       }
+      if (activeCount === 1) nextWinner = lastActive;
+      else if (activeCount === 0) nextWinner = firstAlive ?? this.playerFaction;
     } else if (this.isTwoVTwoAlliance) {
-      const team0Alive = allFacs
-        .filter((fac) => this.teamByFaction[fac] === 0)
-        .some(
-          (fac) =>
-            this.reinforcementReserves[fac].length > 0 ||
-            this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
-        );
-      const team1Alive = allFacs
-        .filter((fac) => this.teamByFaction[fac] === 1)
-        .some(
-          (fac) =>
-            this.reinforcementReserves[fac].length > 0 ||
-            this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
-        );
+      let team0Alive = team0HasCombat;
+      let team1Alive = team1HasCombat;
+      if (!team0Alive || !team1Alive) {
+        for (let i = 0; i < allFacs.length; i++) {
+          const fac = allFacs[i];
+          if (this.reinforcementReserves[fac].length === 0) continue;
+          if (this.teamByFaction[fac] === 0) team0Alive = true;
+          else if (this.teamByFaction[fac] === 1) team1Alive = true;
+        }
+      }
       if (!team1Alive) nextWinner = this.playerFaction;
       else if (!team0Alive) nextWinner = this.enemyFaction;
     } else if (this.sectorId) {
       // Campaign battle ends when all enemy/player combat ships (including rear reserves) are gone
-      const pHasCombat =
-        this.reinforcementReserves[this.playerFaction].length > 0 ||
-        pShips.some((s) => !UNITS[s.unitId].isStarfighter);
-      const eHasCombat =
-        this.reinforcementReserves[this.enemyFaction].length > 0 ||
-        eShips.some((s) => !UNITS[s.unitId].isStarfighter);
+      const pHasCombat = this.reinforcementReserves[this.playerFaction].length > 0 || pHasCombatShip;
+      const eHasCombat = this.reinforcementReserves[this.enemyFaction].length > 0 || eHasCombatShip;
       if (!eHasCombat) nextWinner = this.playerFaction;
       else if (!pHasCombat) nextWinner = this.enemyFaction;
     } else {
-      // Skirmish ends when enemy base is destroyed (if bases are present) OR all enemy ships + reserves are gone
-      const pHasForces = pShips.length > 0 || this.reinforcementReserves[this.playerFaction].length > 0;
-      const eHasForces = eShips.length > 0 || this.reinforcementReserves[this.enemyFaction].length > 0;
-      if (!eHasForces || (pBase && !eBase)) nextWinner = this.playerFaction;
-      else if (!pHasForces || (eBase && !pBase)) nextWinner = this.enemyFaction;
+      // Skirmish (Capture Zones Off) ends when enemy base is destroyed OR all enemy ships + reserves are gone
+      const pHasForces = pShipCount > 0 || this.reinforcementReserves[this.playerFaction].length > 0;
+      const eHasForces = eShipCount > 0 || this.reinforcementReserves[this.enemyFaction].length > 0;
+      if (!eHasForces || (pHasBase && !eHasBase)) nextWinner = this.playerFaction;
+      else if (!pHasForces || (eHasBase && !pHasBase)) nextWinner = this.enemyFaction;
     }
 
     // Audio ping when Crossing the T activates
@@ -5102,7 +5510,7 @@ export class BattleSimulation {
           const heading = fac === this.playerFaction ? 0 : Math.PI;
           for (let i = 0; i < waveSize; i++) {
             const unitId = pool.shift()!;
-            if (this.getActiveWarshipCount(fac) >= MAX_ACTIVE_WARSHIPS_PER_SIDE) {
+            if (this.getActiveWarshipCount(fac) >= this.maxActiveWarshipsPerSide) {
               this.enqueueReserveShip(fac, { unitId });
             } else {
               this.spawnShip(unitId, fac, edgeX, WORLD_H / 2 + (i - 0.5) * 260, heading);
@@ -5335,6 +5743,14 @@ export class BattleSimulation {
       playerAdmiralId: this.playerAdmiralId,
       playerAdmiralIds: [...this.playerAdmiralIds],
       fallenAdmiralIds: [...this.fallenAdmiralIds],
+      ...(this.isDominationMode && this.captureZones.length > 0
+        ? {
+            dominationSummary: {
+              scoreLimit: this.dominationScoreLimit,
+              entries: this.getDominationHudState().entries,
+            },
+          }
+        : {}),
     };
   }
 }

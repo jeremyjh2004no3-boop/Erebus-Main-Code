@@ -41,6 +41,14 @@ export const MAX_COUNT_PER_UNIT = 10;
 export const MAX_LOADOUT_TYPES = 10;
 export const DEFAULT_SKIRMISH_CREDITS = 2400;
 export const SKIRMISH_CREDIT_OPTIONS = [750, 1500, 2400, 3600, 5000, 8000] as const;
+export type DominationScoreLimit = 100 | 200 | 300 | 400 | 500;
+export const DOMINATION_SCORE_OPTIONS: readonly DominationScoreLimit[] = [100, 200, 300, 400, 500] as const;
+export const DEFAULT_DOMINATION_SCORE_LIMIT: DominationScoreLimit = 200;
+
+export function normalizeDominationScoreLimit(raw?: number): DominationScoreLimit {
+  if (raw === 100 || raw === 200 || raw === 300 || raw === 400 || raw === 500) return raw;
+  return DEFAULT_DOMINATION_SCORE_LIMIT;
+}
 
 export function clampLoadout(unitIds: string[], faction: FactionId): string[] {
   const seen = new Set<string>();
@@ -262,8 +270,10 @@ export interface MultiSkirmishConfig {
   fourthFactionSlot?: SkirmishSlotConfig;
   /** Credits awarded to each faction at battle start for reinforcement warp-ins. */
   startingCredits?: number;
-  /** Toggle for the central capture zones in Skirmish mode. */
+  /** Toggle for the central capture zones (Domination mode) in Skirmish mode. */
   captureZonesEnabled?: boolean;
+  /** Target score limit (100/200/300/400/500) when Domination capture zones are active. */
+  dominationScoreLimit?: DominationScoreLimit;
 }
 
 const DEFAULT_ALLY_AVATARS: Record<FactionId, string[]> = {
@@ -410,6 +420,7 @@ export function createDefaultMultiSkirmishConfig(
     enemies,
     startingCredits: DEFAULT_SKIRMISH_CREDITS,
     captureZonesEnabled: true,
+    dominationScoreLimit: DEFAULT_DOMINATION_SCORE_LIMIT,
   };
 }
 
@@ -568,6 +579,7 @@ export function resizeMultiSkirmishConfig(
     fourthFactionSlot,
     startingCredits: prev.startingCredits ?? DEFAULT_SKIRMISH_CREDITS,
     captureZonesEnabled: prev.captureZonesEnabled ?? true,
+    dominationScoreLimit: normalizeDominationScoreLimit(prev.dominationScoreLimit),
   };
 }
 

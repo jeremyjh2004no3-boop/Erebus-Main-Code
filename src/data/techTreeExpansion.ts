@@ -198,6 +198,68 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       tier: 4, branch: 'command', prereqs: ['th_admiral_command'], creditCost: 820, alloyCost: 220, researchTime: 36,
       unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
     },
+
+    // --- MINOR DOCTRINE NODES (2 per branch) ---
+    {
+      id: 'th_minor_hull_1', faction: 'thanaric', name: 'Riveted Keel Plates',
+      description: 'Minor upgrade: +5% Armor on all warships.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 110, alloyCost: 20, researchTime: 9,
+      unlocksUnits: [], effect: { armorBonus: 0.05 },
+    },
+    {
+      id: 'th_minor_hull_2', faction: 'thanaric', name: 'Reinforced Bulkhead Ribs',
+      description: 'Minor upgrade: +6% Armor & +5% build speed.',
+      tier: 2, branch: 'hull', prereqs: ['th_minor_hull_1'], creditCost: 200, alloyCost: 42, researchTime: 13,
+      unlocksUnits: [], effect: { armorBonus: 0.06, buildSpeedBonus: 0.05 },
+    },
+    {
+      id: 'th_minor_ord_1', faction: 'thanaric', name: 'Hardened Shell Casings',
+      description: 'Minor upgrade: +4% Weapon damage.',
+      tier: 1, branch: 'ordnance', prereqs: [], creditCost: 115, alloyCost: 22, researchTime: 9,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.04 },
+    },
+    {
+      id: 'th_minor_ord_2', faction: 'thanaric', name: 'Quick-Load Breech Racks',
+      description: 'Minor upgrade: +5% Weapon damage & +4% wing speed.',
+      tier: 2, branch: 'ordnance', prereqs: ['th_minor_ord_1'], creditCost: 205, alloyCost: 44, researchTime: 13,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.05, fighterSpeedBonus: 0.04 },
+    },
+    {
+      id: 'th_minor_cmd_1', faction: 'thanaric', name: 'Signal Officer Drills',
+      description: 'Minor upgrade: +4 Fleet supply cap.',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 110, alloyCost: 18, researchTime: 9,
+      unlocksUnits: [], effect: { fleetCapBonus: 4 },
+    },
+    {
+      id: 'th_minor_cmd_2', faction: 'thanaric', name: 'Squadron Relay Discipline',
+      description: 'Minor upgrade: +6 Fleet supply cap & +5% sensor range.',
+      tier: 2, branch: 'command', prereqs: ['th_minor_cmd_1'], creditCost: 195, alloyCost: 40, researchTime: 12,
+      unlocksUnits: [], effect: { fleetCapBonus: 6, sensorBonus: 0.05 },
+    },
+    {
+      id: 'th_minor_log_1', faction: 'thanaric', name: 'Cargo Manifest Audit',
+      description: 'Minor upgrade: +900 Credit cap & +300 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['th_vault_protocols_1'], creditCost: 185, alloyCost: 35, researchTime: 12,
+      unlocksUnits: [], effect: { creditCapBonus: 900, alloyCapBonus: 300 },
+    },
+    {
+      id: 'th_minor_log_2', faction: 'thanaric', name: 'Salvage Crew Quotas',
+      description: 'Minor upgrade: -4% upkeep & +8% dock repair.',
+      tier: 3, branch: 'logistics', prereqs: ['th_minor_log_1'], creditCost: 290, alloyCost: 65, researchTime: 16,
+      unlocksUnits: [], effect: { upkeepReduction: 0.04, repairBonus: 0.08 },
+    },
+    {
+      id: 'th_minor_sys_1', faction: 'thanaric', name: 'Thermal Sensor Calibration',
+      description: 'Minor upgrade: +7% Sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['th_auspex_relays'], creditCost: 190, alloyCost: 36, researchTime: 12,
+      unlocksUnits: [], effect: { sensorBonus: 0.07 },
+    },
+    {
+      id: 'th_minor_sys_2', faction: 'thanaric', name: 'Capacitor Bleed Valves',
+      description: 'Minor upgrade: +6% Shield capacity.',
+      tier: 3, branch: 'systems', prereqs: ['th_minor_sys_1'], creditCost: 310, alloyCost: 70, researchTime: 16,
+      unlocksUnits: [], effect: { shieldBonus: 0.06 },
+    },
   ],
 
   vanati: [
@@ -392,6 +454,68 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       tier: 4, branch: 'command', prereqs: ['vx_admiral_command'], creditCost: 820, alloyCost: 220, researchTime: 36,
       unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
     },
+
+    // --- MINOR DOCTRINE NODES (2 per branch) ---
+    {
+      id: 'vx_minor_hull_1', faction: 'vanati', name: 'Composite Hull Seams',
+      description: 'Minor upgrade: +5% Armor on all vessels.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 110, alloyCost: 20, researchTime: 9,
+      unlocksUnits: [], effect: { armorBonus: 0.05 },
+    },
+    {
+      id: 'vx_minor_hull_2', faction: 'vanati', name: 'Prefab Bulkhead Modules',
+      description: 'Minor upgrade: +6% Build speed & +4% armor.',
+      tier: 2, branch: 'hull', prereqs: ['vx_minor_hull_1'], creditCost: 200, alloyCost: 42, researchTime: 13,
+      unlocksUnits: [], effect: { buildSpeedBonus: 0.06, armorBonus: 0.04 },
+    },
+    {
+      id: 'vx_minor_ord_1', faction: 'vanati', name: 'Wingman Telemetry Trim',
+      description: 'Minor upgrade: +5% Starfighter speed.',
+      tier: 1, branch: 'ordnance', prereqs: [], creditCost: 115, alloyCost: 22, researchTime: 9,
+      unlocksUnits: [], effect: { fighterSpeedBonus: 0.05 },
+    },
+    {
+      id: 'vx_minor_ord_2', faction: 'vanati', name: 'Micro-Missile Rack Tuning',
+      description: 'Minor upgrade: +5% Weapon damage.',
+      tier: 2, branch: 'ordnance', prereqs: ['vx_minor_ord_1'], creditCost: 205, alloyCost: 44, researchTime: 13,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.05 },
+    },
+    {
+      id: 'vx_minor_cmd_1', faction: 'vanati', name: 'Carrier Deck Crew Drills',
+      description: 'Minor upgrade: +4 Fleet supply cap.',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 110, alloyCost: 18, researchTime: 9,
+      unlocksUnits: [], effect: { fleetCapBonus: 4 },
+    },
+    {
+      id: 'vx_minor_cmd_2', faction: 'vanati', name: 'Auto-Launch Catapults',
+      description: 'Minor upgrade: +6 Fleet supply cap & +5% wing speed.',
+      tier: 2, branch: 'command', prereqs: ['vx_minor_cmd_1'], creditCost: 195, alloyCost: 40, researchTime: 12,
+      unlocksUnits: [], effect: { fleetCapBonus: 6, fighterSpeedBonus: 0.05 },
+    },
+    {
+      id: 'vx_minor_log_1', faction: 'vanati', name: 'Automated Pallet Sorting',
+      description: 'Minor upgrade: +950 Credit cap & +350 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['vx_treasury_net_1'], creditCost: 185, alloyCost: 35, researchTime: 12,
+      unlocksUnits: [], effect: { creditCapBonus: 950, alloyCapBonus: 350 },
+    },
+    {
+      id: 'vx_minor_log_2', faction: 'vanati', name: 'Drone Hull Patching',
+      description: 'Minor upgrade: -4% upkeep & +8% repair rate.',
+      tier: 3, branch: 'logistics', prereqs: ['vx_minor_log_1'], creditCost: 290, alloyCost: 65, researchTime: 16,
+      unlocksUnits: [], effect: { upkeepReduction: 0.04, repairBonus: 0.08 },
+    },
+    {
+      id: 'vx_minor_sys_1', faction: 'vanati', name: 'Optic Lens Polishing',
+      description: 'Minor upgrade: +8% Sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['vx_telemetry_grid'], creditCost: 190, alloyCost: 36, researchTime: 12,
+      unlocksUnits: [], effect: { sensorBonus: 0.08 },
+    },
+    {
+      id: 'vx_minor_sys_2', faction: 'vanati', name: 'Flux Shield Buffering',
+      description: 'Minor upgrade: +6% Shield capacity.',
+      tier: 3, branch: 'systems', prereqs: ['vx_minor_sys_1'], creditCost: 310, alloyCost: 70, researchTime: 16,
+      unlocksUnits: [], effect: { shieldBonus: 0.06 },
+    },
   ],
 
   xyntaria: [
@@ -576,6 +700,68 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       tier: 4, branch: 'command', prereqs: ['xy_admiral_command'], creditCost: 820, alloyCost: 220, researchTime: 36,
       unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
     },
+
+    // --- MINOR DOCTRINE NODES (2 per branch) ---
+    {
+      id: 'xy_minor_hull_1', faction: 'xyntaria', name: 'Tempered Hull Strakes',
+      description: 'Minor upgrade: +5% Armor across Federation hulls.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 110, alloyCost: 20, researchTime: 9,
+      unlocksUnits: [], effect: { armorBonus: 0.05 },
+    },
+    {
+      id: 'xy_minor_hull_2', faction: 'xyntaria', name: 'Standard Weld Specs',
+      description: 'Minor upgrade: +5% Build speed & +5% armor.',
+      tier: 2, branch: 'hull', prereqs: ['xy_minor_hull_1'], creditCost: 200, alloyCost: 42, researchTime: 13,
+      unlocksUnits: [], effect: { buildSpeedBonus: 0.05, armorBonus: 0.05 },
+    },
+    {
+      id: 'xy_minor_ord_1', faction: 'xyntaria', name: 'Guidance Gyro Trim',
+      description: 'Minor upgrade: +4% Weapon damage.',
+      tier: 1, branch: 'ordnance', prereqs: [], creditCost: 115, alloyCost: 22, researchTime: 9,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.04 },
+    },
+    {
+      id: 'xy_minor_ord_2', faction: 'xyntaria', name: 'Salvo Fire Cadence',
+      description: 'Minor upgrade: +5% Weapon damage & +4% wing speed.',
+      tier: 2, branch: 'ordnance', prereqs: ['xy_minor_ord_1'], creditCost: 205, alloyCost: 44, researchTime: 13,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.05, fighterSpeedBonus: 0.04 },
+    },
+    {
+      id: 'xy_minor_cmd_1', faction: 'xyntaria', name: 'Bridge Cross-Training',
+      description: 'Minor upgrade: +4 Fleet supply cap.',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 110, alloyCost: 18, researchTime: 9,
+      unlocksUnits: [], effect: { fleetCapBonus: 4 },
+    },
+    {
+      id: 'xy_minor_cmd_2', faction: 'xyntaria', name: 'Neural Link Calibration',
+      description: 'Minor upgrade: +6 Fleet supply cap & +5% sensor range.',
+      tier: 2, branch: 'command', prereqs: ['xy_minor_cmd_1'], creditCost: 195, alloyCost: 40, researchTime: 12,
+      unlocksUnits: [], effect: { fleetCapBonus: 6, sensorBonus: 0.05 },
+    },
+    {
+      id: 'xy_minor_log_1', faction: 'xyntaria', name: 'Depot Inventory Sync',
+      description: 'Minor upgrade: +900 Credit cap & +320 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['xy_reserve_depots_1'], creditCost: 185, alloyCost: 35, researchTime: 12,
+      unlocksUnits: [], effect: { creditCapBonus: 900, alloyCapBonus: 320 },
+    },
+    {
+      id: 'xy_minor_log_2', faction: 'xyntaria', name: 'Modular Spare Kits',
+      description: 'Minor upgrade: -4% upkeep & +8% dock repair.',
+      tier: 3, branch: 'logistics', prereqs: ['xy_minor_log_1'], creditCost: 290, alloyCost: 65, researchTime: 16,
+      unlocksUnits: [], effect: { upkeepReduction: 0.04, repairBonus: 0.08 },
+    },
+    {
+      id: 'xy_minor_sys_1', faction: 'xyntaria', name: 'Wideband Array Sweep',
+      description: 'Minor upgrade: +7% Sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['xy_longscan_optics'], creditCost: 190, alloyCost: 36, researchTime: 12,
+      unlocksUnits: [], effect: { sensorBonus: 0.07 },
+    },
+    {
+      id: 'xy_minor_sys_2', faction: 'xyntaria', name: 'Harmonic Shield Trim',
+      description: 'Minor upgrade: +6% Shield capacity.',
+      tier: 3, branch: 'systems', prereqs: ['xy_minor_sys_1'], creditCost: 310, alloyCost: 70, researchTime: 16,
+      unlocksUnits: [], effect: { shieldBonus: 0.06 },
+    },
   ],
 
   dronos: [
@@ -743,6 +929,68 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       description: 'Unlocks Rank 5 Asset-001 Command Nodes (64 Command Pts, elite fleet bonuses).',
       tier: 4, branch: 'command', prereqs: ['dr_admiral_command'], creditCost: 820, alloyCost: 220, researchTime: 36,
       unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
+    },
+
+    // --- MINOR DOCTRINE NODES (2 per branch) ---
+    {
+      id: 'dr_minor_hull_1', faction: 'dronos', name: 'Bolted Scrap Gussets',
+      description: 'Minor upgrade: +5% Armor on all industrial hulls.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 105, alloyCost: 20, researchTime: 9,
+      unlocksUnits: [], effect: { armorBonus: 0.05 },
+    },
+    {
+      id: 'dr_minor_hull_2', faction: 'dronos', name: 'Rapid Weld Jigs',
+      description: 'Minor upgrade: +6% Build speed & +4% armor.',
+      tier: 2, branch: 'hull', prereqs: ['dr_minor_hull_1'], creditCost: 195, alloyCost: 40, researchTime: 12,
+      unlocksUnits: [], effect: { buildSpeedBonus: 0.06, armorBonus: 0.04 },
+    },
+    {
+      id: 'dr_minor_ord_1', faction: 'dronos', name: 'Hot-Load Propellants',
+      description: 'Minor upgrade: +4% Weapon damage.',
+      tier: 1, branch: 'ordnance', prereqs: [], creditCost: 110, alloyCost: 22, researchTime: 9,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.04 },
+    },
+    {
+      id: 'dr_minor_ord_2', faction: 'dronos', name: 'Rail Coil Shims',
+      description: 'Minor upgrade: +5% Weapon damage & +4% wing speed.',
+      tier: 2, branch: 'ordnance', prereqs: ['dr_minor_ord_1'], creditCost: 200, alloyCost: 42, researchTime: 12,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.05, fighterSpeedBonus: 0.04 },
+    },
+    {
+      id: 'dr_minor_cmd_1', faction: 'dronos', name: 'Relay Node Sync',
+      description: 'Minor upgrade: +5 Fleet supply cap.',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 105, alloyCost: 18, researchTime: 9,
+      unlocksUnits: [], effect: { fleetCapBonus: 5 },
+    },
+    {
+      id: 'dr_minor_cmd_2', faction: 'dronos', name: 'Swarm Queue Routing',
+      description: 'Minor upgrade: +6 Fleet supply cap & +5% sensor range.',
+      tier: 2, branch: 'command', prereqs: ['dr_minor_cmd_1'], creditCost: 190, alloyCost: 38, researchTime: 12,
+      unlocksUnits: [], effect: { fleetCapBonus: 6, sensorBonus: 0.05 },
+    },
+    {
+      id: 'dr_minor_log_1', faction: 'dronos', name: 'Compressed Ore Hoppers',
+      description: 'Minor upgrade: +1,000 Credit cap & +400 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['dr_scrap_silos_1'], creditCost: 180, alloyCost: 34, researchTime: 12,
+      unlocksUnits: [], effect: { creditCapBonus: 1000, alloyCapBonus: 400 },
+    },
+    {
+      id: 'dr_minor_log_2', faction: 'dronos', name: 'Reclaimed Pipe Fittings',
+      description: 'Minor upgrade: -4% upkeep & +9% repair rate.',
+      tier: 3, branch: 'logistics', prereqs: ['dr_minor_log_1'], creditCost: 280, alloyCost: 62, researchTime: 15,
+      unlocksUnits: [], effect: { upkeepReduction: 0.04, repairBonus: 0.09 },
+    },
+    {
+      id: 'dr_minor_sys_1', faction: 'dronos', name: 'Hardened Ping Antennas',
+      description: 'Minor upgrade: +8% Sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['dr_diagnostic_ping'], creditCost: 185, alloyCost: 35, researchTime: 12,
+      unlocksUnits: [], effect: { sensorBonus: 0.08 },
+    },
+    {
+      id: 'dr_minor_sys_2', faction: 'dronos', name: 'Welded Arc Capacitors',
+      description: 'Minor upgrade: +6% Shield capacity.',
+      tier: 3, branch: 'systems', prereqs: ['dr_minor_sys_1'], creditCost: 300, alloyCost: 68, researchTime: 15,
+      unlocksUnits: [], effect: { shieldBonus: 0.06 },
     },
   ],
 };

@@ -1,10 +1,20 @@
-import { useEffect } from 'react';
-import { ShieldAlert, Swords, RotateCcw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Shield, Swords, RotateCcw, Crosshair } from 'lucide-react';
 import type { CampaignState, FactionId, FleetComposition } from '../data/types';
 import { FACTIONS } from '../data/factions';
 import { SECTOR_BY_ID } from '../data/galaxy';
 import { UNITS } from '../data/units';
+import { pickPortrait } from '../data/portraits';
 import { getAdmiralProfile, getFleetAdmiralIds } from '../engine/admirals';
+import {
+  BATTLE_SIZE_OPTIONS,
+  getDefenseStationGarrisonLabel,
+  getDefenseStationGarrisonUnits,
+  sanitizeBattleSize,
+  type BattleSizeOption,
+} from '../engine/garrison';
+import { loadGameSettings, patchGameSettings } from '../engine/gameSettings';
+import { getCachedShipThumbnail, subscribeShipThumbnail } from '../render3d/shipThumbnailCache';
 import { audio } from '../engine/audio';
 
 interface BattlePrepModalProps {
@@ -14,17 +24,33 @@ interface BattlePrepModalProps {
   onWithdraw: () => void;
 }
 
-function summarizeShips(ships: FleetComposition[]) {
-  const counts = new Map<string, { unitId: string; name: string; shipClass: string; count: number; threat: number }>();
+interface ForceRow {
+  unitId: string;
+  name: string;
+  shipClass: string;
+  count: number;
+  threat: number;
+  avgHull: number;
+  isGarrison?: boolean;
+}
+
+function summarizeForce(ships: FleetComposition[], garrisonUnitIds: string[] = []) {
+  const counts = new Map<string, ForceRow>();
   let totalThreat = 0;
+  let totalWarships = 0;
+
   for (const sc of ships) {
     const def = UNITS[sc.unitId];
     if (!def) continue;
     const hpW = 0.5 + 0.5 * Math.max(0, Math.min(1, sc.hullRatio));
     const thr = def.threatRating * hpW;
     totalThreat += thr;
+    if (!def.isStarfighter && def.shipClass !== 'base' && def.shipClass !== 'structure') {
+      totalWarships++;
+    }
     const prev = counts.get(sc.unitId);
     if (prev) {
+      prev.avgHull = (prev.avgHull * prev.count + sc.hullRatio) / (prev.count + 1);
       prev.count++;
       prev.threat += thr;
     } else {
@@ -34,42 +60,155 @@ function summarizeShips(ships: FleetComposition[]) {
         shipClass: def.shipClass,
         count: 1,
         threat: thr,
+        avgHull: sc.hullRatio,
       });
     }
   }
+
+  for (const gId of garrisonUnitIds) {
+    const def = UNITS[gId];
+    if (!def) continue;
+    const thr = def.threatRating;
+    totalThreat += thr;
+    if (!def.isStarfighter && def.shipClass !== 'base' && def.shipClass !== 'structure') {
+      totalWarships++;
+    }
+    const key = `${gId}__gar`;
+    const prev = counts.get(key);
+    if (prev) {
+      prev.count++;
+      prev.threat += thr;
+    } else {
+      counts.set(key, {
+        unitId: gId,
+        name: def.name,
+        shipClass: def.shipClass,
+        count: 1,
+        threat: thr,
+        avgHull: 1,
+        isGarrison: true,
+      });
+    }
+  }
+
   const order: Record<string, number> = {
-    capital: 0,
-    cruiser: 1,
-    frigate: 2,
-    corvette: 3,
-    fighter: 4,
-    interceptor: 5,
-    bomber: 6,
-    base: 7,
-    structure: 8,
+    base: 0,
+    structure: 1,
+    capital: 2,
+    cruiser: 3,
+    frigate: 4,
+    corvette: 5,
+    fighter: 6,
+    interceptor: 7,
+    bomber: 8,
   };
   return {
-    rows: Array.from(counts.values()).sort((a, b) => (order[a.shipClass] ?? 9) - (order[b.shipClass] ?? 9) || b.threat - a.threat),
-    totalShips: ships.length,
+    rows: Array.from(counts.values()).sort(
+      (a, b) => (order[a.shipClass] ?? 9) - (order[b.shipClass] ?? 9) || b.threat - a.threat
+    ),
+    totalShips: ships.length + garrisonUnitIds.length,
+    totalWarships,
     totalThreat: Math.round(totalThreat),
   };
 }
 
-function factionBarBg(f: FactionId): string {
-  if (f === 'thanaric') return 'bg-red-500';
-  if (f === 'xyntaria') return 'bg-emerald-500';
-  if (f === 'dronos') return 'bg-orange-500';
-  return 'bg-sky-500';
+function factionTheme(f: FactionId) {
+  if (f === 'thanaric') {
+    return {
+      text: 'text-amber-200',
+      border: 'border-amber-500/70',
+      ring: 'border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.45)]',
+      bar: 'bg-gradient-to-r from-red-700 via-red-500 to-amber-500',
+      banner: 'bg-red-950/60 border-amber-500/50',
+      accentHex: '#f59e0b',
+    };
+  }
+  if (f === 'xyntaria') {
+    return {
+      text: 'text-emerald-200',
+      border: 'border-emerald-500/70',
+      ring: 'border-emerald-400 shadow-[0_0_24px_rgba(52,211,153,0.4)]',
+      bar: 'bg-gradient-to-r from-emerald-800 via-emerald-500 to-teal-400',
+      banner: 'bg-emerald-950/60 border-emerald-500/50',
+      accentHex: '#34d399',
+    };
+  }
+  if (f === 'dronos') {
+    return {
+      text: 'text-orange-200',
+      border: 'border-orange-500/75',
+      ring: 'border-orange-400 shadow-[0_0_24px_rgba(249,115,22,0.5)]',
+      bar: 'bg-gradient-to-r from-orange-800 via-orange-500 to-amber-400',
+      banner: 'bg-orange-950/60 border-orange-500/50',
+      accentHex: '#f97316',
+    };
+  }
+  return {
+    text: 'text-sky-200',
+    border: 'border-sky-500/70',
+    ring: 'border-sky-400 shadow-[0_0_24px_rgba(56,189,248,0.45)]',
+    bar: 'bg-gradient-to-r from-sky-800 via-sky-500 to-cyan-300',
+    banner: 'bg-sky-950/60 border-sky-500/50',
+    accentHex: '#38bdf8',
+  };
 }
 
-function factionText(f: FactionId): string {
-  if (f === 'thanaric') return 'text-amber-300';
-  if (f === 'xyntaria') return 'text-emerald-300';
-  if (f === 'dronos') return 'text-orange-300';
-  return 'text-sky-300';
+function ShipUnitCard({ row, faction }: { row: ForceRow; faction: FactionId }) {
+  const [src, setSrc] = useState<string | null>(() => getCachedShipThumbnail(row.unitId));
+  useEffect(() => {
+    setSrc(getCachedShipThumbnail(row.unitId));
+    return subscribeShipThumbnail(row.unitId, (url) => setSrc(url), false);
+  }, [row.unitId]);
+
+  const theme = factionTheme(faction);
+  const hullPct = Math.max(8, Math.min(100, Math.round(row.avgHull * 100)));
+
+  return (
+    <div
+      className={`relative flex flex-col overflow-hidden bg-[#0a101d] border ${
+        row.isGarrison ? 'border-amber-400/70' : theme.border
+      } shadow-md`}
+      title={`${row.name} ×${row.count}${row.isGarrison ? ' (Planetary Garrison)' : ''}`}
+    >
+      <div className="relative h-14 sm:h-16 bg-[#050810] flex items-center justify-center overflow-hidden">
+        {src ? (
+          <img
+            src={src}
+            alt={row.name}
+            className="w-full h-full object-contain p-0.5"
+            draggable={false}
+          />
+        ) : (
+          <span className="text-[9px] font-mono-hud uppercase tracking-wider text-slate-500">
+            {row.shipClass.slice(0, 4)}
+          </span>
+        )}
+        <span className="absolute top-0.5 left-0.5 px-1 py-0.2 bg-black/80 text-[8px] font-mono-hud uppercase text-slate-300 leading-tight">
+          {row.isGarrison ? 'GAR' : row.shipClass.slice(0, 3)}
+        </span>
+        <span className="absolute bottom-0.5 right-0.5 px-1.5 py-0.2 bg-black/90 border border-slate-600/80 text-[10px] font-mono-hud font-bold text-amber-200 leading-tight">
+          ×{row.count}
+        </span>
+      </div>
+      <div className="px-1.5 py-1 bg-[#080d18] border-t border-slate-800">
+        <div className="text-[9.5px] font-semibold text-slate-100 truncate leading-tight">
+          {row.name}
+        </div>
+        <div className="mt-1 h-1 w-full bg-slate-900 overflow-hidden">
+          <div
+            className={`h-full ${hullPct > 60 ? 'bg-emerald-400' : hullPct > 30 ? 'bg-amber-400' : 'bg-red-500'}`}
+            style={{ width: `${hullPct}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw }: BattlePrepModalProps) {
+  const [battleSize, setBattleSize] = useState<BattleSizeOption>(() =>
+    sanitizeBattleSize(loadGameSettings().battleSize)
+  );
   const pf = campaign.playerFaction;
   const sec = campaign.sectors[sectorId];
   const secDef = SECTOR_BY_ID[sectorId];
@@ -92,28 +231,35 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [canWithdraw, onWithdraw]);
 
-  const playerFleet =
-    (isDeepSpace && campaign.pendingBattleFleetIds
-      ? campaign.fleets.find((f) => f.id === campaign.pendingBattleFleetIds![0])
-      : campaign.fleets.find((f) => f.faction === pf && f.sectorId === sectorId && !f.movingToSectorId)) ??
-    campaign.fleets.find((f) => f.faction === pf && f.id === campaign.selectedFleetId) ??
-    null;
+  const playerFleets =
+    isDeepSpace && campaign.pendingBattleFleetIds
+      ? campaign.fleets.filter((f) => f.id === campaign.pendingBattleFleetIds![0])
+      : campaign.fleets.filter((f) => f.faction === pf && f.sectorId === sectorId && !f.movingToSectorId);
 
-  const enemyFleet =
-    (isDeepSpace && campaign.pendingBattleFleetIds
-      ? campaign.fleets.find((f) => f.id === campaign.pendingBattleFleetIds![1])
-      : campaign.fleets.find((f) => f.faction !== pf && f.sectorId === sectorId && !f.movingToSectorId)) ??
-    null;
+  const enemyFleets =
+    isDeepSpace && campaign.pendingBattleFleetIds
+      ? campaign.fleets.filter((f) => f.id === campaign.pendingBattleFleetIds![1])
+      : campaign.fleets.filter((f) => f.faction !== pf && f.sectorId === sectorId && !f.movingToSectorId);
 
   const enemyFaction: FactionId =
     campaign.pendingBattleEnemyFaction ??
-    enemyFleet?.faction ??
+    enemyFleets[0]?.faction ??
     (sec?.owner && sec.owner !== pf ? sec.owner : pf === 'thanaric' ? 'vanati' : 'thanaric');
 
-  const playerSummary = summarizeShips(playerFleet?.ships ?? []);
-  const enemyShips: FleetComposition[] = [...(enemyFleet?.ships ?? [])];
-  if (!isDeepSpace && sec?.hasBase && sec.baseUnitId && sec.owner === enemyFaction) {
-    enemyShips.unshift({
+  const hasDefStation = !isDeepSpace && Boolean(sec?.structures.includes('defense_station'));
+  const defLevel = hasDefStation ? Math.max(1, sec?.defenseStationLevel ?? 1) : 0;
+
+  const playerGarrison = isDefensive && defLevel > 0 ? getDefenseStationGarrisonUnits(pf, defLevel) : [];
+  const enemyGarrison =
+    !isDeepSpace && sec?.owner === enemyFaction && defLevel > 0
+      ? getDefenseStationGarrisonUnits(enemyFaction, defLevel)
+      : [];
+
+  const playerShips: FleetComposition[] = playerFleets.flatMap((f) => f.ships);
+  const enemyShips: FleetComposition[] = enemyFleets.flatMap((f) => f.ships);
+
+  if (!isDeepSpace && sec?.hasBase && sec.baseUnitId) {
+    const baseComp: FleetComposition = {
       id: 'base',
       unitId: sec.baseUnitId,
       hullRatio: sec.baseHpRatio ?? 1,
@@ -121,177 +267,237 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
       shieldRatio: 1,
       subsystemEngine: 100,
       subsystemWeapon: 100,
-    });
+    };
+    if (sec.owner === pf) playerShips.unshift(baseComp);
+    else if (sec.owner === enemyFaction) enemyShips.unshift(baseComp);
   }
-  const enemySummary = summarizeShips(enemyShips);
+
+  const playerSummary = summarizeForce(playerShips, playerGarrison);
+  const enemySummary = summarizeForce(enemyShips, enemyGarrison);
+
+  const playerDeployed = Math.min(battleSize, playerSummary.totalWarships);
+  const playerReinforcing = Math.max(0, playerSummary.totalWarships - battleSize);
+  const enemyDeployed = Math.min(battleSize, enemySummary.totalWarships);
+  const enemyReinforcing = Math.max(0, enemySummary.totalWarships - battleSize);
 
   const totalPower = Math.max(1, playerSummary.totalThreat + enemySummary.totalThreat);
   const pPct = Math.max(5, Math.min(95, Math.round((playerSummary.totalThreat / totalPower) * 100)));
   const ePct = 100 - pPct;
 
-  const playerAdmNames = (playerFleet ? getFleetAdmiralIds(playerFleet) : [])
+  const playerAdms = Array.from(new Set(playerFleets.flatMap((f) => getFleetAdmiralIds(f))))
     .map((id) => getAdmiralProfile(id))
     .filter((a): a is NonNullable<typeof a> => Boolean(a));
-  const enemyAdmNames = (enemyFleet ? getFleetAdmiralIds(enemyFleet) : [])
+  const enemyAdms = Array.from(new Set(enemyFleets.flatMap((f) => getFleetAdmiralIds(f))))
     .map((id) => getAdmiralProfile(id))
     .filter((a): a is NonNullable<typeof a> => Boolean(a));
 
+  const hashRng = (seed: string) => {
+    let h = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+      h ^= seed.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const v = ((h >>> 0) % 10000) / 10000;
+    return () => v;
+  };
+  const pPortrait = pickPortrait(pf, 'command', hashRng(`${sectorId}_p_${playerAdms[0]?.id ?? 'cmd'}`));
+  const ePortrait = pickPortrait(enemyFaction, 'command', hashRng(`${sectorId}_e_${enemyAdms[0]?.id ?? 'cmd'}`));
+
+  const pTheme = factionTheme(pf);
+  const eTheme = factionTheme(enemyFaction);
   const title = campaign.pendingBattleName ?? secDef?.name ?? sectorId;
+
+  const handleSizeChange = (next: BattleSizeOption) => {
+    setBattleSize(next);
+    patchGameSettings({ battleSize: next });
+    audio.playUiClick(540);
+  };
 
   return (
     <div
       data-testid="battle-prep-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-2.5 sm:p-4"
+      className="fixed inset-0 z-40 flex flex-col justify-between overflow-hidden bg-[#050811]"
     >
-      <div className="w-full max-w-[780px] bg-[#070d18]/98 border border-amber-400/60 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
-        {/* Header */}
-        <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-800 bg-gradient-to-r from-[#1c1010]/90 via-[#0b1322]/90 to-[#0c1b2d]/90 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-[10px] font-mono-hud uppercase tracking-[0.18em] sm:tracking-[0.22em] text-amber-300/90 truncate">
-                {isThreeWay
-                  ? 'Three-Way Engagement · Expanded Arena'
-                  : isDeepSpace
-                    ? 'Deep-Space Intercept · Battle Prep'
-                    : 'Fleet Contact · Battle Preparation'}
-              </div>
-              <h2 className="text-base sm:text-xl font-bold uppercase tracking-wider text-slate-50 leading-tight truncate">
-                {title}
-              </h2>
+      {/* Dramatic orbital horizon backdrop */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `radial-gradient(circle at 50% 34%, hsla(${secDef?.planetHue ?? 205}, 62%, 28%, 0.42) 0%, rgba(5,8,17,0.78) 44%, rgba(4,6,12,0.97) 100%)`,
+        }}
+      />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[55%] bg-gradient-to-t from-black/95 via-[#060a14]/75 to-transparent" />
+
+      {/* Top Battle Header */}
+      <div className="relative z-10 flex items-center justify-between px-4 sm:px-8 pt-4 pb-2 border-b border-slate-700/60 bg-black/55">
+        <div className="flex items-center gap-3 min-w-0">
+          <Crosshair className="w-5 h-5 text-amber-400 shrink-0" />
+          <div className="min-w-0">
+            <div className="text-[10px] font-mono-hud uppercase tracking-[0.24em] text-amber-300/90">
+              {isThreeWay
+                ? 'Three-Way Engagement'
+                : isDeepSpace
+                  ? 'Deep-Space Intercept'
+                  : isDefensive
+                    ? 'Planetary Defense'
+                    : 'Planetary Assault'}
             </div>
-          </div>
-          <div className="text-right font-mono-hud text-[10px] text-slate-400 ml-auto">
-            <div>Auto-Resolve</div>
-            <div className="text-slate-300">Unlocks at 60s</div>
+            <h1 className="text-xl sm:text-2xl font-bold uppercase tracking-[0.14em] text-slate-50 leading-tight truncate">
+              {title}
+            </h1>
           </div>
         </div>
-
-        {/* Power Balance Bar */}
-        <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-slate-800/80 bg-[#050911]">
-          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs font-mono-hud uppercase tracking-wider mb-1.5">
-            <span className={`font-bold ${factionText(pf)}`}>
-              {FACTIONS[pf].shortName} · {playerSummary.totalShips} ships · {pPct}%
-            </span>
-            <span className={`font-bold ${factionText(enemyFaction)}`}>
-              {FACTIONS[enemyFaction].shortName} · {enemySummary.totalShips} ships · {ePct}%
-            </span>
-          </div>
-          <div className="h-3 w-full bg-slate-900 border border-slate-700 flex overflow-hidden">
-            <div className={`h-full transition-all ${factionBarBg(pf)}`} style={{ width: `${pPct}%` }} />
-            <div className={`h-full transition-all ${factionBarBg(enemyFaction)}`} style={{ width: `${ePct}%` }} />
-          </div>
-        </div>
-
-        {/* Fleet Manifests */}
-        <div className="flex-1 min-h-0 overflow-y-auto hud-scroll grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-800">
-          {/* Player Side */}
-          <div className="p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className={`text-xs font-bold uppercase tracking-wider ${factionText(pf)}`}>
-                {FACTIONS[pf].name}
-              </div>
-              <div className="text-[10px] font-mono-hud text-slate-400">
-                Power {playerSummary.totalThreat}
-              </div>
+        <div className="flex items-center gap-3 shrink-0">
+          {defLevel > 0 && (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 border border-amber-400/60 bg-amber-950/50 text-[10px] font-mono-hud uppercase tracking-wider text-amber-200">
+              <Shield className="w-3.5 h-3.5 text-amber-400" />
+              Garrison Lv {defLevel}/5 · {getDefenseStationGarrisonLabel(defLevel)}
             </div>
-            {playerAdmNames.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {playerAdmNames.map((a) => (
-                  <span
-                    key={a.id}
-                    className="px-2 py-0.5 text-[10px] font-mono-hud border bg-slate-900/90 text-slate-100"
-                    style={{ borderColor: a.accentColor }}
-                  >
-                    {a.name} · {a.rankLabel}
-                  </span>
-                ))}
+          )}
+          <label className="hidden sm:flex items-center gap-2 text-[10px] font-mono-hud uppercase tracking-wider text-slate-300">
+            Battle Size
+            <select
+              data-testid="battle-prep-size-select"
+              value={battleSize}
+              onChange={(e) => handleSizeChange(sanitizeBattleSize(Number(e.target.value)))}
+              className="bg-[#091120] border border-slate-600 text-slate-100 px-2 py-1 text-xs font-mono-hud cursor-pointer focus:outline-none focus:border-amber-400"
+            >
+              {BATTLE_SIZE_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}v{opt} ({opt * 2} total)
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      {/* Central Battlefield Flanking Admiral Portraits (Total War style) */}
+      <div className="relative z-10 flex-1 flex items-center justify-between px-4 sm:px-14 min-h-0">
+        {/* Player Admiral Medallion */}
+        <div className="flex flex-col items-center gap-2">
+          <div className={`w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 overflow-hidden bg-slate-900 ${pTheme.ring}`}>
+            <img
+              src={pPortrait.src}
+              alt={playerAdms[0]?.name ?? FACTIONS[pf].name}
+              className="w-full h-full object-cover object-top"
+            />
+          </div>
+          <div className="text-center">
+            <div className={`text-xs sm:text-sm font-bold uppercase tracking-wider ${pTheme.text}`}>
+              {FACTIONS[pf].name}
+            </div>
+            <div className="text-[10px] font-mono-hud text-slate-300">
+              {playerAdms[0] ? `${playerAdms[0].name} · ${playerAdms[0].rankLabel}` : 'Fleet Commander'}
+            </div>
+            {playerAdms.length > 1 && (
+              <div className="text-[9px] font-mono-hud text-amber-300/90">
+                +{playerAdms.length - 1} supporting admiral{playerAdms.length > 2 ? 's' : ''}
               </div>
             )}
-            <div className="space-y-1">
-              {playerSummary.rows.length === 0 ? (
-                <div className="text-xs text-slate-500 py-3">Garrison / Vanguard detachment</div>
-              ) : (
-                playerSummary.rows.map((r) => (
-                  <div
-                    key={r.unitId}
-                    className="flex items-center justify-between px-2.5 py-1.5 bg-slate-900/60 border border-slate-800/80 text-xs"
-                  >
-                    <div className="truncate">
-                      <span className="font-mono-hud text-[9px] uppercase text-slate-400 mr-2">{r.shipClass}</span>
-                      <span className="text-slate-100 font-medium">{r.name}</span>
-                    </div>
-                    <span className="font-mono-hud font-bold text-slate-200 ml-2">×{r.count}</span>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* Enemy Side */}
-          <div className="p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className={`text-xs font-bold uppercase tracking-wider ${factionText(enemyFaction)}`}>
-                {FACTIONS[enemyFaction].name}
-              </div>
-              <div className="text-[10px] font-mono-hud text-slate-400">
-                Power {enemySummary.totalThreat}
-              </div>
-            </div>
-            {enemyAdmNames.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {enemyAdmNames.map((a) => (
-                  <span
-                    key={a.id}
-                    className="px-2 py-0.5 text-[10px] font-mono-hud border bg-slate-900/90 text-slate-100"
-                    style={{ borderColor: a.accentColor }}
-                  >
-                    {a.name} · {a.rankLabel}
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="space-y-1">
-              {enemySummary.rows.length === 0 ? (
-                <div className="text-xs text-slate-500 py-3">Hostile planetary patrol</div>
-              ) : (
-                enemySummary.rows.map((r) => (
-                  <div
-                    key={r.unitId}
-                    className="flex items-center justify-between px-2.5 py-1.5 bg-slate-900/60 border border-slate-800/80 text-xs"
-                  >
-                    <div className="truncate">
-                      <span className="font-mono-hud text-[9px] uppercase text-slate-400 mr-2">{r.shipClass}</span>
-                      <span className="text-slate-100 font-medium">{r.name}</span>
-                    </div>
-                    <span className="font-mono-hud font-bold text-slate-200 ml-2">×{r.count}</span>
-                  </div>
-                ))
-              )}
-            </div>
           </div>
         </div>
 
-        {/* Actions */}
-        <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 border-t border-slate-800 bg-[#050911] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
-          <div className="text-[11px] text-slate-400">
-            Deploy tanks forward, keep Command Ships &amp; Carriers rear, and commit wings to combat or recon.
+        {/* Center VS Crest */}
+        <div className="hidden md:flex flex-col items-center text-center max-w-md px-6">
+          <div className="w-16 h-16 rounded-full border-2 border-amber-400/70 bg-black/70 flex items-center justify-center shadow-[0_0_32px_rgba(245,158,11,0.3)] mb-3">
+            <Swords className="w-7 h-7 text-amber-300" />
           </div>
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {canWithdraw && (
-              <button
-                type="button"
-                data-testid="battle-prep-withdraw-btn"
-                onClick={() => {
-                  audio.playUiClick(420);
-                  onWithdraw();
-                }}
-                className="hud-btn px-3.5 sm:px-4 py-2.5 sm:py-2 text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+          <div className="text-xs font-mono-hud uppercase tracking-[0.22em] text-slate-300 mb-1">
+            Balance of Power
+          </div>
+          <div className="w-64 h-3.5 bg-slate-900 border border-amber-400/50 flex overflow-hidden shadow-inner">
+            <div className={`h-full transition-all duration-300 ${pTheme.bar}`} style={{ width: `${pPct}%` }} />
+            <div className={`h-full transition-all duration-300 ${eTheme.bar}`} style={{ width: `${ePct}%` }} />
+          </div>
+          <div className="w-64 flex justify-between mt-1 text-[11px] font-mono-hud">
+            <span className={pTheme.text}>{pPct}% · {playerSummary.totalThreat} PWR</span>
+            <span className={eTheme.text}>{enemySummary.totalThreat} PWR · {ePct}%</span>
+          </div>
+          <p className="mt-3 text-[11px] text-slate-400 leading-snug">
+            {secDef?.description ?? 'Commit your line ships forward, protect command vessels, and exploit flank arcs.'}
+          </p>
+        </div>
+
+        {/* Enemy Admiral Medallion */}
+        <div className="flex flex-col items-center gap-2">
+          <div className={`w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 overflow-hidden bg-slate-900 ${eTheme.ring}`}>
+            <img
+              src={ePortrait.src}
+              alt={enemyAdms[0]?.name ?? FACTIONS[enemyFaction].name}
+              className="w-full h-full object-cover object-top"
+            />
+          </div>
+          <div className="text-center">
+            <div className={`text-xs sm:text-sm font-bold uppercase tracking-wider ${eTheme.text}`}>
+              {FACTIONS[enemyFaction].name}
+            </div>
+            <div className="text-[10px] font-mono-hud text-slate-300">
+              {enemyAdms[0] ? `${enemyAdms[0].name} · ${enemyAdms[0].rankLabel}` : 'Enemy Commander'}
+            </div>
+            {enemyGarrison.length > 0 && (
+              <div className="text-[9px] font-mono-hud text-amber-300/90">
+                Includes Lv {defLevel} Garrison ({enemyGarrison.length} hulls)
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Total War Deployment Deck: Your Forces | Center Actions | Enemy Forces */}
+      <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[1fr_280px_1fr] gap-2.5 px-3 sm:px-6 pb-3 sm:pb-5 max-h-[44dvh]">
+        {/* Your Forces Card Grid */}
+        <div className={`flex flex-col border ${pTheme.border} bg-[#060b16]/95 overflow-hidden`}>
+          <div className={`flex items-center justify-between px-3 py-1.5 border-b ${pTheme.banner}`}>
+            <span className={`text-xs font-bold uppercase tracking-wider ${pTheme.text}`}>
+              Your Forces
+            </span>
+            <span className="text-[10px] font-mono-hud text-slate-200">
+              Deployed {playerDeployed} · Reinforcing {playerReinforcing}
+            </span>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-2 grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-1.5 content-start">
+            {playerSummary.rows.length === 0 ? (
+              <div className="col-span-full text-xs text-slate-500 text-center py-4">
+                Local garrison &amp; vanguard detachment
+              </div>
+            ) : (
+              playerSummary.rows.map((r) => (
+                <ShipUnitCard key={`${r.unitId}_${r.isGarrison ? 'g' : 'f'}`} row={r} faction={pf} />
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Center Command Box */}
+        <div className="flex flex-col justify-between gap-2.5 border border-amber-400/60 bg-[#080e1a]/95 p-3">
+          <div className="space-y-2 text-center">
+            <div className="text-[10px] font-mono-hud uppercase tracking-[0.2em] text-amber-300">
+              Battle Deployment
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-mono-hud text-slate-300 border-y border-slate-800 py-1.5">
+              <span>{playerSummary.totalShips} hulls</span>
+              <span className="text-amber-300 font-bold">{battleSize}v{battleSize} Cap</span>
+              <span>{enemySummary.totalShips} hulls</span>
+            </div>
+            <div className="sm:hidden">
+              <select
+                value={battleSize}
+                onChange={(e) => handleSizeChange(sanitizeBattleSize(Number(e.target.value)))}
+                className="w-full bg-[#091120] border border-slate-600 text-slate-100 px-2 py-1 text-xs font-mono-hud"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Withdraw
-              </button>
-            )}
+                {BATTLE_SIZE_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    Battle Size: {opt} per side ({opt * 2} total)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="text-[10px] text-slate-400 leading-snug">
+              Auto-resolve unlocks after 60s of combat. Excess ships arrive from rear reserves.
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
             <button
               type="button"
               data-testid="battle-prep-enter-btn"
@@ -300,11 +506,48 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
                 audio.playOrderConfirm();
                 onEnterBattle();
               }}
-              className="flex-1 sm:flex-initial justify-center px-5 sm:px-6 py-2.5 sm:py-2 text-xs font-bold uppercase tracking-[0.14em] bg-amber-500/25 border border-amber-400 text-amber-100 hover:bg-amber-500/40 flex items-center gap-2 cursor-pointer"
+              className="w-full py-2.5 px-4 text-xs font-bold uppercase tracking-[0.16em] bg-amber-500/30 border border-amber-400 text-amber-50 hover:bg-amber-500/45 flex items-center justify-center gap-2 cursor-pointer"
             >
               <Swords className="w-4 h-4" />
               Enter Battle
             </button>
+            {canWithdraw && (
+              <button
+                type="button"
+                data-testid="battle-prep-withdraw-btn"
+                onClick={() => {
+                  audio.playUiClick(420);
+                  onWithdraw();
+                }}
+                className="hud-btn w-full py-2 px-4 text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Withdraw
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Enemy Forces Card Grid */}
+        <div className={`flex flex-col border ${eTheme.border} bg-[#060b16]/95 overflow-hidden`}>
+          <div className={`flex items-center justify-between px-3 py-1.5 border-b ${eTheme.banner}`}>
+            <span className={`text-xs font-bold uppercase tracking-wider ${eTheme.text}`}>
+              Enemy Forces
+            </span>
+            <span className="text-[10px] font-mono-hud text-slate-200">
+              Deployed {enemyDeployed} · Reinforcing {enemyReinforcing}
+            </span>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-2 grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-1.5 content-start">
+            {enemySummary.rows.length === 0 ? (
+              <div className="col-span-full text-xs text-slate-500 text-center py-4">
+                Hostile orbital defense detachment
+              </div>
+            ) : (
+              enemySummary.rows.map((r) => (
+                <ShipUnitCard key={`${r.unitId}_${r.isGarrison ? 'g' : 'f'}`} row={r} faction={enemyFaction} />
+              ))
+            )}
           </div>
         </div>
       </div>
