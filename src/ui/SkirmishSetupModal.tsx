@@ -218,6 +218,14 @@ export function SkirmishSetupView({
     third: '',
     fourth: '',
   });
+  const [addShipsOpen, setAddShipsOpen] = useState<Record<SlotKey, boolean>>({
+    ally0: false,
+    ally1: false,
+    enemy0: false,
+    enemy1: false,
+    third: false,
+    fourth: false,
+  });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -557,13 +565,16 @@ export function SkirmishSetupView({
     const activeShips = roster.filter((u) => (counts[u.id] ?? 0) > 0);
     const q = searchQuery[key].trim().toLowerCase();
     const clsFilter = classFilter[key];
-    const availableShips = roster.filter((u) => {
+    const isStrikeCraft = (cls: ShipClass) => cls === 'fighter' || cls === 'interceptor' || cls === 'bomber';
+    const addableRoster = roster.filter((u) => !isStrikeCraft(u.shipClass));
+    const availableShips = addableRoster.filter((u) => {
       if ((counts[u.id] ?? 0) > 0) return false;
       if (clsFilter !== 'all' && u.shipClass !== clsFilter) return false;
       if (q && !u.name.toLowerCase().includes(q)) return false;
       return true;
     });
-    const availableClasses = Array.from(new Set(roster.map((u) => u.shipClass)));
+    const availableClasses = Array.from(new Set(addableRoster.map((u) => u.shipClass)));
+    const isAddOpen = addShipsOpen[key];
     const totals = computeSkirmishFleetTotals(slot.fleet);
     const leader = findPortrait(fac, slot.avatarId);
     const loadoutFull = activeShips.length >= MAX_LOADOUT_TYPES;
@@ -679,7 +690,7 @@ export function SkirmishSetupView({
 
           {activeShips.length === 0 ? (
             <div className="px-3 py-5 text-center text-[11px] text-slate-400 border-b border-slate-800/60">
-              No ships yet. Pick a <span className="text-slate-200 font-semibold">Fleet Style</span> or add ships below.
+              No ships yet. Pick a <span className="text-slate-200 font-semibold">Fleet Style</span> or click <span className="text-slate-200 font-semibold">+ Add Ships</span>.
             </div>
           ) : (
             <div className="divide-y divide-slate-800/65 border-b border-slate-800">
@@ -726,84 +737,105 @@ export function SkirmishSetupView({
             </div>
           )}
 
-          {/* Add More Ships Section */}
-          <div className="px-3 py-1.5 border-b border-slate-800/70 bg-[#050911] space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[9.5px] uppercase tracking-wider font-semibold text-slate-300">
-                Add Ships
+          {/* Collapsible Add More Ships Toggle & Section */}
+          <div className="border-b border-slate-800/70 bg-[#050911]">
+            <button
+              type="button"
+              data-testid={`skirmish-toggle-add-ships-${key}`}
+              aria-expanded={isAddOpen}
+              onClick={() => {
+                audio.playUiClick();
+                setAddShipsOpen((prev) => ({ ...prev, [key]: !prev[key] }));
+              }}
+              className="w-full px-3 py-2 flex items-center justify-between gap-2 text-[10px] font-mono-hud uppercase tracking-wider text-slate-200 hover:bg-slate-900/70 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                <span className={theme.accentText}>{isAddOpen ? '−' : '+'}</span>
+                <span>{isAddOpen ? 'Hide Add Ships' : 'Add Ships'}</span>
               </span>
-              {loadoutFull && (
+              {loadoutFull ? (
                 <span className="text-[9.5px] text-amber-300">Full ({MAX_LOADOUT_TYPES})</span>
+              ) : (
+                <span className="text-[9.5px] text-slate-500">
+                  {availableShips.length} available
+                </span>
               )}
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="text"
-                value={searchQuery[key]}
-                onChange={(e) => setSearchQuery((prev) => ({ ...prev, [key]: e.target.value }))}
-                placeholder="Search..."
-                aria-label={`Search ${title} ships`}
-                className="w-full px-1.5 py-1 text-[10.5px] bg-[#080f1d] border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
-              />
-              <select
-                aria-label={`Filter ${title} ship class`}
-                value={clsFilter}
-                onChange={(e) =>
-                  setClassFilter((prev) => ({ ...prev, [key]: e.target.value as 'all' | ShipClass }))
-                }
-                className="w-full px-1.5 py-1 text-[10.5px] bg-[#080f1d] border border-slate-700 text-slate-200 focus:outline-none focus:border-sky-400 cursor-pointer"
-              >
-                <option value="all">All Classes</option>
-                {availableClasses.map((cls) => (
-                  <option key={cls} value={cls}>
-                    {CLASS_NAMES[cls]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+            </button>
 
-          <div className="divide-y divide-slate-800/50">
-            {availableShips.length === 0 ? (
-              <div className="px-3 py-3 text-center text-[10.5px] text-slate-500">
-                No matching ships.
-              </div>
-            ) : (
-              availableShips.map((unit) => (
-                <div
-                  key={unit.id}
-                  className="flex items-center justify-between gap-2 px-3 py-1 bg-[#060a12]/70 hover:bg-slate-900/60"
-                >
-                  <div className="w-7 h-7 bg-[#050911] border border-slate-800/90 flex items-center justify-center shrink-0">
-                    <ShipClassDecal unit={unit} size={18} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] text-slate-200 truncate">{unit.name}</div>
-                    <div className="text-[9.5px] text-slate-500 font-mono-hud truncate">
-                      {CLASS_NAMES[unit.shipClass]} · {unit.cost} cr
-                    </div>
-                  </div>
+            {isAddOpen && (
+              <div className="px-3 pb-2 space-y-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={searchQuery[key]}
+                    onChange={(e) => setSearchQuery((prev) => ({ ...prev, [key]: e.target.value }))}
+                    placeholder="Search..."
+                    aria-label={`Search ${title} ships`}
+                    className="w-full px-1.5 py-1 text-[10.5px] bg-[#080f1d] border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+                  />
                   <select
-                    aria-label={`Add ${unit.name}`}
-                    disabled={loadoutFull}
-                    value={0}
-                    onChange={(e) => {
-                      audio.playUiClick(680);
-                      setUnitCount(key, unit.id, Number(e.target.value));
-                    }}
-                    className="px-1.5 py-0.5 text-[10.5px] font-mono-hud bg-[#080f1d] border border-slate-700 text-slate-300 focus:outline-none focus:border-sky-400 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0"
+                    aria-label={`Filter ${title} ship class`}
+                    value={clsFilter}
+                    onChange={(e) =>
+                      setClassFilter((prev) => ({ ...prev, [key]: e.target.value as 'all' | ShipClass }))
+                    }
+                    className="w-full px-1.5 py-1 text-[10.5px] bg-[#080f1d] border border-slate-700 text-slate-200 focus:outline-none focus:border-sky-400 cursor-pointer"
                   >
-                    <option value={0}>Add…</option>
-                    {Array.from({ length: MAX_COUNT_PER_UNIT }).map((_, idx) => (
-                      <option key={idx + 1} value={idx + 1}>
-                        ×{idx + 1}
+                    <option value="all">All Classes</option>
+                    {availableClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {CLASS_NAMES[cls]}
                       </option>
                     ))}
                   </select>
                 </div>
-              ))
+              </div>
             )}
           </div>
+
+          {isAddOpen && (
+            <div className="divide-y divide-slate-800/50">
+              {availableShips.length === 0 ? (
+                <div className="px-3 py-3 text-center text-[10.5px] text-slate-500">
+                  No matching ships.
+                </div>
+              ) : (
+                availableShips.map((unit) => (
+                  <div
+                    key={unit.id}
+                    className="flex items-center justify-between gap-2 px-3 py-1 bg-[#060a12]/70 hover:bg-slate-900/60"
+                  >
+                    <div className="w-7 h-7 bg-[#050911] border border-slate-800/90 flex items-center justify-center shrink-0">
+                      <ShipClassDecal unit={unit} size={18} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] text-slate-200 truncate">{unit.name}</div>
+                      <div className="text-[9.5px] text-slate-500 font-mono-hud truncate">
+                        {CLASS_NAMES[unit.shipClass]} · {unit.cost} cr
+                      </div>
+                    </div>
+                    <select
+                      aria-label={`Add ${unit.name}`}
+                      disabled={loadoutFull}
+                      value={0}
+                      onChange={(e) => {
+                        audio.playUiClick(680);
+                        setUnitCount(key, unit.id, Number(e.target.value));
+                      }}
+                      className="px-1.5 py-0.5 text-[10.5px] font-mono-hud bg-[#080f1d] border border-slate-700 text-slate-300 focus:outline-none focus:border-sky-400 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0"
+                    >
+                      <option value={0}>Add…</option>
+                      {Array.from({ length: MAX_COUNT_PER_UNIT }).map((_, idx) => (
+                        <option key={idx + 1} value={idx + 1}>
+                          ×{idx + 1}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
       </section>
     );

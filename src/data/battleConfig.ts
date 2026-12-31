@@ -125,6 +125,9 @@ export const BATTLE_CONFIG = {
   autoResolveRatio: 1.35,
   autoResolveMinElapsedSec: 60,
 
+  /** Galactic Conquest timed assault/defense objective (20 minutes). */
+  campaignTimeLimitSec: 20 * 60,
+
   /** Planetary Siege (strategic map time in seconds). */
   siege: {
     neutralCaptureTime: 18, // brief hold, no siege for neutral planets

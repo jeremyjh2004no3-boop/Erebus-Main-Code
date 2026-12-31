@@ -20,8 +20,10 @@ import {
   combineFleetsInSector,
   createInitialCampaign,
   createStandingFleet,
+  recruitAdmiral,
   upgradeDefenseStation,
 } from './campaign';
+import { BattleSimulation } from './simulation';
 import { calculateFactionIncomeBreakdown } from './rules';
 import { BATTLE_CONFIG } from '../data/battleConfig';
 import { getAdmiralUnlockTech, getFactionAdmirals } from './admirals';
@@ -204,4 +206,54 @@ test('anti-snowball applies overextension upkeep and AI parity income boost', ()
   const baseAiGross = calculateFactionIncomeBreakdown(baseState, 'thanaric').grossCredits;
   const parityAiGross = calculateFactionIncomeBreakdown(bigState, 'thanaric').grossCredits;
   assert.ok(parityAiGross > baseAiGross, 'Trailing AI factions should receive comeback parity income');
+});
+
+test('createStandingFleet waives military_academy when faction has no active fleets remaining', () => {
+  const state = createInitialCampaign('vanati', 'normal');
+  state.credits.vanati = 20000;
+  const secId = 'vanati_prime';
+  state.sectors[secId].structures = state.sectors[secId].structures.filter((s) => s !== 'military_academy');
+  // Wipe all active Vanati fleets
+  state.fleets = state.fleets.filter((f) => f.faction !== 'vanati');
+
+  const freeAdm = getFactionAdmirals('vanati').find((a) => a.rankTier === 1)!;
+  const created = createStandingFleet(state, 'vanati', secId, [freeAdm.id], 'Recovery Fleet');
+  assert.equal(created.error, null);
+  assert.ok(created.fleetId);
+});
+
+test('recruitAdmiral attaches directly into targetFleetId without creating a separate fleet', () => {
+  const state = createInitialCampaign('thanaric', 'normal');
+  state.credits.thanaric = 20000;
+  const secId = 'thanaric_prime';
+  const fleet = state.fleets.find((f) => f.faction === 'thanaric' && f.sectorId === secId)!;
+  const beforeFleetCount = state.fleets.length;
+  const beforeAdmCount = fleet.admiralIds?.length ?? (fleet.admiralId ? 1 : 0);
+  const freeAdm = getFactionAdmirals('thanaric').find(
+    (a) => a.rankTier === 1 && !(fleet.admiralIds ?? []).includes(a.id)
+  )!;
+
+  const res = recruitAdmiral(state, 'thanaric', freeAdm.id, secId, fleet.id);
+  assert.equal(res.error, null);
+  assert.equal(res.fleetId, fleet.id);
+  assert.equal(state.fleets.length, beforeFleetCount, 'Should not spawn a separate fleet when attaching to targetFleetId');
+  assert.equal(fleet.admiralIds?.length, beforeAdmCount + 1);
+  assert.ok(fleet.ships.some((s) => s.admiralId === freeAdm.id));
+});
+
+test('Galactic Conquest battle awards victory to defender after 20-minute timer expires', () => {
+  const sim = new BattleSimulation({
+    playerFaction: 'thanaric',
+    enemyFaction: 'vanati',
+    difficulty: 'normal',
+    sectorId: 'aurelia',
+    attackerFaction: 'thanaric',
+    defenderFaction: 'vanati',
+    battleTimeLimitSec: BATTLE_CONFIG.campaignTimeLimitSec,
+  });
+  sim.spawnShip('sentinel', 'thanaric', 1000, 1200, 0);
+  sim.spawnShip('wasp', 'vanati', 5000, 1200, Math.PI);
+  sim.elapsed = BATTLE_CONFIG.campaignTimeLimitSec + 1;
+  for (let i = 0; i < 12; i++) sim.step(0.05);
+  assert.equal(sim.winner, 'vanati', 'Defender should win when 20-minute timer expires');
 });

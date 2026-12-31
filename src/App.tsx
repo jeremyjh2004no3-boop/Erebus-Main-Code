@@ -632,6 +632,10 @@ export default function App() {
       selectedUnitGroups,
       activeUnitGroups,
       selectedAdmiralIds: Array.from(selectedAdmiralSet),
+      isCampaignBattle,
+      attackerFaction: sim.attackerFaction,
+      defenderFaction: sim.defenderFaction,
+      battleTimeLimitSec: sim.battleTimeLimitSec,
     });
   }, []);
 
@@ -2037,7 +2041,7 @@ export default function App() {
       setBattleOver(false);
       setHasSave(true);
       setCampaignWinner(c.winner);
-      runSceneTransition('Erebus Star System', 'galaxy', () => {
+      const emitOutcome = () => {
         syncBodyState('galaxy', false, Boolean(c.winner));
         setCampaignTick((t) => t + 1);
         if (summary && summary.winner === c.playerFaction) {
@@ -2047,7 +2051,12 @@ export default function App() {
         } else if (summary) {
           emitComms('enemy_campaign_taunt', c.playerFaction, undefined, sim.enemyFaction);
         }
-      });
+      };
+      if (screen === 'galaxy') {
+        emitOutcome();
+      } else {
+        runSceneTransition('Erebus Star System', 'galaxy', emitOutcome);
+      }
     } else {
       campaignBattleContextRef.current = null;
       startSkirmish(faction, difficulty, lastSkirmishConfigRef.current ?? undefined);
@@ -2176,6 +2185,28 @@ export default function App() {
             const targetSector = battlePrepSectorId;
             setBattlePrepSectorId(null);
             launchCampaignBattle(targetSector);
+          }}
+          onAutoResolve={() => {
+            const targetSector = battlePrepSectorId;
+            const c = campaignRef.current;
+            if (!c) return;
+            if (c.pendingBattleKind === 'three_way') return;
+            const isDeepSpace = c.pendingBattleKind === 'deep_space' && Boolean(c.pendingBattleFleetIds);
+            const sim = isDeepSpace && c.pendingBattleFleetIds
+              ? buildDeepSpaceBattle(
+                  c,
+                  c.pendingBattleFleetIds[0],
+                  c.pendingBattleFleetIds[1],
+                  c.pendingBattleName ?? 'Deep Space Intercept',
+                )
+              : buildBattleForSector(c, targetSector, gameSettingsRef.current.battleSize);
+            const win = sim.autoResolve();
+            if (!win) return;
+            campaignBattleContextRef.current = { sectorId: targetSector };
+            simRef.current = sim;
+            setBattlePrepSectorId(null);
+            setBattleOver(true);
+            syncBodyState('galaxy', false, true);
           }}
           onWithdraw={() => {
             const c = campaignRef.current;
@@ -2622,7 +2653,7 @@ export default function App() {
       />
 
       {/* Battle Over Modal */}
-      {screen === 'battle' && simSummary && (
+      {(screen === 'battle' || (screen === 'galaxy' && battleOver)) && simSummary && (
         <GameOverModal
           winner={simSummary.winner}
           playerFaction={faction}

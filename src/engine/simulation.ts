@@ -549,6 +549,9 @@ export class BattleSimulation {
   public enemyFormation: FormationType = 'line_of_battle';
   public crossingTActive = false;
   public battleKind: BattleKind = 'skirmish';
+  public attackerFaction: FactionId | null = null;
+  public defenderFaction: FactionId | null = null;
+  public battleTimeLimitSec: number | null = null;
   public reinforcementWaveCount: Record<FactionId, number> = makeFactionRecord(() => 0);
   public reinforcementTimer: number = BATTLE_CONFIG.reinforcements.waveIntervalSec;
   public reinforcementPool: Record<FactionId, string[]> = makeFactionRecord(() => []);
@@ -675,6 +678,9 @@ export class BattleSimulation {
     playerAdmiralIds?: string[];
     enemyAdmiralIds?: string[];
     maxActiveWarshipsPerSide?: number;
+    attackerFaction?: FactionId | null;
+    defenderFaction?: FactionId | null;
+    battleTimeLimitSec?: number | null;
   }) {
     this.maxActiveWarshipsPerSide =
       options.maxActiveWarshipsPerSide && Number.isFinite(options.maxActiveWarshipsPerSide)
@@ -711,6 +717,12 @@ export class BattleSimulation {
     this.nebulaTint = options.nebulaTint ?? 'rgba(56, 130, 185, 0.16)';
     this.isDemo = options.isDemo ?? false;
     this.isDeepSpace = options.isDeepSpace ?? false;
+    this.attackerFaction = options.attackerFaction ?? null;
+    this.defenderFaction = options.defenderFaction ?? null;
+    this.battleTimeLimitSec =
+      options.battleTimeLimitSec && Number.isFinite(options.battleTimeLimitSec) && options.battleTimeLimitSec > 0
+        ? options.battleTimeLimitSec
+        : null;
     this.playerAdmiralIds = Array.from(
       new Set([
         ...(options.playerAdmiralIds ?? []),
@@ -5476,12 +5488,16 @@ export class BattleSimulation {
       }
       if (!team1Alive) nextWinner = this.playerFaction;
       else if (!team0Alive) nextWinner = this.enemyFaction;
-    } else if (this.sectorId) {
-      // Campaign battle ends when all enemy/player combat ships (including rear reserves) are gone
+    } else if (this.sectorId || this.battleTimeLimitSec !== null) {
+      // Campaign battle ends when all enemy/player combat ships (including rear reserves) are gone,
+      // OR when the 20-minute timer expires (defender holds position and wins).
       const pHasCombat = this.reinforcementReserves[this.playerFaction].length > 0 || pHasCombatShip;
       const eHasCombat = this.reinforcementReserves[this.enemyFaction].length > 0 || eHasCombatShip;
       if (!eHasCombat) nextWinner = this.playerFaction;
       else if (!pHasCombat) nextWinner = this.enemyFaction;
+      else if (this.battleTimeLimitSec !== null && this.defenderFaction && this.elapsed >= this.battleTimeLimitSec) {
+        nextWinner = this.defenderFaction;
+      }
     } else {
       // Skirmish (Capture Zones Off) ends when enemy base is destroyed OR all enemy ships + reserves are gone
       const pHasForces = pShipCount > 0 || this.reinforcementReserves[this.playerFaction].length > 0;
@@ -5542,6 +5558,13 @@ export class BattleSimulation {
       const hpWeight = 0.5 + 0.5 * (s.hull / Math.max(1, s.maxHull));
       power += def.threatRating * hpWeight;
     }
+    const reserves = this.reinforcementReserves[faction] ?? [];
+    for (const r of reserves) {
+      const def = UNITS[r.unitId];
+      if (!def) continue;
+      const hpWeight = 0.5 + 0.5 * Math.max(0, Math.min(1, r.hullRatio ?? 1));
+      power += def.threatRating * hpWeight;
+    }
     return power;
   }
 
@@ -5595,6 +5618,40 @@ export class BattleSimulation {
       }
       kept.push(s);
     }
+
+    // Account for losing & winning rear reserve queues during auto-resolve
+    const lostReserves = this.reinforcementReserves[loseFaction] ?? [];
+    for (const r of lostReserves) {
+      const def = UNITS[r.unitId];
+      if (!def) continue;
+      if (!def.isStarfighter) {
+        this.shipsLost[loseFaction]++;
+        this.recordCasualty(r.unitId, loseFaction, def.shipClass);
+        this.damageDealtByFaction[winFaction] += Math.round(def.maxHull + def.maxArmor + def.maxShield);
+      }
+      this.shipsDestroyed[winFaction]++;
+    }
+    this.reinforcementReserves[loseFaction] = [];
+
+    const winReserves = this.reinforcementReserves[winFaction] ?? [];
+    const keptWinReserves: ReserveShipEntry[] = [];
+    for (const r of winReserves) {
+      const def = UNITS[r.unitId];
+      if (!def) continue;
+      if (!def.isStarfighter && Math.random() > survivalFactor + 0.2) {
+        this.shipsLost[winFaction]++;
+        this.shipsDestroyed[loseFaction]++;
+        this.recordCasualty(r.unitId, winFaction, def.shipClass);
+        this.damageDealtByFaction[loseFaction] += Math.round(def.maxHull + def.maxArmor + def.maxShield);
+        continue;
+      }
+      keptWinReserves.push({
+        ...r,
+        hullRatio: Math.max(0.45, (r.hullRatio ?? 1) * Math.min(1, survivalFactor + 0.12)),
+      });
+    }
+    this.reinforcementReserves[winFaction] = keptWinReserves;
+
     // Credit proportional combat damage to surviving winning warships if auto-resolved early
     if (survivingWinners.length > 0 && survivingWinners.every((w) => w.damageDealt < 1)) {
       const poolDmg = Math.max(0, this.damageDealtByFaction[winFaction]);

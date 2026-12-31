@@ -243,7 +243,7 @@ export function GalaxyView({
   const [previewDestId, setPreviewDestId] = useState<string | null>(null);
   const [splitShipIds, setSplitShipIds] = useState<Record<string, boolean>>({});
   const [showSplitList, setShowSplitList] = useState(false);
-  const [fleetDockTab, setFleetDockTab] = useState<'commands' | 'admirals'>('commands');
+  const [selectedAdmiralId, setSelectedAdmiralId] = useState<string | null>(null);
   const [showRecruitModal, setShowRecruitModal] = useState(false);
   const [showCreateFleetModal, setShowCreateFleetModal] = useState(false);
   const [cfSectorId, setCfSectorId] = useState<string>('');
@@ -340,7 +340,7 @@ export function GalaxyView({
     setTargetingFleetId(null);
     setPreviewDestId(null);
     setShowSplitList(false);
-    setFleetDockTab('commands');
+    setSelectedAdmiralId(null);
     setShowRecruitModal(false);
     if (fleetId) {
       const flt = campaign.fleets.find((f) => f.id === fleetId);
@@ -629,6 +629,22 @@ export function GalaxyView({
         if (eBadge) {
           eBadge.style.display = l.enemyShips > 0 ? 'inline-block' : 'none';
           eBadge.textContent = `${l.enemyShips}`;
+          if (l.enemyFaction === 'thanaric') {
+            eBadge.style.backgroundColor = '#b8322a';
+            eBadge.style.borderColor = 'rgba(252,165,165,0.92)';
+          } else if (l.enemyFaction === 'xyntaria') {
+            eBadge.style.backgroundColor = '#166534';
+            eBadge.style.borderColor = 'rgba(134,239,172,0.92)';
+          } else if (l.enemyFaction === 'dronos') {
+            eBadge.style.backgroundColor = '#ea580c';
+            eBadge.style.borderColor = 'rgba(253,186,116,0.92)';
+          } else if (l.enemyFaction === 'vanati') {
+            eBadge.style.backgroundColor = '#0284c7';
+            eBadge.style.borderColor = 'rgba(125,211,252,0.92)';
+          } else {
+            eBadge.style.backgroundColor = '#475569';
+            eBadge.style.borderColor = 'rgba(203,213,225,0.85)';
+          }
         }
         const warnEl = node.querySelector('[data-lbl-warn]') as HTMLElement | null;
         if (warnEl) {
@@ -1004,9 +1020,7 @@ export function GalaxyView({
                   <span
                     data-lbl-e=""
                     style={{ display: 'none' }}
-                    className={`px-1 py-px text-[10px] font-mono-hud font-bold text-white border border-red-300/90 ${
-                      pf === 'thanaric' ? 'bg-[#0284c7]' : 'bg-[#b8322a]'
-                    }`}
+                    className="px-1 py-px text-[10px] font-mono-hud font-bold text-white border"
                   />
                   <span
                     data-lbl-warn=""
@@ -1425,29 +1439,8 @@ export function GalaxyView({
                   </div>
                 </div>
 
-                {/* Compact Dock Sub-Tabs + Close */}
+                {/* Close */}
                 <div className="flex items-center gap-1 shrink-0 ml-auto">
-                  {(['commands', 'admirals'] as const).map((tabKey) => {
-                    const label =
-                      tabKey === 'commands' ? 'Orders' : `Admirals (${fleetAdmirals.length})`;
-                    return (
-                      <button
-                        key={tabKey}
-                        type="button"
-                        onClick={() => {
-                          audio.playUiClick(580);
-                          setFleetDockTab(tabKey);
-                        }}
-                        className={`px-2 py-1 text-[9.5px] font-mono-hud uppercase tracking-wider border cursor-pointer ${
-                          fleetDockTab === tabKey
-                            ? 'border-sky-400 bg-sky-500/20 text-sky-100 font-semibold'
-                            : 'border-slate-700/80 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
                   <button
                     type="button"
                     aria-label="Deselect fleet"
@@ -1455,28 +1448,29 @@ export function GalaxyView({
                       audio.playUiClick();
                       selectFleet(null);
                     }}
-                    className="hud-btn p-1 cursor-pointer ml-0.5"
+                    className="hud-btn p-1 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              {/* Tab 1: Admiral Portraits (Main emphasized left) + Secondary Admirals + Unit Thumbnail Cards + Actions */}
-              {fleetDockTab === 'commands' && (
-                <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-2">
-                  {/* Visual Roster Strip: Main Admiral (larger) -> Secondary Admirals -> Ship Unit Cards */}
-                  <div className="flex items-end gap-2 overflow-x-auto hud-scroll pb-1">
-                    {/* Main Fleet Admiral (far left, noticeably larger for emphasis) */}
+              {/* Fleet Roster: Admiral Portraits + Inline Add Slot + Unit Thumbnail Cards + Actions */}
+              <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-2">
+                {/* Visual Roster Strip: Main Admiral (larger) -> Secondary Admirals -> Add Admiral Slot -> Ship Unit Cards */}
+                <div className="flex items-end gap-2 overflow-x-auto hud-scroll pb-1">
+                  {/* Main Fleet Admiral (far left, noticeably larger for emphasis) */}
                     {mainAdmiral ? (
                       <button
                         type="button"
                         onClick={() => {
                           audio.playUiClick(580);
-                          setFleetDockTab('admirals');
+                          setSelectedAdmiralId((prev) => (prev === mainAdmiral.id ? null : mainAdmiral.id));
                         }}
                         title={`Main Admiral: ${mainAdmiral.name} (${mainAdmiral.rankLabel}) · Cap +${mainAdmiral.maxCommandPoints} · Morale +${mainAdmiral.moraleBonus}`}
-                        className="relative w-[70px] h-[86px] shrink-0 border-2 bg-slate-950 overflow-hidden cursor-pointer group"
+                        className={`relative w-[70px] h-[86px] shrink-0 bg-slate-950 overflow-hidden cursor-pointer group ${
+                          selectedAdmiralId === mainAdmiral.id ? 'border-2 ring-1 ring-amber-300/70' : 'border-2'
+                        }`}
                         style={{ borderColor: mainAdmiral.accentColor }}
                       >
                         <img
@@ -1497,22 +1491,17 @@ export function GalaxyView({
                           </div>
                         </div>
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          audio.playUiClick(580);
-                          setFleetDockTab('admirals');
-                        }}
-                        title="No Admiral attached to this fleet"
-                        className="w-[70px] h-[86px] shrink-0 border border-dashed border-amber-500/50 bg-slate-950/70 flex flex-col items-center justify-center gap-1 px-1 text-center cursor-pointer hover:border-amber-300"
+                    ) : !canRecruitHere ? (
+                      <div
+                        title="No Admiral attached to this fleet. Move to a friendly Base or Military Academy to employ one."
+                        className="w-[70px] h-[86px] shrink-0 border border-dashed border-amber-500/40 bg-slate-950/60 flex flex-col items-center justify-center gap-1 px-1 text-center"
                       >
-                        <UserPlus className="w-4 h-4 text-amber-300/75" />
-                        <span className="text-[8px] font-mono-hud uppercase tracking-wider text-amber-200/80 leading-tight">
+                        <UserPlus className="w-4 h-4 text-amber-300/45" />
+                        <span className="text-[8px] font-mono-hud uppercase tracking-wider text-amber-200/60 leading-tight">
                           No Adm
                         </span>
-                      </button>
-                    )}
+                      </div>
+                    ) : null}
 
                     {/* Secondary Admirals (slightly smaller than Main Admiral) */}
                     {secondaryAdmirals.map((adm) => (
@@ -1521,10 +1510,12 @@ export function GalaxyView({
                         type="button"
                         onClick={() => {
                           audio.playUiClick(580);
-                          setFleetDockTab('admirals');
+                          setSelectedAdmiralId((prev) => (prev === adm.id ? null : adm.id));
                         }}
                         title={`Secondary Admiral: ${adm.name} (${adm.rankLabel}) · Cap +${adm.maxCommandPoints} · Morale +${adm.moraleBonus}`}
-                        className="relative w-[52px] h-[64px] shrink-0 border bg-slate-950 overflow-hidden cursor-pointer group"
+                        className={`relative w-[52px] h-[64px] shrink-0 border bg-slate-950 overflow-hidden cursor-pointer group ${
+                          selectedAdmiralId === adm.id ? 'ring-1 ring-amber-300/80' : ''
+                        }`}
                         style={{ borderColor: adm.accentColor }}
                       >
                         <img
@@ -1540,6 +1531,28 @@ export function GalaxyView({
                         </div>
                       </button>
                     ))}
+
+                    {/* Inline Add Admiral Slot (shown right of active admiral(s) when a slot is open) */}
+                    {canRecruitHere && fleetAdmirals.length < MAX_ADMIRALS_PER_FLEET && (
+                      <button
+                        type="button"
+                        data-testid="toggle-admiral-picker-btn"
+                        aria-label="Add Admiral"
+                        onClick={() => {
+                          audio.playUiClick();
+                          setShowRecruitModal(true);
+                        }}
+                        title={`Add Admiral (${fleetAdmirals.length}/${MAX_ADMIRALS_PER_FLEET} slots filled)`}
+                        className={`${
+                          mainAdmiral ? 'w-[52px] h-[64px]' : 'w-[70px] h-[86px]'
+                        } shrink-0 border border-dashed border-amber-400/70 bg-amber-950/30 hover:bg-amber-900/45 hover:border-amber-300 flex flex-col items-center justify-center gap-1 px-1 text-center cursor-pointer transition-colors`}
+                      >
+                        <UserPlus className={`${mainAdmiral ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-amber-300`} />
+                        <span className="text-[7.5px] font-mono-hud uppercase tracking-wider text-amber-200 leading-tight">
+                          Add Adm
+                        </span>
+                      </button>
+                    )}
 
                     {/* Vertical Hairline Divider between Command Officers and Ship Cards */}
                     <div className="self-stretch w-px bg-slate-700/80 my-1 shrink-0" />
@@ -1839,65 +1852,35 @@ export function GalaxyView({
                       </div>
                     </div>
                   )}
-                </div>
-              )}
-
-              {/* Tab 2: Attached Admirals & Splitting */}
-              {fleetDockTab === 'admirals' && (
-                <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono-hud uppercase tracking-wider text-slate-400">
-                      Admirals ({fleetAdmirals.length}/{MAX_ADMIRALS_PER_FLEET})
-                    </span>
-                    {canRecruitHere && (
-                      <button
-                        type="button"
-                        data-testid="toggle-admiral-picker-btn"
-                        onClick={() => {
-                          audio.playUiClick();
-                          setShowRecruitModal(true);
-                        }}
-                        className="px-2 py-0.5 text-[10px] uppercase tracking-wider border border-amber-400/70 bg-amber-950/40 hover:bg-amber-900/60 text-amber-200 flex items-center gap-1 cursor-pointer shrink-0"
-                      >
-                        <UserPlus className="w-3 h-3" />
-                        Recruit Admiral
-                      </button>
-                    )}
-                  </div>
-                  {fleetAdmirals.length === 0 ? (
-                    <div className="text-[11px] text-amber-300/90">
-                      No Admiral attached · Command cap is 0 until combined or employed.
-                    </div>
-                  ) : (
-                    <div className="space-y-1 max-h-28 overflow-y-auto hud-scroll pr-0.5">
-                      {fleetAdmirals.map((adm) => (
-                        <div
-                          key={adm.id}
-                          className="flex items-center justify-between gap-2 p-1 border border-slate-800 bg-slate-900/70"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <img
-                              src={adm.src}
-                              alt={adm.name}
-                              className="w-7 h-7 object-cover object-top border shrink-0 bg-slate-950"
-                              style={{ borderColor: adm.accentColor }}
-                            />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-[11px] font-semibold text-slate-100 truncate">{adm.name}</span>
-                                <span className="text-[9px] font-mono-hud uppercase shrink-0" style={{ color: adm.accentColor }}>
-                                  {adm.rankLabel}
-                                </span>
-                              </div>
-                              <div className="text-[9px] font-mono-hud text-emerald-300/90 truncate">
-                                Cap +{adm.maxCommandPoints} · Morale +{adm.moraleBonus}
-                              </div>
+                  {selectedAdmiralId && (() => {
+                    const focusedAdm = fleetAdmirals.find((a) => a.id === selectedAdmiralId);
+                    if (!focusedAdm) return null;
+                    return (
+                      <div className="flex items-center justify-between gap-2 px-2 py-1 border border-slate-700/80 bg-slate-900/80">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <img
+                            src={focusedAdm.src}
+                            alt={focusedAdm.name}
+                            className="w-6 h-6 object-cover object-top border shrink-0 bg-slate-950"
+                            style={{ borderColor: focusedAdm.accentColor }}
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11px] font-semibold text-slate-100 truncate">{focusedAdm.name}</span>
+                              <span className="text-[9px] font-mono-hud uppercase shrink-0" style={{ color: focusedAdm.accentColor }}>
+                                {focusedAdm.rankLabel}
+                              </span>
+                            </div>
+                            <div className="text-[9px] font-mono-hud text-emerald-300/90 truncate">
+                              Cap +{focusedAdm.maxCommandPoints} · Morale +{focusedAdm.moraleBonus}
                             </div>
                           </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
                           {!isDelegated && fleetAdmirals.length >= 2 && !selectedFleet.movingToSectorId && (
                             <button
                               type="button"
-                              data-testid={`split-admiral-${adm.id}`}
+                              data-testid={`split-admiral-${focusedAdm.id}`}
                               onClick={() => {
                                 const pickedShipIds = Object.entries(splitShipIds)
                                   .filter(([, checked]) => checked)
@@ -1905,28 +1888,36 @@ export function GalaxyView({
                                 const res = splitAdmiralFromFleet(
                                   campaign,
                                   selectedFleet.id,
-                                  adm.id,
+                                  focusedAdm.id,
                                   showSplitList ? pickedShipIds : []
                                 );
                                 if (res.error) notify(res.error);
                                 else {
                                   audio.playOrderConfirm();
                                   saveCampaignToStorage(campaign);
-                                  notify(`${adm.name} detached with their Command Ship.`);
+                                  setSelectedAdmiralId(null);
+                                  notify(`${focusedAdm.name} detached with their Command Ship.`);
                                 }
                                 onCampaignChange();
                               }}
-                              className="px-2 py-0.5 text-[9.5px] uppercase tracking-wider border border-sky-500/60 bg-sky-950/50 hover:bg-sky-900/70 text-sky-200 cursor-pointer shrink-0"
+                              className="px-2 py-0.5 text-[9.5px] uppercase tracking-wider border border-sky-500/60 bg-sky-950/50 hover:bg-sky-900/70 text-sky-200 cursor-pointer"
                             >
                               Split
                             </button>
                           )}
+                          <button
+                            type="button"
+                            aria-label="Close admiral details"
+                            onClick={() => setSelectedAdmiralId(null)}
+                            className="p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+                      </div>
+                    );
+                  })()}
+              </div>
             </div>
             );
           })()}
@@ -1940,7 +1931,15 @@ export function GalaxyView({
                 const academyPlanets = Object.values(campaign.sectors).filter(
                   (s) => s.owner === pf && s.structures.includes('military_academy')
                 );
-                setCfSectorId(academyPlanets[0]?.id ?? '');
+                const hasActiveFleet = campaign.fleets.some(
+                  (f) => f.faction === pf && f.ships.length > 0
+                );
+                const fallbackPlanets = hasActiveFleet
+                  ? []
+                  : Object.values(campaign.sectors)
+                      .filter((s) => s.owner === pf)
+                      .sort((a, b) => Number(b.hasBase) - Number(a.hasBase));
+                setCfSectorId(academyPlanets[0]?.id ?? fallbackPlanets[0]?.id ?? '');
                 setCfSelectedAdms([]);
                 setCfName('');
                 setShowCreateFleetModal(true);
@@ -2241,62 +2240,7 @@ export function GalaxyView({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-[10px] font-mono-hud uppercase tracking-wider text-slate-400">
                       <span>Bays {capSlots.used}/{capSlots.max} · Spd {Math.round(prodMult * 100)}%</span>
-                      {canRecruitAdmiralsHere && stationedAdmiralFleetsHere.length > 0 && (
-                        <button
-                          type="button"
-                          data-testid="ships-tab-recruit-admiral-btn"
-                          onClick={() => {
-                            audio.playUiClick();
-                            setShowRecruitModal(true);
-                          }}
-                          className="px-1.5 py-0.5 border border-slate-700 bg-slate-900/80 hover:border-amber-400/70 text-amber-200 flex items-center gap-1 cursor-pointer shrink-0"
-                        >
-                          <UserPlus className="w-3 h-3" />
-                          <span>Admiral</span>
-                        </button>
-                      )}
                     </div>
-                    {stationedAdmiralFleetsHere.length === 0 ? (
-                      <div className="p-2 border border-amber-500/50 bg-amber-950/35 text-amber-200 text-[10.5px] flex items-center justify-between gap-2">
-                        <span className="leading-snug">
-                          {playerFleetsHere.some((f) => getFleetAdmiralIds(f).length > 0 && f.delegated)
-                            ? 'Stationed fleet is on Auto AI. Pause AI or recruit an Admiral.'
-                            : canRecruitAdmiralsHere
-                              ? 'Employ an Admiral here to command new ships.'
-                              : 'Requires a Military Academy to recruit Admirals.'}
-                        </span>
-                        {canRecruitAdmiralsHere ? (
-                          <button
-                            type="button"
-                            data-testid="ships-tab-recruit-admiral-btn"
-                            onClick={() => {
-                              audio.playUiClick();
-                              setShowRecruitModal(true);
-                            }}
-                            className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider border border-amber-400 bg-amber-900/60 hover:bg-amber-800/70 text-amber-100 flex items-center gap-1 cursor-pointer shrink-0"
-                          >
-                            <UserPlus className="w-3 h-3" />
-                            Employ
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            data-testid="ships-tab-open-structures-btn"
-                            onClick={() => {
-                              audio.playUiClick();
-                              setBuildTab('structures');
-                            }}
-                            className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider border border-slate-500 bg-slate-900/70 hover:border-amber-400/70 text-slate-200 cursor-pointer shrink-0"
-                          >
-                            Structures
-                          </button>
-                        )}
-                      </div>
-                    ) : !canRecruitAdmiralsHere ? (
-                      <div className="px-2 py-1 text-[10px] text-slate-400 border border-slate-800 bg-slate-950/50 text-center">
-                        Build a Military Academy to employ more Admirals here.
-                      </div>
-                    ) : null}
                   </div>
                 )}
 
@@ -2763,6 +2707,13 @@ export function GalaxyView({
             const activeUnlocked = isAdmiralRoleUnlocked(pf, admiralRoleFilter, completedTechs);
             const unlockTech = getAdmiralUnlockTech(pf, admiralRoleFilter);
             const rankOfficers = allFactionAdms.filter((a) => a.role === admiralRoleFilter);
+            const attachTargetFleet =
+              selectedFleet &&
+              !selectedFleet.movingToSectorId &&
+              selectedFleet.sectorId === recruitSectorId &&
+              getFleetAdmiralIds(selectedFleet).length < MAX_ADMIRALS_PER_FLEET
+                ? selectedFleet
+                : null;
 
             return (
               <div
@@ -2776,7 +2727,9 @@ export function GalaxyView({
                       Commission Admiral · {recruitSecDef?.name ?? recruitSectorId}
                     </h2>
                     <p className="text-[11px] text-slate-400">
-                      Each Admiral spawns with a Command Ship, projects fleet morale, and adds their own Command Point limit.
+                      {attachTargetFleet
+                        ? `Attaches directly to ${attachTargetFleet.name ?? 'selected fleet'} (${getFleetAdmiralIds(attachTargetFleet).length}/${MAX_ADMIRALS_PER_FLEET} Admirals) with their Command Ship.`
+                        : 'Each Admiral spawns with a Command Ship, projects fleet morale, and adds their own Command Point limit.'}
                     </p>
                   </div>
                   <div className="flex items-center gap-3 ml-auto">
@@ -2915,12 +2868,22 @@ export function GalaxyView({
                               disabled={disabled}
                               data-testid={`recruit-btn-${adm.id}`}
                               onClick={() => {
-                                const res = recruitAdmiral(campaign, pf, adm.id, recruitSectorId);
+                                const res = recruitAdmiral(
+                                  campaign,
+                                  pf,
+                                  adm.id,
+                                  recruitSectorId,
+                                  attachTargetFleet?.id ?? null
+                                );
                                 if (res.error) notify(res.error);
                                 else {
                                   audio.playOrderConfirm();
                                   saveCampaignToStorage(campaign);
-                                  notify(`${adm.name} commissioned with Command Ship!`);
+                                  notify(
+                                    attachTargetFleet
+                                      ? `${adm.name} assigned directly to ${attachTargetFleet.name ?? 'selected fleet'}!`
+                                      : `${adm.name} commissioned with Command Ship!`
+                                  );
                                   setShowRecruitModal(false);
                                 }
                                 onCampaignChange();
@@ -3055,11 +3018,18 @@ export function GalaxyView({
         </div>
       )}
 
-      {/* Create Standing Fleet Modal (Requires Military Academy, 1-5 Admirals) */}
+      {/* Create Standing Fleet Modal (Requires Military Academy unless no active fleet remains, 1-5 Admirals) */}
       {showCreateFleetModal && (() => {
         const academySectors = Object.values(campaign.sectors).filter(
           (s) => s.owner === pf && s.structures.includes('military_academy')
         );
+        const hasActiveFleet = campaign.fleets.some((f) => f.faction === pf && f.ships.length > 0);
+        const emergencyWaived = !hasActiveFleet && academySectors.length === 0;
+        const spawnSectors = emergencyWaived
+          ? Object.values(campaign.sectors)
+              .filter((s) => s.owner === pf)
+              .sort((a, b) => Number(b.hasBase) - Number(a.hasBase))
+          : academySectors;
         const hiredSet = new Set(campaign.hiredAdmirals?.[pf] ?? []);
         const assignedSet = new Set(
           campaign.fleets
@@ -3081,7 +3051,7 @@ export function GalaxyView({
           return sum + (p?.hireCost ?? 0);
         }, 0);
         const canSubmit =
-          academySectors.length > 0 &&
+          spawnSectors.length > 0 &&
           Boolean(cfSectorId) &&
           cfSelectedAdms.length >= 1 &&
           cfSelectedAdms.length <= MAX_ADMIRALS_PER_FLEET &&
@@ -3104,7 +3074,7 @@ export function GalaxyView({
                     Create Standing Fleet
                   </h2>
                   <p className="text-[10.5px] text-slate-400">
-                    Assign up to {MAX_ADMIRALS_PER_FLEET} Admirals &amp; spawn at a planet with a Military Academy. Standing fleets cannot freely merge with other fleets.
+                    Assign up to {MAX_ADMIRALS_PER_FLEET} Admirals &amp; spawn at a planet with a Military Academy{emergencyWaived ? ' (waived while no active fleet remains)' : ''}. Standing fleets cannot freely merge with other fleets.
                   </p>
                 </div>
                 <button
@@ -3134,9 +3104,16 @@ export function GalaxyView({
 
                 <div>
                   <label className="block text-[10px] font-mono-hud uppercase tracking-wider text-slate-400 mb-1">
-                    Spawn Planet (Military Academy Required)
+                    {emergencyWaived
+                      ? 'Spawn Planet (Emergency — Academy Requirement Waived)'
+                      : 'Spawn Planet (Military Academy Required)'}
                   </label>
-                  {academySectors.length === 0 ? (
+                  {emergencyWaived && (
+                    <div className="mb-2 p-2 border border-emerald-500/45 bg-emerald-950/25 text-[11px] text-emerald-200">
+                      No active fleets remain — you may commission a recovery fleet on any controlled world without a Military Academy.
+                    </div>
+                  )}
+                  {spawnSectors.length === 0 ? (
                     <div className="p-3 border border-amber-500/40 bg-amber-950/25 text-xs text-amber-200">
                       No controlled worlds currently have a Military Academy. Construct a Military Academy on a friendly planet to commission new standing fleets.
                     </div>
@@ -3147,9 +3124,9 @@ export function GalaxyView({
                       onChange={(e) => setCfSectorId(e.target.value)}
                       className="w-full px-2.5 py-2 text-xs bg-[#050a14] border border-slate-700 text-slate-100 focus:outline-none focus:border-amber-400"
                     >
-                      {academySectors.map((s) => (
+                      {spawnSectors.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {SECTOR_BY_ID[s.id]?.name ?? s.id}
+                          {SECTOR_BY_ID[s.id]?.name ?? s.id}{s.hasBase ? ' (Home Base)' : ''}
                         </option>
                       ))}
                     </select>

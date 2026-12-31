@@ -780,3 +780,152 @@ export function createAmbientSpaceDust(
   pts.frustumCulled = false;
   return pts;
 }
+
+/**
+ * Dual-layer translucent atmospheric mist veil suspended between the playable tactical plane (y=0)
+ * and the colossal orbital planet below (y=-15200). Softens bright planet glare and surface contrast
+ * directly beneath the battle arena while feathering smoothly outward so the planet, rings, and moons
+ * remain clearly visible around the flanks.
+ */
+export function createOrbitalFogSeparationLayer(
+  palette: SpaceBackdropPalette,
+  arenaW: number,
+  arenaH: number,
+  isDeepSpace: boolean
+): { group: THREE.Group; materials: THREE.ShaderMaterial[] } {
+  const group = new THREE.Group();
+  const materials: THREE.ShaderMaterial[] = [];
+
+  // Dark, slightly cool-slate tinted haze color derived from the sector palette so it feels like
+  // high-orbit atmospheric depth rather than a flat black cutout.
+  const baseDark = new THREE.Color(0x050a14)
+    .lerp(palette.voidBottom, 0.35)
+    .lerp(palette.nebulaPrimary, 0.14);
+  const wispTint = palette.coreColor
+    .clone()
+    .lerp(new THREE.Color(0x506b8f), 0.55)
+    .multiplyScalar(0.32);
+
+  const layers = [
+    {
+      y: -210,
+      scaleW: 2.05,
+      scaleH: 2.15,
+      peakAlpha: isDeepSpace ? 0.24 : 0.60,
+      wispGain: isDeepSpace ? 0.18 : 0.28,
+      driftSpeed: 0.018,
+      freq: 2.4,
+      order: -40,
+      seed: (palette.seed % 101) * 0.37,
+    },
+    {
+      y: -760,
+      scaleW: 2.85,
+      scaleH: 2.95,
+      peakAlpha: isDeepSpace ? 0.16 : 0.34,
+      wispGain: isDeepSpace ? 0.14 : 0.22,
+      driftSpeed: -0.011,
+      freq: 1.7,
+      order: -45,
+      seed: ((palette.seed >> 3) % 89) * 0.53 + 13.7,
+    },
+  ];
+
+  for (const cfg of layers) {
+    const geo = new THREE.PlaneGeometry(arenaW * cfg.scaleW, arenaH * cfg.scaleH, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uBaseColor: { value: baseDark.clone() },
+        uWispColor: { value: wispTint.clone() },
+        uPeakAlpha: { value: cfg.peakAlpha },
+        uWispGain: { value: cfg.wispGain },
+        uDriftSpeed: { value: cfg.driftSpeed },
+        uFreq: { value: cfg.freq },
+        uSeed: { value: cfg.seed },
+        uTime: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uBaseColor;
+        uniform vec3 uWispColor;
+        uniform float uPeakAlpha;
+        uniform float uWispGain;
+        uniform float uDriftSpeed;
+        uniform float uFreq;
+        uniform float uSeed;
+        uniform float uTime;
+        varying vec2 vUv;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float noise2(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise2(p);
+            p = p * 2.03 + vec2(7.1, 13.3);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec2 centered = (vUv - vec2(0.5)) * 2.0;
+          // Soft rounded radial mask that concentrates haze under the arena and feathers out smoothly
+          // so the planet rim, rings, and orbiting moons stay clear around the edges.
+          float dist = length(centered * vec2(0.95, 1.02));
+          float arenaMask = 1.0 - smoothstep(0.28, 1.0, dist);
+          float softOuter = 1.0 - smoothstep(0.45, 1.05, dist);
+
+          vec2 drift = vec2(uTime * uDriftSpeed, uTime * uDriftSpeed * 0.45);
+          vec2 p = centered * uFreq + vec2(uSeed, uSeed * 0.71) + drift;
+          float n1 = fbm(p);
+          float n2 = fbm(p * 1.65 - drift * 1.4 + vec2(4.2, 9.1));
+          float cloud = smoothstep(0.22, 0.88, n1 * 0.62 + n2 * 0.38);
+
+          // Slight edge glow breakup from atmospheric wisps while keeping the center calm and low-contrast
+          vec3 col = mix(uBaseColor, uBaseColor + uWispColor, cloud * uWispGain + (1.0 - arenaMask) * 0.12);
+          float alpha = uPeakAlpha * (arenaMask * (0.78 + 0.22 * cloud) + softOuter * cloud * 0.24);
+          gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.82));
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(arenaW * 0.5, cfg.y, arenaH * 0.5);
+    mesh.renderOrder = cfg.order;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    materials.push(mat);
+  }
+
+  return { group, materials };
+}
+

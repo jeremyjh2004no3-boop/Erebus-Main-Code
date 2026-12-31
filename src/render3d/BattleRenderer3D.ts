@@ -44,6 +44,7 @@ import {
   createDeepNebulaDepthPlanes,
   createDistantSystemStar,
   createLayeredStarfield,
+  createOrbitalFogSeparationLayer,
   createSpaceSkyDome,
   getSpacePaletteForSector,
   type SpaceBackdropPalette,
@@ -244,6 +245,7 @@ export class BattleRenderer3D {
   private backdropGroup = new THREE.Group();
   private backdropSectorKey = '';
   private backdropSunMat: THREE.ShaderMaterial | null = null;
+  private backdropFogMats: THREE.ShaderMaterial[] = [];
   private backdropBhUpdate: ((t: number) => void) | null = null;
   private backdropSpinner: THREE.Object3D | null = null;
   private backdropMoons: OrbitingMoonRef[] = [];
@@ -423,15 +425,15 @@ export class BattleRenderer3D {
     ]);
     this.tacticalBorder = new THREE.Line(
       borderGeo,
-      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24 })
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.34 })
     );
     this.tacticalBorder.visible = this.gameSettings.tacticalGridVisible;
     this.scene.add(this.tacticalBorder);
-    const grid = new THREE.GridHelper(WORLD_W, 22, 0x1e3a5f, 0x0d1726);
+    const grid = new THREE.GridHelper(WORLD_W, 22, 0x2a568a, 0x13243b);
     grid.position.set(WORLD_W / 2, -2, WORLD_H / 2);
     grid.scale.set(1, 1, WORLD_H / WORLD_W);
     (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.18;
+    (grid.material as THREE.Material).opacity = 0.24;
     grid.visible = this.gameSettings.tacticalGridVisible;
     this.tacticalGrid = grid;
     this.scene.add(grid);
@@ -1065,6 +1067,7 @@ export class BattleRenderer3D {
       this.spaceDust = null;
     }
     this.backdropSunMat = null;
+    this.backdropFogMats = [];
     this.backdropBhUpdate = null;
     this.backdropSpinner = null;
     this.backdropMoons = [];
@@ -1106,6 +1109,9 @@ export class BattleRenderer3D {
     // Pure deep-space hyperlane intercept: open rift starfield & tilted 3D nebula depth planes (no flat sprites)
     if (sim.isDeepSpace) {
       this.backdropGroup.add(createDeepNebulaDepthPlanes(palette, sim.worldW, sim.worldH));
+      const fogLayer = createOrbitalFogSeparationLayer(palette, sim.worldW, sim.worldH, true);
+      this.backdropGroup.add(fogLayer.group);
+      this.backdropFogMats = fogLayer.materials;
       return;
     }
 
@@ -1114,6 +1120,11 @@ export class BattleRenderer3D {
 
     // True 3D tilted translucent nebula planes at varied depths beneath the tactical plane
     this.backdropGroup.add(createDeepNebulaDepthPlanes(palette, sim.worldW, sim.worldH));
+
+    // Atmospheric mist veil separating the playable arena from bright orbital planets below
+    const fogLayer = createOrbitalFogSeparationLayer(palette, sim.worldW, sim.worldH, false);
+    this.backdropGroup.add(fogLayer.group);
+    this.backdropFogMats = fogLayer.materials;
 
     // Colossal landmark anchored far beneath and behind the tactical plane so it dominates the sky without interfering with ships
     const anchor = new THREE.Vector3(WORLD_W * 1.15, -15200, -WORLD_H * 1.55);
@@ -1608,6 +1619,9 @@ export class BattleRenderer3D {
         dm.uniforms.uPixelRatio.value = pr;
       }
       if (this.backdropSunMat) this.backdropSunMat.uniforms.uTime.value = t;
+      for (const fm of this.backdropFogMats) {
+        fm.uniforms.uTime.value = t;
+      }
       if (this.backdropBhUpdate) this.backdropBhUpdate(t);
       if (this.backdropSpinner) this.backdropSpinner.rotation.y = t * 0.014;
       for (const m of this.backdropMoons) {

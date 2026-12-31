@@ -520,6 +520,7 @@ export function recruitAdmiral(
   faction: FactionId,
   admiralId: string,
   sectorId: string,
+  targetFleetId?: string | null,
 ): { error: string | null; fleetId?: string } {
   const profile = getAdmiralProfile(admiralId);
   if (!profile) return { error: 'Admiral not found.' };
@@ -542,12 +543,39 @@ export function recruitAdmiral(
     return { error: 'Requires Home Base or a Military Academy on this planet.' };
   }
 
+  const targetFleet = targetFleetId
+    ? state.fleets.find(
+        (f) => f.id === targetFleetId && f.faction === faction && !f.movingToSectorId && f.sectorId === sectorId
+      )
+    : undefined;
+  if (targetFleet) {
+    const curAdms = getFleetAdmiralIds(targetFleet);
+    if (curAdms.length >= MAX_ADMIRALS_PER_FLEET) {
+      return { error: `Selected fleet already has the maximum of ${MAX_ADMIRALS_PER_FLEET} Admirals.` };
+    }
+  }
+
   if (state.credits[faction] < profile.hireCost) {
     return { error: `Need ${profile.hireCost} Credits to employ ${profile.name}.` };
   }
 
   state.credits[faction] -= profile.hireCost;
   state.hiredAdmirals[faction].push(admiralId);
+
+  if (targetFleet) {
+    targetFleet.ships.push(makeCommandShipComp(faction, admiralId));
+    syncFleetAdmiralFields(targetFleet, [...getFleetAdmiralIds(targetFleet), admiralId]);
+    if (faction === state.playerFaction) {
+      state.selectedFleetId = targetFleet.id;
+      pushAlert(
+        state,
+        'info',
+        `${profile.name} (${profile.rankLabel}) assigned to ${targetFleet.name ?? 'selected fleet'} at ${SECTOR_BY_ID[sectorId]?.name ?? sectorId}.`,
+        { sectorId, ttl: 6 }
+      );
+    }
+    return { error: null, fleetId: targetFleet.id };
+  }
 
   const newFleet: StrategicFleet = {
     id: uid('flt_adm'),
@@ -1262,7 +1290,8 @@ export function createStandingFleet(
   if (!sec || sec.owner !== faction) {
     return { error: 'Select a planet you control.' };
   }
-  if (!sec.structures.includes('military_academy')) {
+  const hasActiveFleet = state.fleets.some((f) => f.faction === faction && f.ships.length > 0);
+  if (!sec.structures.includes('military_academy') && hasActiveFleet) {
     return { error: 'Planet must have a Military Academy to commission a standing fleet.' };
   }
   const uniqueIds = Array.from(new Set(admiralIds.filter(Boolean)));
@@ -2091,6 +2120,8 @@ export function buildBattleForSector(
   );
   const playerAdmIds = Array.from(new Set(playerFleetsHere.flatMap((f) => getFleetAdmiralIds(f))));
   const enemyAdmIds = Array.from(new Set(enemyFleetsHere.flatMap((f) => getFleetAdmiralIds(f))));
+  const defenderFaction: FactionId = sec.owner === playerFaction ? playerFaction : enemyFaction;
+  const attackerFaction: FactionId = defenderFaction === playerFaction ? enemyFaction : playerFaction;
   const sim = new BattleSimulation({
     playerFaction,
     enemyFaction,
@@ -2106,6 +2137,9 @@ export function buildBattleForSector(
     playerAdmiralIds: playerAdmIds,
     enemyAdmiralIds: enemyAdmIds,
     maxActiveWarshipsPerSide: maxWarships,
+    attackerFaction,
+    defenderFaction,
+    battleTimeLimitSec: BATTLE_CONFIG.campaignTimeLimitSec,
   });
   sim.credits[playerFaction] = state.credits[playerFaction];
   sim.credits[enemyFaction] = state.credits[enemyFaction];
@@ -2324,6 +2358,9 @@ export function buildDeepSpaceBattle(
     playerAdmiralIds: pAdmIds,
     enemyAdmiralIds: eAdmIds,
     maxActiveWarshipsPerSide: DEFAULT_BATTLE_SIZE,
+    attackerFaction: playerFaction,
+    defenderFaction: enemyFaction,
+    battleTimeLimitSec: BATTLE_CONFIG.campaignTimeLimitSec,
   });
   sim.battleKind = 'fleet';
   sim.credits[playerFaction] = state.credits[playerFaction];

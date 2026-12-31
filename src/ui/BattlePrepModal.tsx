@@ -21,6 +21,7 @@ interface BattlePrepModalProps {
   campaign: CampaignState;
   sectorId: string;
   onEnterBattle: () => void;
+  onAutoResolve?: () => void;
   onWithdraw: () => void;
 }
 
@@ -205,7 +206,7 @@ function ShipUnitCard({ row, faction }: { row: ForceRow; faction: FactionId }) {
   );
 }
 
-export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw }: BattlePrepModalProps) {
+export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onAutoResolve, onWithdraw }: BattlePrepModalProps) {
   const [battleSize, setBattleSize] = useState<BattleSizeOption>(() =>
     sanitizeBattleSize(loadGameSettings().battleSize)
   );
@@ -216,6 +217,9 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
   const isThreeWay = campaign.pendingBattleKind === 'three_way';
   const isDefensive = !isDeepSpace && !isThreeWay && sec?.owner === pf;
   const canWithdraw = !isThreeWay && !isDefensive;
+  const playerRoleLabel = isThreeWay ? 'Intervening' : isDefensive ? 'Defender' : 'Attacker';
+  const enemyRoleLabel = isThreeWay ? 'Hostile' : isDefensive ? 'Attacker' : 'Defender';
+  const canPreviewAutoResolve = Boolean(onAutoResolve && !isThreeWay);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -383,6 +387,19 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
             />
           </div>
           <div className="text-center">
+            <div className="mb-1 flex justify-center">
+              <span
+                data-testid="battle-prep-player-role"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 text-[9.5px] font-mono-hud font-bold uppercase tracking-[0.18em] border ${
+                  isDefensive
+                    ? 'border-emerald-400/80 bg-emerald-950/70 text-emerald-200'
+                    : 'border-amber-400/80 bg-amber-950/70 text-amber-200'
+                }`}
+              >
+                {isDefensive ? <Shield className="w-2.5 h-2.5" /> : <Swords className="w-2.5 h-2.5" />}
+                {playerRoleLabel}
+              </span>
+            </div>
             <div className={`text-xs sm:text-sm font-bold uppercase tracking-wider ${pTheme.text}`}>
               {FACTIONS[pf].name}
             </div>
@@ -428,6 +445,19 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
             />
           </div>
           <div className="text-center">
+            <div className="mb-1 flex justify-center">
+              <span
+                data-testid="battle-prep-enemy-role"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 text-[9.5px] font-mono-hud font-bold uppercase tracking-[0.18em] border ${
+                  !isThreeWay && !isDefensive
+                    ? 'border-emerald-400/80 bg-emerald-950/70 text-emerald-200'
+                    : 'border-red-400/80 bg-red-950/70 text-red-200'
+                }`}
+              >
+                {!isThreeWay && !isDefensive ? <Shield className="w-2.5 h-2.5" /> : <Swords className="w-2.5 h-2.5" />}
+                {enemyRoleLabel}
+              </span>
+            </div>
             <div className={`text-xs sm:text-sm font-bold uppercase tracking-wider ${eTheme.text}`}>
               {FACTIONS[enemyFaction].name}
             </div>
@@ -449,7 +479,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
         <div className={`flex flex-col border ${pTheme.border} bg-[#060b16]/95 overflow-hidden`}>
           <div className={`flex items-center justify-between px-3 py-1.5 border-b ${pTheme.banner}`}>
             <span className={`text-xs font-bold uppercase tracking-wider ${pTheme.text}`}>
-              Your Forces
+              Your Forces · {playerRoleLabel}
             </span>
             <span className="text-[10px] font-mono-hud text-slate-200">
               Deployed {playerDeployed} · Reinforcing {playerReinforcing}
@@ -492,8 +522,21 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
                 ))}
               </select>
             </div>
-            <div className="text-[10px] text-slate-400 leading-snug">
-              Auto-resolve unlocks after 60s of combat. Excess ships arrive from rear reserves.
+            <div
+              data-testid="battle-prep-objective"
+              className={`text-[10px] font-mono-hud leading-snug px-2 py-1.5 border ${
+                isThreeWay
+                  ? 'border-purple-500/45 bg-purple-950/30 text-purple-200'
+                  : isDefensive
+                    ? 'border-emerald-500/45 bg-emerald-950/30 text-emerald-200'
+                    : 'border-amber-500/45 bg-amber-950/30 text-amber-200'
+              }`}
+            >
+              {isThreeWay
+                ? 'Eliminate all rival factions to seize the sector.'
+                : isDefensive
+                  ? 'DEFEND: Hold position for 20:00 or destroy all attackers.'
+                  : 'ATTACK: Defeat every enemy ship within 20:00.'}
             </div>
           </div>
 
@@ -511,6 +554,21 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
               <Swords className="w-4 h-4" />
               Enter Battle
             </button>
+            {canPreviewAutoResolve && (
+              <button
+                type="button"
+                data-testid="battle-prep-autoresolve-btn"
+                onClick={() => {
+                  audio.unlock();
+                  audio.playUiClick(720);
+                  onAutoResolve?.();
+                }}
+                className="w-full py-2 px-4 text-[11px] font-bold uppercase tracking-[0.14em] border border-sky-400/75 bg-sky-950/60 hover:bg-sky-900/75 text-sky-100 flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                Auto-Resolve
+              </button>
+            )}
             {canWithdraw && (
               <button
                 type="button"
@@ -532,7 +590,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onWithdraw 
         <div className={`flex flex-col border ${eTheme.border} bg-[#060b16]/95 overflow-hidden`}>
           <div className={`flex items-center justify-between px-3 py-1.5 border-b ${eTheme.banner}`}>
             <span className={`text-xs font-bold uppercase tracking-wider ${eTheme.text}`}>
-              Enemy Forces
+              Enemy Forces · {enemyRoleLabel}
             </span>
             <span className="text-[10px] font-mono-hud text-slate-200">
               Deployed {enemyDeployed} · Reinforcing {enemyReinforcing}

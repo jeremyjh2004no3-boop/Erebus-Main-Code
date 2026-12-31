@@ -9,10 +9,14 @@ import { queueResearch, saveCampaignToStorage } from '../engine/campaign';
 import { audio } from '../engine/audio';
 import {
   buildHexPoints,
+  buildSectorWedgePath,
   computeTechConstellationLayout,
   TECH_BRANCH_META,
+  TECH_BRANCH_ORDER,
   TECH_CANVAS_SIZE,
   TECH_CENTER,
+  TECH_LABEL_RADIUS,
+  TECH_SECTOR_HALF_DEG,
   TECH_TIER_RADII,
 } from './techTreeLayout';
 
@@ -46,8 +50,8 @@ function factionColor(f: FactionId): string {
   return '#38bdf8';
 }
 
-const DEFAULT_ZOOM = 0.62;
-const MIN_ZOOM = 0.3;
+const DEFAULT_ZOOM = 0.5;
+const MIN_ZOOM = 0.28;
 const MAX_ZOOM = 1.45;
 
 export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }: TechTreePanelProps) {
@@ -65,6 +69,7 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
 
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [activeBranch, setActiveBranch] = useState<TechNodeDef['branch'] | null>(null);
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -86,7 +91,7 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
     return 'locked' as const;
   };
 
-  // Build SVG edge connections (root -> tier 1, prereq -> child)
+  // Build SVG edge connections tinted by branch color so each main arm reads unmistakably
   const edges = useMemo(() => {
     const out: {
       key: string;
@@ -94,12 +99,14 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
       y1: number;
       x2: number;
       y2: number;
+      branch: TechNodeDef['branch'];
       color: string;
       status: 'complete' | 'researching' | 'available' | 'locked';
     }[] = [];
 
     for (const p of positioned) {
       const targetState = getNodeState(p.node.id);
+      const bColor = TECH_BRANCH_META[p.node.branch].color;
       if (p.node.prereqs.length === 0) {
         out.push({
           key: `root_${p.node.id}`,
@@ -107,7 +114,8 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
           y1: TECH_CENTER,
           x2: p.x,
           y2: p.y,
-          color: accent,
+          branch: p.node.branch,
+          color: bColor,
           status: targetState,
         });
       } else {
@@ -121,14 +129,31 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
             y1: parent.y,
             x2: p.x,
             y2: p.y,
-            color: accent,
+            branch: p.node.branch,
+            color: bColor,
             status: parentDone ? targetState : 'locked',
           });
         }
       }
     }
     return out;
-  }, [positioned, posById, completed, campaign.buildQueues, pf, accent]);
+  }, [positioned, posById, completed, campaign.buildQueues, pf]);
+
+  const focusBranch = (branch: TechNodeDef['branch'] | null) => {
+    setActiveBranch(branch);
+    if (!branch) {
+      setZoom(DEFAULT_ZOOM);
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+    const rad = (TECH_BRANCH_META[branch].angleDeg * Math.PI) / 180;
+    const focusZoom = 0.68;
+    setZoom(focusZoom);
+    setPan({
+      x: -Math.cos(rad) * 610 * focusZoom,
+      y: -Math.sin(rad) * 610 * focusZoom,
+    });
+  };
 
   const selectedPos = selectedId ? posById.get(selectedId) ?? null : null;
   const selectedNode = selectedPos?.node ?? null;
@@ -231,10 +256,7 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
               <button
                 type="button"
                 aria-label="Reset zoom"
-                onClick={() => {
-                  setZoom(DEFAULT_ZOOM);
-                  setPan({ x: 0, y: 0 });
-                }}
+                onClick={() => focusBranch(null)}
                 className="hud-btn p-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -264,6 +286,52 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
           onPointerCancel={handlePointerUp}
           onWheel={handleWheel}
         >
+          {/* Branch Color Legend & Quick-Focus Bar */}
+          <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 max-w-[calc(100%-24px)]">
+            <button
+              type="button"
+              onClick={() => {
+                audio.playUiClick(520);
+                focusBranch(null);
+              }}
+              className={`px-2 py-1 text-[9.5px] font-mono-hud uppercase tracking-wider border cursor-pointer transition-colors ${
+                activeBranch === null
+                  ? 'border-slate-300 bg-slate-800/90 text-white font-semibold'
+                  : 'border-slate-700/80 bg-[#05080f]/88 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              All Branches
+            </button>
+            {TECH_BRANCH_ORDER.map((branch) => {
+              const meta = TECH_BRANCH_META[branch];
+              const isActive = activeBranch === branch;
+              const bNodes = allNodes.filter((n) => n.branch === branch);
+              const bDone = bNodes.filter((n) => completed.includes(n.id)).length;
+              return (
+                <button
+                  key={branch}
+                  type="button"
+                  onClick={() => {
+                    audio.playUiClick(560);
+                    focusBranch(isActive ? null : branch);
+                  }}
+                  className="px-2 py-1 text-[9.5px] font-mono-hud uppercase tracking-wider border cursor-pointer flex items-center gap-1.5 transition-colors bg-[#05080f]/90 hover:bg-slate-900/90"
+                  style={{
+                    borderColor: isActive ? meta.color : `${meta.color}66`,
+                    color: isActive ? '#ffffff' : meta.color,
+                    backgroundColor: isActive ? `${meta.color}28` : undefined,
+                  }}
+                >
+                  <span
+                    className="w-2 h-2 inline-block shrink-0"
+                    style={{ backgroundColor: meta.color }}
+                  />
+                  <span>{meta.label}</span>
+                  <span className="text-slate-400">{bDone}/{bNodes.length}</span>
+                </button>
+              );
+            })}
+          </div>
           {/* Transformed Hexagonal Web Layer */}
           <div
             className="absolute left-1/2 top-1/2"
@@ -300,46 +368,99 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
 
               <rect width={TECH_CANVAS_SIZE} height={TECH_CANVAS_SIZE} fill="url(#hex-constellation-bg)" />
 
+              {/* Color-coded 72-degree sector territories so every main branch stands apart */}
+              {TECH_BRANCH_ORDER.map((branch) => {
+                const meta = TECH_BRANCH_META[branch];
+                const dimmed = activeBranch !== null && activeBranch !== branch;
+                const fillOpacity = activeBranch === branch ? 0.1 : dimmed ? 0.018 : 0.052;
+                const rad = (meta.angleDeg * Math.PI) / 180;
+                const divRad = ((meta.angleDeg + TECH_SECTOR_HALF_DEG) * Math.PI) / 180;
+                return (
+                  <g key={`sector_${branch}`}>
+                    <path
+                      d={buildSectorWedgePath(TECH_CENTER, TECH_CENTER, 92, 1280, meta.angleDeg, TECH_SECTOR_HALF_DEG - 1.2)}
+                      fill={meta.color}
+                      fillOpacity={fillOpacity}
+                      stroke={meta.color}
+                      strokeOpacity={dimmed ? 0.06 : activeBranch === branch ? 0.34 : 0.16}
+                      strokeWidth={1.25}
+                    />
+                    {/* Branch center axis spine */}
+                    <line
+                      x1={TECH_CENTER + Math.cos(rad) * 92}
+                      y1={TECH_CENTER + Math.sin(rad) * 92}
+                      x2={TECH_CENTER + Math.cos(rad) * 1190}
+                      y2={TECH_CENTER + Math.sin(rad) * 1190}
+                      stroke={meta.color}
+                      strokeOpacity={dimmed ? 0.06 : activeBranch === branch ? 0.32 : 0.14}
+                      strokeWidth={1.5}
+                      strokeDasharray="6 10"
+                    />
+                    {/* Crisp radial divider between adjacent branches */}
+                    <line
+                      x1={TECH_CENTER + Math.cos(divRad) * 92}
+                      y1={TECH_CENTER + Math.sin(divRad) * 92}
+                      x2={TECH_CENTER + Math.cos(divRad) * 1295}
+                      y2={TECH_CENTER + Math.sin(divRad) * 1295}
+                      stroke="rgba(148,163,184,0.22)"
+                      strokeWidth={1.25}
+                      strokeDasharray="10 12"
+                    />
+                  </g>
+                );
+              })}
+
               {/* Concentric hexagonal tier rings */}
               {TECH_TIER_RADII.map((r) => (
                 <polygon
                   key={r}
                   points={buildHexPoints(TECH_CENTER, TECH_CENTER, r, true)}
                   fill="none"
-                  stroke="rgba(148,163,184,0.14)"
+                  stroke="rgba(148,163,184,0.16)"
                   strokeWidth={1.25}
                   strokeDasharray="6 12"
                 />
               ))}
 
-              {/* Subtle neutral hexagonal cluster hubs */}
-              {clusterHexes.map((hex) => (
-                <g key={hex.label}>
-                  <polygon
-                    points={buildHexPoints(hex.x, hex.y, hex.r, true)}
-                    fill="rgba(15,23,42,0.28)"
-                    stroke="#475569"
-                    strokeOpacity={0.28}
-                    strokeWidth={1.5}
-                  />
-                  <polygon
-                    points={buildHexPoints(hex.x, hex.y, hex.r + 22, true)}
-                    fill="none"
-                    stroke="#475569"
-                    strokeOpacity={0.14}
-                    strokeWidth={1}
-                    strokeDasharray="8 10"
-                  />
-                </g>
-              ))}
+              {/* Color-coded hexagonal cluster hubs centered along each branch */}
+              {clusterHexes.map((hex) => {
+                const dimmed = activeBranch !== null && activeBranch !== hex.branch;
+                return (
+                  <g key={hex.label} opacity={dimmed ? 0.28 : 1}>
+                    <polygon
+                      points={buildHexPoints(hex.x, hex.y, hex.r, true)}
+                      fill={hex.color}
+                      fillOpacity={0.045}
+                      stroke={hex.color}
+                      strokeOpacity={0.34}
+                      strokeWidth={1.75}
+                    />
+                    <polygon
+                      points={buildHexPoints(hex.x, hex.y, hex.r + 22, true)}
+                      fill="none"
+                      stroke={hex.color}
+                      strokeOpacity={0.18}
+                      strokeWidth={1}
+                      strokeDasharray="8 10"
+                    />
+                  </g>
+                );
+              })}
 
-              {/* Connecting edges: faction color when unlocked/researching, gray when locked/unresearched */}
+              {/* Connecting edges tinted by branch color */}
               {edges.map((e) => {
+                const dimmed = activeBranch !== null && activeBranch !== e.branch;
                 const isLit = e.status === 'complete' || e.status === 'researching';
-                const strokeColor = isLit ? accent : '#64748b';
-                const opacity =
-                  e.status === 'complete' ? 0.92 : e.status === 'researching' ? 0.8 : e.status === 'available' ? 0.45 : 0.28;
-                const width = isLit ? 2.75 : 1.5;
+                const opacity = dimmed
+                  ? 0.08
+                  : e.status === 'complete'
+                    ? 0.95
+                    : e.status === 'researching'
+                      ? 0.85
+                      : e.status === 'available'
+                        ? 0.62
+                        : 0.34;
+                const width = isLit ? 3 : 1.75;
                 return (
                   <line
                     key={e.key}
@@ -347,7 +468,7 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
                     y1={e.y1}
                     x2={e.x2}
                     y2={e.y2}
-                    stroke={strokeColor}
+                    stroke={e.color}
                     strokeWidth={width}
                     strokeOpacity={opacity}
                     strokeDasharray={e.status === 'locked' ? '5 7' : e.status === 'researching' ? '8 5' : undefined}
@@ -356,19 +477,33 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
               })}
             </svg>
 
-            {/* Branch Labels placed far outside the outer tier */}
+            {/* Color-coded Branch Title Banners anchored symmetrically around outer rim */}
             {clusterHexes.map((hex) => {
               const rad = (hex.angleDeg * Math.PI) / 180;
-              const lx = TECH_CENTER + Math.cos(rad) * 1270;
-              const ly = TECH_CENTER + Math.sin(rad) * 1270;
+              const lx = TECH_CENTER + Math.cos(rad) * TECH_LABEL_RADIUS;
+              const ly = TECH_CENTER + Math.sin(rad) * TECH_LABEL_RADIUS;
+              const dimmed = activeBranch !== null && activeBranch !== hex.branch;
               return (
-                <div
+                <button
                   key={`lbl_${hex.label}`}
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 px-3 py-1 bg-[#05080f]/88 border border-slate-700/80 text-[13px] font-bold uppercase tracking-[0.22em] text-slate-300 whitespace-nowrap"
-                  style={{ left: lx, top: ly }}
+                  type="button"
+                  onClick={() => {
+                    audio.playUiClick(560);
+                    focusBranch(activeBranch === hex.branch ? null : hex.branch);
+                  }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 px-3.5 py-1.5 bg-[#05080f]/94 border-2 text-[14px] font-bold uppercase tracking-[0.22em] whitespace-nowrap cursor-pointer transition-opacity flex items-center gap-2"
+                  style={{
+                    left: lx,
+                    top: ly,
+                    borderColor: `${hex.color}cc`,
+                    color: hex.color,
+                    opacity: dimmed ? 0.32 : 1,
+                    boxShadow: `0 0 18px ${hex.color}26`,
+                  }}
                 >
-                  {hex.label}
-                </div>
+                  <span className="w-2.5 h-2.5 inline-block" style={{ backgroundColor: hex.color }} />
+                  <span>{hex.label}</span>
+                </button>
               );
             })}
 
@@ -411,9 +546,11 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
               </span>
             </div>
 
-            {/* Interactive Hexagonal Constellation Nodes (Faction Color = Unlocked, Gray = Locked/Unresearched) */}
+            {/* Interactive Hexagonal Constellation Nodes (Color-coded by branch) */}
             {positioned.map((p) => {
               const st = getNodeState(p.node.id);
+              const bColor = TECH_BRANCH_META[p.node.branch].color;
+              const dimmedBranch = activeBranch !== null && activeBranch !== p.node.branch;
               const isSelected = selectedId === p.node.id;
               const isUnlocked = st === 'complete';
               const isResearching = st === 'researching';
@@ -426,25 +563,25 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
               const strokeColor = isSelected
                 ? '#f8fafc'
                 : isUnlocked || isResearching
-                  ? accent
+                  ? bColor
                   : st === 'available'
-                    ? '#94a3b8'
-                    : '#475569';
+                    ? `${bColor}dd`
+                    : `${bColor}66`;
 
               const fillColor = isUnlocked
-                ? `${accent}33`
+                ? `${bColor}38`
                 : isResearching
-                  ? `${accent}20`
+                  ? `${bColor}22`
                   : st === 'available'
-                    ? '#161f2e'
-                    : '#0d131d';
+                    ? '#111a28'
+                    : '#0b1019';
 
               const glowFilter = isSelected
-                ? `drop-shadow(0 0 8px ${isUnlocked ? accent : '#cbd5e1'})`
+                ? `drop-shadow(0 0 9px ${isUnlocked ? bColor : '#f1f5f9'})`
                 : isUnlocked
-                  ? `drop-shadow(0 0 9px ${accent}66)`
+                  ? `drop-shadow(0 0 10px ${bColor}77)`
                   : isResearching
-                    ? `drop-shadow(0 0 8px ${accent}55)`
+                    ? `drop-shadow(0 0 8px ${bColor}66)`
                     : 'none';
 
               return (
@@ -462,8 +599,8 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
                     width: boxSize,
                     height: boxSize,
                   }}
-                  className={`group absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center transition-transform hover:scale-110 cursor-pointer focus:outline-none ${
-                    st === 'locked' && !isSelected ? 'opacity-70' : ''
+                  className={`group absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center transition-all hover:scale-110 cursor-pointer focus:outline-none ${
+                    dimmedBranch ? 'opacity-20' : st === 'locked' && !isSelected ? 'opacity-78' : ''
                   }`}
                   title={p.node.name}
                 >
@@ -479,9 +616,9 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
                       <polygon
                         points={buildHexPoints(half, half, haloR, true)}
                         fill="none"
-                        stroke={isSelected ? '#f8fafc' : isUnlocked || isResearching ? accent : '#64748b'}
-                        strokeOpacity={isSelected ? 0.9 : 0.6}
-                        strokeWidth={isSelected ? 2 : 1.3}
+                        stroke={isSelected ? '#f8fafc' : bColor}
+                        strokeOpacity={isSelected ? 0.92 : isUnlocked || isResearching ? 0.72 : 0.4}
+                        strokeWidth={isSelected ? 2 : 1.35}
                         strokeDasharray={isSelected ? undefined : '4 4'}
                       />
                     )}
@@ -489,23 +626,23 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
                       points={buildHexPoints(half, half, hexR, true)}
                       fill={fillColor}
                       stroke={strokeColor}
-                      strokeWidth={isSelected ? 2.5 : isUnlocked ? 2.2 : 1.8}
+                      strokeWidth={isSelected ? 2.5 : isUnlocked ? 2.3 : 1.85}
                       strokeLinejoin="round"
                     />
                   </svg>
 
                   <span className="relative z-10 flex items-center justify-center">
                     {isUnlocked && (
-                      <CheckCircle2 className={isMinor ? 'w-4 h-4' : 'w-5 h-5'} style={{ color: accent }} />
+                      <CheckCircle2 className={isMinor ? 'w-4 h-4' : 'w-5 h-5'} style={{ color: bColor }} />
                     )}
                     {isResearching && (
-                      <FlaskConical className={isMinor ? 'w-4 h-4' : 'w-5 h-5'} style={{ color: accent }} />
+                      <FlaskConical className={isMinor ? 'w-4 h-4' : 'w-5 h-5'} style={{ color: bColor }} />
                     )}
                     {st === 'locked' && (
-                      <Lock className={isMinor ? 'w-3.5 h-3.5 text-slate-500' : 'w-4 h-4 text-slate-500'} />
+                      <Lock className={isMinor ? 'w-3.5 h-3.5' : 'w-4 h-4'} style={{ color: `${bColor}99` }} />
                     )}
                     {st === 'available' && (
-                      <span className={`${isMinor ? 'text-[9px]' : 'text-[10.5px]'} font-mono-hud font-bold text-slate-300`}>
+                      <span className={`${isMinor ? 'text-[9px]' : 'text-[10.5px]'} font-mono-hud font-bold`} style={{ color: bColor }}>
                         T{p.node.tier}
                       </span>
                     )}
@@ -515,11 +652,14 @@ export function TechTreePanel({ campaign, onNotify, onCampaignChange, onClose }:
                   <span
                     className={`pointer-events-none absolute top-full mt-1.5 w-[134px] px-1.5 py-0.5 text-center text-[10px] font-medium leading-[1.18] whitespace-normal break-words border ${
                       isSelected
-                        ? 'bg-[#0f172a] text-white border-slate-300/80'
+                        ? 'bg-[#0f172a] text-white'
                         : isUnlocked
-                          ? 'bg-[#060b14]/94 text-slate-100 border-slate-600/80'
-                          : 'bg-[#05080f]/90 text-slate-400 border-slate-800/85'
+                          ? 'bg-[#060b14]/94 text-slate-100'
+                          : 'bg-[#05080f]/92 text-slate-300'
                     }`}
+                    style={{
+                      borderColor: isSelected ? '#f1f5f9' : isUnlocked || st === 'available' ? `${bColor}77` : `${bColor}38`,
+                    }}
                   >
                     {p.node.name}
                   </span>

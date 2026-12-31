@@ -34,7 +34,7 @@ test('low preset disables heavy effects and rim lighting; high/cinematic enable 
   assert.equal(low.fighterTrailsEnabled, false);
   assert.equal(low.lighting.rimEnabled, false);
   assert.equal(low.lighting.shadowsAllowed, false);
-  assert.equal(low.particleStrideFar, 2);
+  assert.equal(low.particleStrideFar, 3);
 
   assert.equal(GRAPHICS_PRESET_META.low.shadowsEnabled, false);
   assert.equal(GRAPHICS_PRESET_META.medium.shadowsEnabled, false);

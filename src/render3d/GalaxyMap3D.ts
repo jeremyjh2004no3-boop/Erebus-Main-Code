@@ -55,6 +55,7 @@ export interface GalaxyProjectedLabel {
   slotsTotal: number;
   playerShips: number;
   enemyShips: number;
+  enemyFaction: FactionId | null;
   isSelected: boolean;
   isMoveTarget: boolean;
   moonCount: number;
@@ -478,6 +479,7 @@ export class GalaxyMap3D {
   private _cullSphere = new THREE.Sphere(new THREE.Vector3(), 18);
   private _pShipsBySector = new Map<string, number>();
   private _eShipsBySector = new Map<string, number>();
+  private _eFactionCountsBySector = new Map<string, Partial<Record<FactionId, number>>>();
   private _incomingEnemySectors = new Set<string>();
   private _activeBattleSectors = new Set<string>();
   private heldKeys = new Set<string>();
@@ -2959,10 +2961,12 @@ export class GalaxyMap3D {
     // Precompute fleet counts, incoming threats, blockaded lanes, and active battles once (O(F + B) instead of O(48 * F))
     const pShipsBySector = this._pShipsBySector;
     const eShipsBySector = this._eShipsBySector;
+    const eFactionCountsBySector = this._eFactionCountsBySector;
     const incomingEnemySectors = this._incomingEnemySectors;
     const activeBattleSectors = this._activeBattleSectors;
     pShipsBySector.clear();
     eShipsBySector.clear();
+    eFactionCountsBySector.clear();
     incomingEnemySectors.clear();
     activeBattleSectors.clear();
     const fleets = this.campaign.fleets;
@@ -2973,6 +2977,12 @@ export class GalaxyMap3D {
           pShipsBySector.set(f.sectorId, (pShipsBySector.get(f.sectorId) ?? 0) + f.ships.length);
         } else {
           eShipsBySector.set(f.sectorId, (eShipsBySector.get(f.sectorId) ?? 0) + f.ships.length);
+          let counts = eFactionCountsBySector.get(f.sectorId);
+          if (!counts) {
+            counts = {};
+            eFactionCountsBySector.set(f.sectorId, counts);
+          }
+          counts[f.faction] = (counts[f.faction] ?? 0) + f.ships.length;
         }
       } else if (f.faction !== pf) {
         const destSt = this.campaign.sectors?.[f.movingToSectorId];
@@ -3012,6 +3022,21 @@ export class GalaxyMap3D {
       const sy = (-tmp.y * 0.5 + 0.5) * height;
       const pShips = pShipsBySector.get(id) ?? 0;
       const eShips = isLive ? (eShipsBySector.get(id) ?? 0) : 0;
+      let enemyFaction: FactionId | null = null;
+      if (eShips > 0) {
+        const fCounts = eFactionCountsBySector.get(id);
+        if (fCounts) {
+          let bestCount = -1;
+          for (const key in fCounts) {
+            const fid = key as FactionId;
+            const c = fCounts[fid] ?? 0;
+            if (c > bestCount) {
+              bestCount = c;
+              enemyFaction = fid;
+            }
+          }
+        }
+      }
       const moonDefs = getMoonsForSector(id);
       let ownedMoons = 0;
       if (st.owner !== null) {
@@ -3079,6 +3104,7 @@ export class GalaxyMap3D {
         slotsTotal: rig.sector.buildSlots,
         playerShips: pShips,
         enemyShips: eShips,
+        enemyFaction,
         isSelected,
         isMoveTarget,
         moonCount: moonDefs.length,

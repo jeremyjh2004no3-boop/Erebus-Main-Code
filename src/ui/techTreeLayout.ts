@@ -19,10 +19,12 @@ export const TECH_BRANCH_ORDER: TechNodeDef['branch'][] = [
   'systems',
 ];
 
-export const TECH_CANVAS_SIZE = 2800;
+export const TECH_CANVAS_SIZE = 2760;
 export const TECH_CENTER = TECH_CANVAS_SIZE / 2;
 
-export const TECH_TIER_RADII = [360, 620, 880, 1120] as const;
+export const TECH_TIER_RADII = [360, 610, 860, 1110] as const;
+export const TECH_LABEL_RADIUS = 1310;
+export const TECH_SECTOR_HALF_DEG = 36;
 
 /** Outer box reserved for each hex node + its full wrapped 2-line label beneath it. */
 export const TECH_NODE_BOX_W = 148;
@@ -37,6 +39,7 @@ export interface PositionedTechNode {
 }
 
 export interface TechClusterHex {
+  branch: TechNodeDef['branch'];
   x: number;
   y: number;
   r: number;
@@ -62,6 +65,35 @@ export function buildHexPoints(cx: number, cy: number, radius: number, pointyTop
   return pts.join(' ');
 }
 
+/** Generate SVG path string for a radial pie wedge sector. */
+export function buildSectorWedgePath(
+  cx: number,
+  cy: number,
+  innerR: number,
+  outerR: number,
+  centerAngleDeg: number,
+  halfSpanDeg: number,
+): string {
+  const a0 = ((centerAngleDeg - halfSpanDeg) * Math.PI) / 180;
+  const a1 = ((centerAngleDeg + halfSpanDeg) * Math.PI) / 180;
+  const x0i = cx + Math.cos(a0) * innerR;
+  const y0i = cy + Math.sin(a0) * innerR;
+  const x0o = cx + Math.cos(a0) * outerR;
+  const y0o = cy + Math.sin(a0) * outerR;
+  const x1o = cx + Math.cos(a1) * outerR;
+  const y1o = cy + Math.sin(a1) * outerR;
+  const x1i = cx + Math.cos(a1) * innerR;
+  const y1i = cy + Math.sin(a1) * innerR;
+  return [
+    `M ${x0i.toFixed(1)} ${y0i.toFixed(1)}`,
+    `L ${x0o.toFixed(1)} ${y0o.toFixed(1)}`,
+    `A ${outerR} ${outerR} 0 0 1 ${x1o.toFixed(1)} ${y1o.toFixed(1)}`,
+    `L ${x1i.toFixed(1)} ${y1i.toFixed(1)}`,
+    `A ${innerR} ${innerR} 0 0 0 ${x0i.toFixed(1)} ${y0i.toFixed(1)}`,
+    'Z',
+  ].join(' ');
+}
+
 function getBoxCenterY(y: number): number {
   return y + TECH_NODE_BOX_CENTER_OFFSET_Y;
 }
@@ -77,18 +109,27 @@ export function techNodeBoxesOverlap(
   return dx < TECH_NODE_BOX_W + pad && dy < TECH_NODE_BOX_H + pad;
 }
 
+/** Shortest signed angle delta from `refRad` to `angleRad` in [-PI, PI]. */
+function signedAngleDelta(angleRad: number, refRad: number): number {
+  let d = angleRad - refRad;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
 /**
- * Computes a collision-free hexagonal constellation layout for a faction's tech tree.
- * Every branch occupies its own 72-degree sector with generous radial spacing and
- * a deterministic AABB separation pass so neither hex nodes nor wrapped labels overlap.
+ * Computes a tidy, symmetrical, collision-free hexagonal constellation layout.
+ * Each of the 5 branches stays cleanly inside its own 72° wedge with mirrored tier
+ * formations (spine / pair / triangle / chevron) and radial corridor clamping.
  */
 export function computeTechConstellationLayout(allNodes: TechNodeDef[]): TechConstellationLayout {
   const nodes: PositionedTechNode[] = [];
   const map = new Map<string, PositionedTechNode>();
   const clusterHexes: TechClusterHex[] = [];
 
-  // 72° per branch sector -> keep initial spread inside ±29° leaving wide cross-branch corridors
-  const maxSectorSpreadDeg = 58;
+  // Keep initial node arcs inside ±23° so every branch leaves a crisp corridor before ±36° dividers
+  const maxSectorSpreadDeg = 46;
+  const clampHalfRad = ((TECH_SECTOR_HALF_DEG - 9) * Math.PI) / 180;
 
   for (const branch of TECH_BRANCH_ORDER) {
     const meta = TECH_BRANCH_META[branch];
@@ -96,9 +137,10 @@ export function computeTechConstellationLayout(allNodes: TechNodeDef[]): TechCon
     const bNodes = allNodes.filter((n) => n.branch === branch);
 
     clusterHexes.push({
-      x: TECH_CENTER + Math.cos(baseRad) * 620,
-      y: TECH_CENTER + Math.sin(baseRad) * 620,
-      r: 175,
+      branch,
+      x: TECH_CENTER + Math.cos(baseRad) * 610,
+      y: TECH_CENTER + Math.sin(baseRad) * 610,
+      r: 168,
       color: meta.color,
       label: meta.label,
       angleDeg: meta.angleDeg,
@@ -118,17 +160,26 @@ export function computeTechConstellationLayout(allNodes: TechNodeDef[]): TechCon
       if (tierNodes.length === 0) continue;
 
       const baseRadius = TECH_TIER_RADII[tier - 1];
-      // Compute comfortable angular step based on node count, bounded strictly within sector
-      const minArcPerNode = TECH_NODE_BOX_W + 18;
-      const desiredSpreadDeg = ((tierNodes.length - 1) * minArcPerNode / baseRadius) * (180 / Math.PI);
+      const n = tierNodes.length;
+      const minArcPerNode = TECH_NODE_BOX_W + 22;
+      const desiredSpreadDeg = ((n - 1) * minArcPerNode / baseRadius) * (180 / Math.PI);
       const spreadRad = (Math.min(maxSectorSpreadDeg, Math.max(0, desiredSpreadDeg)) * Math.PI) / 180;
 
+      // Symmetrical radial offset by count so every tier forms a balanced mirror image around baseRad:
+      // 1 -> centered on spine
+      // 2 -> mirrored pair on arc
+      // 3 -> center peak slightly forward, outer pair balanced behind
+      // 4 -> inner pair slightly forward, outer pair balanced behind (clean chevron)
       tierNodes.forEach((node, idx) => {
-        const t = tierNodes.length === 1 ? 0 : idx / (tierNodes.length - 1) - 0.5;
+        const t = n === 1 ? 0 : idx / (n - 1) - 0.5;
         const angle = baseRad + t * spreadRad;
-        // Stagger odd nodes radially whenever a tier has 3+ nodes for crisp vertical clearance
-        const stagger = tierNodes.length >= 3 && idx % 2 === 1 ? 78 : 0;
-        const r = baseRadius + stagger;
+        let radialOffset = 0;
+        if (n === 3) {
+          radialOffset = idx === 1 ? 42 : -18;
+        } else if (n === 4) {
+          radialOffset = idx === 1 || idx === 2 ? 46 : -26;
+        }
+        const r = baseRadius + radialOffset;
         const p: PositionedTechNode = {
           node,
           x: TECH_CENTER + Math.cos(angle) * r,
@@ -141,15 +192,14 @@ export function computeTechConstellationLayout(allNodes: TechNodeDef[]): TechCon
     }
   }
 
-  // Deterministic AABB relaxation pass: separate any overlapping node+label boxes AND
-  // keep a clear moat around the central faction nexus hexagon.
-  const minNexusClearanceX = 148;
-  const minNexusClearanceY = 128;
-  const marginX = TECH_NODE_BOX_W * 0.65;
-  const marginY = TECH_NODE_BOX_H * 0.75;
-  const pad = 10;
+  // Deterministic AABB relaxation pass with soft sector clamping so arms stay tidy & symmetrical
+  const minNexusClearanceX = 152;
+  const minNexusClearanceY = 132;
+  const marginX = TECH_NODE_BOX_W * 0.7;
+  const marginY = TECH_NODE_BOX_H * 0.85;
+  const pad = 12;
 
-  for (let iter = 0; iter < 120; iter++) {
+  for (let iter = 0; iter < 140; iter++) {
     let moved = false;
 
     // 1. Keep clear of the central nexus hex
@@ -158,9 +208,8 @@ export function computeTechConstellationLayout(allNodes: TechNodeDef[]): TechCon
       const dy = getBoxCenterY(p.y) - TECH_CENTER;
       if (Math.abs(dx) < minNexusClearanceX && Math.abs(dy) < minNexusClearanceY) {
         const dist = Math.hypot(dx, dy) || 1;
-        const push = 10;
-        p.x += (dx / dist) * push;
-        p.y += (dy / dist) * push;
+        p.x += (dx / dist) * 10;
+        p.y += (dy / dist) * 10;
         moved = true;
       }
     }
@@ -191,8 +240,22 @@ export function computeTechConstellationLayout(allNodes: TechNodeDef[]): TechCon
       }
     }
 
-    // 3. Clamp inside canvas bounds (keeping outer edge clean for branch titles)
+    // 3. Keep every node neatly inside its branch's angular wedge & canvas bounds
     for (const p of nodes) {
+      const meta = TECH_BRANCH_META[p.node.branch];
+      const baseRad = (meta.angleDeg * Math.PI) / 180;
+      const vx = p.x - TECH_CENTER;
+      const vy = p.y - TECH_CENTER;
+      const dist = Math.hypot(vx, vy);
+      if (dist > 180) {
+        const delta = signedAngleDelta(Math.atan2(vy, vx), baseRad);
+        if (Math.abs(delta) > clampHalfRad) {
+          const clampedAngle = baseRad + Math.sign(delta) * clampHalfRad;
+          p.x = TECH_CENTER + Math.cos(clampedAngle) * dist;
+          p.y = TECH_CENTER + Math.sin(clampedAngle) * dist;
+          moved = true;
+        }
+      }
       p.x = Math.max(marginX, Math.min(TECH_CANVAS_SIZE - marginX, p.x));
       p.y = Math.max(marginY, Math.min(TECH_CANVAS_SIZE - marginY - 36, p.y));
     }

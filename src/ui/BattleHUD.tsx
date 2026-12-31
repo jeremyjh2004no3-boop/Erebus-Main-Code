@@ -14,7 +14,6 @@ import {
   ShieldAlert,
   SkipForward,
   SlidersHorizontal,
-  UserPlus,
   Users,
   Video,
   X,
@@ -130,6 +129,10 @@ export interface BattleHUDSnapshot {
   selectedUnitGroups?: BattleRosterUnitGroup[];
   activeUnitGroups?: BattleRosterUnitGroup[];
   selectedAdmiralIds?: string[];
+  isCampaignBattle?: boolean;
+  attackerFaction?: FactionId | null;
+  defenderFaction?: FactionId | null;
+  battleTimeLimitSec?: number | null;
 }
 
 interface BattleHUDProps {
@@ -245,13 +248,17 @@ export function BattleHUD({
   const [feedExpanded, setFeedExpanded] = useState(!isCompactViewport);
   const [reinforceExpanded, setReinforceExpanded] = useState(!isCompactViewport);
   const [reinforceFilter, setReinforceFilter] = useState<ReinforcementFilterMode>('all');
-  const [fleetDockTab, setFleetDockTab] = useState<'commands' | 'admirals'>('commands');
   const [mobileMinimapOpen, setMobileMinimapOpen] = useState(false);
   const [mobileUnitPanelOpen, setMobileUnitPanelOpen] = useState(false);
   const primary = snap.primarySelected;
   const primaryDef = primary ? UNITS[primary.unitId] : null;
-  const mins = Math.floor(snap.elapsed / 60);
-  const secs = Math.floor(snap.elapsed % 60).toString().padStart(2, '0');
+  const hasCountdown = Boolean(snap.isCampaignBattle && snap.battleTimeLimitSec && snap.battleTimeLimitSec > 0);
+  const displaySec = hasCountdown ? Math.max(0, snap.battleTimeLimitSec! - snap.elapsed) : snap.elapsed;
+  const mins = Math.floor(displaySec / 60);
+  const secs = Math.floor(displaySec % 60).toString().padStart(2, '0');
+  const isPlayerDefender = Boolean(snap.defenderFaction && snap.defenderFaction === playerFaction);
+  const timerUrgent = hasCountdown && displaySec <= 120;
+  const timerWarn = hasCountdown && displaySec <= 300 && displaySec > 120;
   const factionAccent = FACTIONS[playerFaction]?.accentColor ?? '#38bdf8';
 
   const handleMinimapMouse = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -389,20 +396,53 @@ export function BattleHUD({
         {/* Top-left fleet & resource readout */}
         <div className={`hud-panel hud-scan-panel ${scanClass} anim-enter-top px-2.5 sm:px-3 py-1.5 flex flex-wrap lg:flex-nowrap items-center gap-x-2.5 gap-y-1 sm:gap-x-3.5 pointer-events-auto`}>
           <div>
-            <div className="text-[10px] uppercase tracking-[0.18em] text-slate-400">
-              {snap.sectorName}
+            <div className="text-[10px] uppercase tracking-[0.18em] text-slate-400 flex items-center gap-1.5">
+              <span>{snap.sectorName}</span>
+              {hasCountdown && (
+                <span
+                  data-testid="battle-role-badge"
+                  className={`px-1 py-px text-[8.5px] font-mono-hud font-bold border leading-tight ${
+                    isPlayerDefender
+                      ? 'border-emerald-400/70 bg-emerald-950/60 text-emerald-200'
+                      : 'border-amber-400/70 bg-amber-950/60 text-amber-200'
+                  }`}
+                >
+                  {isPlayerDefender ? 'DEFEND' : 'ATTACK'}
+                </span>
+              )}
             </div>
-            <div className="text-sm font-semibold text-slate-100 font-mono-hud">
+            <div
+              data-testid="battle-timer-readout"
+              className={`text-sm font-semibold font-mono-hud tabular-nums ${
+                timerUrgent ? 'text-red-400 animate-pulse' : timerWarn ? 'text-amber-300' : 'text-slate-100'
+              }`}
+              title={
+                hasCountdown
+                  ? isPlayerDefender
+                    ? 'Hold position until the timer reaches 0:00 (or destroy all attackers)'
+                    : 'Defeat all enemy ships before the timer reaches 0:00'
+                  : 'Battle elapsed time'
+              }
+            >
               {mins}:{secs}
+              {hasCountdown && (
+                <span className="ml-1.5 text-[9.5px] font-normal text-slate-400">
+                  {isPlayerDefender ? 'HOLD' : 'LEFT'}
+                </span>
+              )}
             </div>
           </div>
-          <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
-          <div>
-            <div className="text-[10px] uppercase tracking-[0.16em] text-slate-400">Credits</div>
-            <div className="text-sm font-semibold text-amber-300 font-mono-hud">
-              {Math.floor(snap.credits)}
-            </div>
-          </div>
+          {!snap.isCampaignBattle && (
+            <>
+              <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
+              <div data-testid="battle-credits-readout">
+                <div className="text-[10px] uppercase tracking-[0.16em] text-slate-400">Credits</div>
+                <div className="text-sm font-semibold text-amber-300 font-mono-hud">
+                  {Math.floor(snap.credits)}
+                </div>
+              </div>
+            </>
+          )}
           <div className="hidden sm:block h-6 w-px bg-slate-700/70" />
           <div className="flex items-center gap-3 sm:gap-4 text-xs font-mono-hud flex-wrap">
             <div>
@@ -1267,26 +1307,6 @@ export function BattleHUD({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0 ml-auto">
-                    {(['commands', 'admirals'] as const).map((tabKey) => (
-                      <button
-                        key={tabKey}
-                        type="button"
-                        tabIndex={-1}
-                        data-testid={`fleet-dock-tab-${tabKey}`}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          audio.playUiClick(580);
-                          setFleetDockTab(tabKey);
-                        }}
-                        className={`px-2 py-1 text-[9.5px] font-mono-hud uppercase tracking-wider border cursor-pointer ${
-                          fleetDockTab === tabKey
-                            ? 'border-sky-400 bg-sky-500/20 text-sky-100 font-semibold'
-                            : 'border-slate-700/80 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {tabKey === 'commands' ? 'Orders' : `Admirals (${orderedAdmirals.length})`}
-                      </button>
-                    ))}
                     {hasSelection && onDeselectAll && (
                       <button
                         type="button"
@@ -1307,9 +1327,8 @@ export function BattleHUD({
                   </div>
                 </div>
 
-                {/* Tab 1: Visual Roster Strip (Main Admiral -> Secondary Admirals -> Ship Unit Cards) + Orders Row */}
-                {fleetDockTab === 'commands' && (
-                  <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1.5">
+                {/* Unified Visual Roster Strip (Flagship Admiral -> Secondary Admirals -> Ship Unit Cards) + Orders Row */}
+                <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1.5">
                     <div className="flex items-end gap-2 overflow-x-auto hud-scroll pb-0.5">
                       {/* Main Fleet Admiral (far left, slightly larger to emphasize flagship authority) */}
                       {mainAdmiralProfile ? (
@@ -1322,8 +1341,6 @@ export function BattleHUD({
                             audio.playUiClick(600);
                             if (mainAdmiralEntry && onSelectAdmiralForce) {
                               onSelectAdmiralForce(mainAdmiralEntry.admiralId, e.shiftKey, false);
-                            } else {
-                              setFleetDockTab('admirals');
                             }
                           }}
                           onDoubleClick={() => {
@@ -1363,21 +1380,15 @@ export function BattleHUD({
                           </div>
                         </button>
                       ) : (
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          onClick={() => {
-                            audio.playUiClick(580);
-                            setFleetDockTab('admirals');
-                          }}
+                        <div
                           title="No Admiral attached to this battle force"
-                          className="w-[66px] h-[82px] shrink-0 border border-dashed border-amber-500/50 bg-slate-950/70 flex flex-col items-center justify-center gap-1 px-1 text-center cursor-pointer hover:border-amber-300"
+                          className="w-[66px] h-[82px] shrink-0 border border-dashed border-slate-600/60 bg-slate-950/60 flex flex-col items-center justify-center gap-1 px-1 text-center"
                         >
-                          <UserPlus className="w-4 h-4 text-amber-300/75" />
-                          <span className="text-[8px] font-mono-hud uppercase tracking-wider text-amber-200/80 leading-tight">
+                          <Users className="w-4 h-4 text-slate-500" />
+                          <span className="text-[8px] font-mono-hud uppercase tracking-wider text-slate-400 leading-tight">
                             No Adm
                           </span>
-                        </button>
+                        </div>
                       )}
 
                       {/* Secondary Admirals (slightly smaller than Main Admiral) */}
@@ -1555,91 +1566,6 @@ export function BattleHUD({
                       </div>
                     </div>
                   </div>
-                )}
-
-                {/* Tab 2: Admirals Roster & Command Detachment */}
-                {fleetDockTab === 'admirals' && (
-                  <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1.5 max-h-[150px] overflow-y-auto hud-scroll">
-                    {orderedAdmirals.length > 0 ? (
-                      orderedAdmirals.map((adm, idx) => {
-                        const prof = getAdmiralProfile(adm.admiralId);
-                        const pct = Math.min(100, Math.round((adm.usedPoints / Math.max(1, adm.commandCap)) * 100));
-                        return (
-                          <div
-                            key={adm.admiralId}
-                            className="flex items-center justify-between gap-2.5 p-1.5 border border-slate-800 bg-slate-950/70"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              {prof && (
-                                <img
-                                  src={prof.src}
-                                  alt={prof.name}
-                                  className="w-8 h-10 object-cover object-top border shrink-0 bg-slate-900"
-                                  style={{ borderColor: adm.alive ? prof.accentColor : '#64748b' }}
-                                />
-                              )}
-                              <div className="min-w-0">
-                                <div className="text-[11px] font-semibold text-slate-100 truncate">
-                                  {prof?.name ?? adm.name}
-                                </div>
-                                <div className="text-[9.5px] font-mono-hud uppercase tracking-wider text-slate-400">
-                                  {idx === 0 ? 'Main Admiral' : 'Sub-Commander'} · {adm.alive ? adm.rankLabel : 'Fallen'}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="w-20 hidden sm:block">
-                                <div className="flex justify-between text-[9px] font-mono-hud text-slate-400">
-                                  <span>CMD</span>
-                                  <span className="tabular-nums">
-                                    {adm.usedPoints}/{adm.commandCap}
-                                  </span>
-                                </div>
-                                <div className="h-1 bg-slate-900 mt-0.5 overflow-hidden">
-                                  <div
-                                    className="h-full"
-                                    style={{ width: `${pct}%`, backgroundColor: adm.accentColor }}
-                                  />
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                tabIndex={-1}
-                                disabled={!adm.alive}
-                                onClick={() => {
-                                  audio.playUiClick(620);
-                                  onSelectAdmiralForce?.(adm.admiralId, false, true);
-                                }}
-                                className="hud-btn px-2 py-1 text-[9.5px] font-mono-hud uppercase tracking-wider cursor-pointer disabled:opacity-45"
-                              >
-                                Select
-                              </button>
-                              {hasSelection && onDelegateSelected && (
-                                <button
-                                  type="button"
-                                  tabIndex={-1}
-                                  disabled={!adm.alive}
-                                  onClick={() => {
-                                    audio.playOrderConfirm();
-                                    onDelegateSelected(adm.admiralId);
-                                  }}
-                                  className="px-2 py-1 text-[9.5px] font-mono-hud uppercase tracking-wider border border-sky-500/60 bg-sky-950/60 text-sky-200 hover:bg-sky-900/75 cursor-pointer disabled:opacity-45"
-                                >
-                                  Delegate
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })
-                    ) : (
-                      <div className="py-3 text-center text-[11px] font-mono-hud text-slate-500">
-                        No named Admirals commanding this engagement.
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
           );
