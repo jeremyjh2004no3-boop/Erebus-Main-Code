@@ -60,6 +60,7 @@ export interface FactionIncomeBreakdown {
   moonAlloys: number;
   repairBonus: number;
   prodSpeedBonus: number;
+  researchSpeedBonus: number;
   sensorBonus: number;
   blockadedSectors?: number;
 }
@@ -340,6 +341,7 @@ export function calculateFactionIncomeBreakdown(
   let moonAlloys = 0;
   let repairBonus = 0;
   let prodSpeedBonus = 0;
+  let researchSpeedBonus = 0;
   let sensorBonus = 0;
 
   let blockadedSectors = 0;
@@ -362,6 +364,8 @@ export function calculateFactionIncomeBreakdown(
       alloys += st.alloyBonus * tradeMult;
       prodSpeedBonus += st.productionSpeedBonus;
       sensorBonus += st.sensorBonus;
+      if (stId === 'research_lab') researchSpeedBonus += ECONOMY_CONFIG.structures.research_lab.researchSpeedBonus;
+      if (stId === 'repair_bay') repairBonus += ECONOMY_CONFIG.structures.repair_bay.repairBonus;
     }
   }
 
@@ -372,13 +376,14 @@ export function calculateFactionIncomeBreakdown(
     if (!mState) continue;
     const parent = campaign.sectors[mDef.parentSectorId];
     if (!parent || parent.owner !== faction || parent.isBesieged) continue;
-    const enemyHeldOrRaided = mState.owner !== faction || Boolean(mState.raidedBy && mState.raidedBy !== faction);
+    const enemyHeld = mState.owner !== faction;
+    const moonLv = mState.level ?? (mState.upgraded ? ECONOMY_CONFIG.moons.maxUpgradeLevel : 0);
     const y = getMoonYield(
       mDef.type,
-      mState.upgraded,
+      moonLv,
       mState.integrity / 100,
       mState.unrestTimer,
-      enemyHeldOrRaided
+      enemyHeld
     );
     grossCredits += y.credits;
     moonCredits += y.credits;
@@ -422,6 +427,7 @@ export function calculateFactionIncomeBreakdown(
     moonAlloys: Number(moonAlloys.toFixed(2)),
     repairBonus: Number(repairBonus.toFixed(2)),
     prodSpeedBonus: Number(prodSpeedBonus.toFixed(2)),
+    researchSpeedBonus: Number(researchSpeedBonus.toFixed(2)),
     sensorBonus: Math.round(sensorBonus),
     blockadedSectors,
   };
@@ -551,17 +557,18 @@ export function getMoonBonusSummary(campaign: CampaignState, moonId: string) {
   if (!mDef || !mState) return null;
   const parent = campaign.sectors[mDef.parentSectorId];
   const heldByParent = parent?.owner !== null && mState.owner === parent?.owner;
-  const raided = Boolean(mState.raidedBy && mState.raidedBy !== mState.owner);
+  const moonLv = mState.level ?? (mState.upgraded ? ECONOMY_CONFIG.moons.maxUpgradeLevel : 0);
   return {
     def: mDef,
     state: mState,
-    activeForParent: heldByParent && !raided,
+    level: moonLv,
+    activeForParent: heldByParent,
     yield: getMoonYield(
       mDef.type,
-      mState.upgraded,
+      moonLv,
       mState.integrity / 100,
       mState.unrestTimer,
-      !heldByParent || raided
+      !heldByParent
     ),
   };
 }
@@ -766,7 +773,6 @@ export function computeSectorVisibility(
     if (m.type !== 'listening_post') continue;
     const ms = moonsMap[m.id];
     if (!ms || ms.owner !== faction) continue;
-    if (ms.raidedBy && ms.raidedBy !== faction) continue;
     const parent = campaign.sectors[m.parentSectorId];
     if (!parent || parent.owner !== faction || parent.isBesieged) continue;
     listeningSectors.add(m.parentSectorId);

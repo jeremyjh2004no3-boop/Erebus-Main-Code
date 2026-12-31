@@ -4,6 +4,8 @@ import { FACTIONS } from '../data/factions';
 import { UNITS } from '../data/units';
 import { getProjectileVisualClass, WEAPONS } from '../data/weapons';
 import { getShipSprite } from './shipSprites';
+import { resolveUnitTacticalDecal } from '../data/shipClassDecals';
+import { drawCanvasTacticalDecal } from './shipClassDecalCanvas';
 
 export interface CameraState {
   x: number;
@@ -704,6 +706,7 @@ export class BattleRenderer {
       const hr = Math.max(0, s.hull / Math.max(1, s.maxHull));
       ctx.fillStyle = hr > 0.5 ? '#22c55e' : hr > 0.25 ? '#f59e0b' : '#ef4444';
       ctx.fillRect(bx, yy, bw * hr, 2.5);
+      drawCanvasTacticalDecal(ctx, resolveUnitTacticalDecal(def), s.x, by - 2, 13);
       ctx.restore();
     }
   }

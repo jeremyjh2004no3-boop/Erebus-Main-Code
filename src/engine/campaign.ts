@@ -105,6 +105,7 @@ function createInitialMoonState(moonId: string, parentSectorId: string, owner: F
     integrity: 100,
     militia: ECONOMY_CONFIG.moons.militiaMax,
     unrestTimer: 0,
+    level: 0,
     upgraded: false,
     raidedBy: null,
     raidTimer: 0,
@@ -393,6 +394,16 @@ export function loadCampaignFromStorage(): CampaignState | null {
       if (!parsed.moons[m.id]) {
         const parentOwner = parsed.sectors[m.parentSectorId]?.owner ?? null;
         parsed.moons[m.id] = createInitialMoonState(m.id, m.parentSectorId, parentOwner);
+      } else {
+        const ms = parsed.moons[m.id];
+        if (typeof ms.level !== 'number') {
+          ms.level = ms.upgraded ? ECONOMY_CONFIG.moons.maxUpgradeLevel : 0;
+        } else {
+          ms.level = Math.max(0, Math.min(ECONOMY_CONFIG.moons.maxUpgradeLevel, Math.floor(ms.level)));
+        }
+        ms.upgraded = ms.level > 0;
+        ms.raidedBy = null;
+        ms.raidTimer = 0;
       }
     }
     if (typeof parsed.speed !== 'number') parsed.speed = 1;
@@ -753,7 +764,10 @@ export function queueMoonUpgrade(state: CampaignState, faction: FactionId, moonI
   const mState = state.moons?.[moonId];
   if (!mDef || !mState) return 'Moon not found.';
   if (mState.owner !== faction) return 'Moon not controlled.';
-  if (mState.upgraded) return 'Moon already upgraded.';
+  const currentLevel = mState.level ?? (mState.upgraded ? ECONOMY_CONFIG.moons.maxUpgradeLevel : 0);
+  if (currentLevel >= ECONOMY_CONFIG.moons.maxUpgradeLevel) {
+    return `Moon already at max level (${ECONOMY_CONFIG.moons.maxUpgradeLevel}).`;
+  }
   if (state.buildQueues[faction].some((q) => q.kind === 'moon_upgrade' && q.moonId === moonId)) {
     return 'Upgrade already queued.';
   }
@@ -762,15 +776,16 @@ export function queueMoonUpgrade(state: CampaignState, faction: FactionId, moonI
   if (state.credits[faction] < cCost) return `Need ${cCost} Credits.`;
   if ((state.alloys?.[faction] ?? 0) < aCost) return `Need ${aCost} Alloys.`;
 
+  const nextLevel = currentLevel + 1;
   state.credits[faction] -= cCost;
   state.alloys[faction] = (state.alloys[faction] ?? 0) - aCost;
   state.buildQueues[faction].push({
     id: uid('mq'),
     kind: 'moon_upgrade',
     targetId: moonId,
-    label: `Upgrade ${mDef.name}`,
-    remainingTime: 22,
-    totalTime: 22,
+    label: `${mDef.name} Lv ${nextLevel}`,
+    remainingTime: ECONOMY_CONFIG.moons.upgradeTime,
+    totalTime: ECONOMY_CONFIG.moons.upgradeTime,
     cost: cCost,
     alloyCost: aCost,
     sectorId: mDef.parentSectorId,
@@ -930,7 +945,6 @@ export function captureMoonOrder(state: CampaignState, faction: FactionId, moonI
   );
   if (enemyHere) return 'Clear enemy defenders first.';
   mState.capturingFaction = faction;
-  fleet.patrolMoonId = moonId;
   if (mState.owner === state.playerFaction) {
     pushAlert(state, 'moon_attacked', `${mDef.name} is under capture attempt!`, {
       sectorId: mDef.parentSectorId,
@@ -1293,7 +1307,11 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
   for (const fleet of state.fleets) {
     if (fleet.movingToSectorId) continue;
     const sec = state.sectors[fleet.sectorId];
-    if (sec && sec.owner === fleet.faction && (sec.hasBase || sec.structures.includes('orbital_shipyard'))) {
+    if (
+      sec &&
+      sec.owner === fleet.faction &&
+      (sec.hasBase || sec.structures.includes('orbital_shipyard') || sec.structures.includes('repair_bay'))
+    ) {
       const inc = calculateFactionIncomeBreakdown(state, fleet.faction);
       const repairMult = 1 + inc.repairBonus;
       for (const s of fleet.ships) {
@@ -1323,7 +1341,8 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
         if (isCapUnit) activeCapFacilities.add(slotKey);
         else activeKinds.add(item.kind);
 
-        item.remainingTime -= dt;
+        const resMult = item.kind === 'research' ? 1 + calculateFactionIncomeBreakdown(state, faction).researchSpeedBonus : 1;
+        item.remainingTime -= dt * resMult;
         if (item.remainingTime <= 0) {
           if (item.kind === 'unit') {
             let fleet =
@@ -1392,9 +1411,11 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
           } else if (item.kind === 'moon_upgrade' && item.moonId) {
             const ms = state.moons[item.moonId];
             if (ms && ms.owner === faction) {
-              ms.upgraded = true;
+              const curLv = ms.level ?? (ms.upgraded ? ECONOMY_CONFIG.moons.maxUpgradeLevel : 0);
+              ms.level = Math.min(ECONOMY_CONFIG.moons.maxUpgradeLevel, curLv + 1);
+              ms.upgraded = ms.level > 0;
               ms.militia = Math.min(
-                ECONOMY_CONFIG.moons.militiaMax + ECONOMY_CONFIG.moons.militiaUpgradeBonus,
+                ECONOMY_CONFIG.moons.militiaMax + ECONOMY_CONFIG.moons.militiaUpgradeBonus * ms.level,
                 ms.militia + ECONOMY_CONFIG.moons.militiaUpgradeBonus
               );
             }
@@ -1523,51 +1544,22 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
     }
   }
 
-  // Step moons: unrest decay, integrity/militia recovery, raids, and captures
+  // Step moons: unrest decay, integrity/militia recovery, and captures (raids removed)
   for (const mDef of MOONS) {
     const ms = state.moons[mDef.id];
     if (!ms) continue;
     if (ms.unrestTimer > 0) ms.unrestTimer = Math.max(0, ms.unrestTimer - dt);
-
-    const maxMilitia =
-      ECONOMY_CONFIG.moons.militiaMax + (ms.upgraded ? ECONOMY_CONFIG.moons.militiaUpgradeBonus : 0);
-
     if (ms.raidedBy) {
-      const raiderFleet = state.fleets.find(
-        (f) => f.faction === ms.raidedBy && f.sectorId === mDef.parentSectorId && !f.movingToSectorId && f.ships.length > 0
-      );
-      if (!raiderFleet) {
-        ms.raidedBy = null;
-        ms.raidTimer = 0;
-      } else {
-        ms.raidTimer -= dt;
-        // Militia fights raiders slowly
-        ms.militia = Math.max(0, ms.militia - dt * 16);
-        if (ms.raidTimer <= 0) {
-          const victim = ms.owner;
-          const stealCreds = ECONOMY_CONFIG.moons.raidCreditSteal;
-          const stealAlloys = ECONOMY_CONFIG.moons.raidAlloySteal;
-          const raiderCaps = calculateFactionStorageCaps(state, ms.raidedBy);
-          if (victim) {
-            const actualC = Math.min(state.credits[victim], stealCreds);
-            const actualA = Math.min(state.alloys[victim], stealAlloys);
-            state.credits[victim] -= actualC;
-            state.alloys[victim] -= actualA;
-            state.credits[ms.raidedBy] = Math.min(raiderCaps.creditCap, state.credits[ms.raidedBy] + actualC);
-            state.alloys[ms.raidedBy] = Math.min(raiderCaps.alloyCap, state.alloys[ms.raidedBy] + actualA);
-          } else {
-            state.credits[ms.raidedBy] = Math.min(raiderCaps.creditCap, state.credits[ms.raidedBy] + Math.round(stealCreds * 0.5));
-            state.alloys[ms.raidedBy] = Math.min(raiderCaps.alloyCap, state.alloys[ms.raidedBy] + Math.round(stealAlloys * 0.5));
-          }
-          ms.integrity = Math.max(20, ms.integrity - ECONOMY_CONFIG.moons.raidIntegrityDamage);
-          ms.raidedBy = null;
-          ms.raidTimer = 0;
-        }
-      }
-    } else {
-      ms.integrity = Math.min(100, ms.integrity + ECONOMY_CONFIG.moons.integrityRecoveryPerSec * dt);
-      ms.militia = Math.min(maxMilitia, ms.militia + ECONOMY_CONFIG.moons.militiaRecoveryPerSec * dt);
+      ms.raidedBy = null;
+      ms.raidTimer = 0;
     }
+
+    const moonLv = ms.level ?? (ms.upgraded ? ECONOMY_CONFIG.moons.maxUpgradeLevel : 0);
+    const maxMilitia =
+      ECONOMY_CONFIG.moons.militiaMax + ECONOMY_CONFIG.moons.militiaUpgradeBonus * moonLv;
+
+    ms.integrity = Math.min(100, ms.integrity + ECONOMY_CONFIG.moons.integrityRecoveryPerSec * dt);
+    ms.militia = Math.min(maxMilitia, ms.militia + ECONOMY_CONFIG.moons.militiaRecoveryPerSec * dt);
 
     // Moon capture progress when capturing fleet is orbiting unopposed
     if (ms.capturingFaction && ms.capturingFaction !== ms.owner) {
@@ -1814,7 +1806,9 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
           const hubMult =
             (nbSec.hasBase ? 0.35 : 0) +
             (sec.structures.includes('mining_station') ? 0.25 : 0) +
-            (nbSec.structures.includes('storage_vault') ? 0.25 : 0);
+            (nbSec.structures.includes('storage_vault') ? 0.25 : 0) +
+            (sec.structures.includes('trade_hub') ? ECONOMY_CONFIG.structures.trade_hub.tradeConvoyBonus : 0) +
+            (nbSec.structures.includes('trade_hub') ? ECONOMY_CONFIG.structures.trade_hub.tradeConvoyBonus : 0);
           const totalMult = richMult + hubMult;
           const creditValue = Math.round(ECONOMY_CONFIG.trade.baseCreditValue * totalMult);
           const alloyValue = Math.round(ECONOMY_CONFIG.trade.baseAlloyValue * totalMult);
@@ -1895,9 +1889,13 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
   sim.credits[enemyFaction] = state.credits[enemyFaction];
 
   const spawnFleet = (faction: FactionId, sideX: number, dir: 1 | -1) => {
+    const shieldGenCount =
+      sec.owner === faction ? sec.structures.filter((s) => s === 'shield_generator').length : 0;
+    const orbitalShieldMult = 1 + shieldGenCount * ECONOMY_CONFIG.structures.shield_generator.orbitalShieldBonus;
     if (sec.owner === faction && sec.hasBase && sec.baseUnitId) {
       sim.spawnShip(sec.baseUnitId, faction, sideX - dir * 520, WORLD_H / 2, dir === 1 ? 0 : Math.PI, {
         hullRatio: sec.baseHpRatio,
+        shieldMult: orbitalShieldMult,
       });
     }
     if (sec.owner === faction) {
@@ -1916,7 +1914,8 @@ export function buildBattleForSector(state: CampaignState, sectorId: string): Ba
           faction,
           sideX - dir * 200,
           WORLD_H / 2 + (i - (defCount - 1) / 2) * 380,
-          dir === 1 ? 0 : Math.PI
+          dir === 1 ? 0 : Math.PI,
+          { shieldMult: orbitalShieldMult }
         );
       }
     }

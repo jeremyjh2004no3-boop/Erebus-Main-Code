@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PORTRAITS, PORTRAITS_BY_FACTION_ROLE, type PortraitRole } from '../data/portraits';
-import { COMMS_EVENT_SPECS, CommsManager, createCommsMessage } from './comms';
+import {
+  ADMIN_RESEARCH_EVENTS,
+  COMMS_EVENT_SPECS,
+  CommsManager,
+  FACTION_COMMS_ADVISORS,
+  createCommsMessage,
+} from './comms';
+import { countTotalExpandedLines, getRivalSpecificLines } from './commsLinesExpansion';
 
 test('all 190 portraits exist on disk and match faction/role structure', () => {
   assert.equal(PORTRAITS.length, 190);
@@ -68,26 +75,94 @@ test('enemy taunt uses opposing faction portrait and supports explicit 3-faction
   assert.equal(xynVsThan.isHostile, true);
 });
 
-test('battle chatter maps losses and winning states to soldiers or pilots', () => {
-  const lossMsg = createCommsMessage({
+test('all 6 faction advisor portraits exist on disk and route combat vs admin/research while ignoring Dronos', () => {
+  for (const faction of ['thanaric', 'vanati', 'xyntaria'] as const) {
+    const { combat, admin } = FACTION_COMMS_ADVISORS[faction];
+    for (const adv of [combat, admin]) {
+      const diskPath = path.join(process.cwd(), 'public', adv.src.replace(/^\//, ''));
+      assert.equal(fs.existsSync(diskPath), true, `Missing advisor asset: ${diskPath}`);
+    }
+
+    const battleMsg = createCommsMessage({
+      eventType: 'player_heavy_losses',
+      playerFaction: faction,
+      now: 3000,
+      rng: () => 0.1,
+    });
+    assert.equal(battleMsg.speakerId, combat.id);
+    assert.equal(battleMsg.speakerName, combat.name);
+    assert.equal(battleMsg.role, 'command');
+    assert.equal(battleMsg.avatarSrc, combat.src);
+
+    const winMsg = createCommsMessage({
+      eventType: 'player_winning',
+      playerFaction: faction,
+      now: 4000,
+      rng: () => 0.5,
+    });
+    assert.equal(winMsg.speakerId, combat.id);
+    assert.equal(winMsg.role, 'command');
+
+    for (const et of ADMIN_RESEARCH_EVENTS) {
+      const adminMsg = createCommsMessage({
+        eventType: et,
+        playerFaction: faction,
+        tokens: { unit: 'Cruiser', structure: 'Drydock', tech: 'Shields', moon: 'Luna' },
+        now: 5000,
+        rng: () => 0.3,
+      });
+      assert.equal(adminMsg.speakerId, admin.id, `${faction} ${et} should use admin advisor`);
+      assert.equal(adminMsg.speakerName, admin.name);
+      assert.equal(adminMsg.role, 'admin');
+      assert.equal(adminMsg.avatarSrc, admin.src);
+    }
+  }
+
+  // Hostile taunts from non-Dronos factions use their left-side combat advisor
+  const hostile = createCommsMessage({
+    eventType: 'enemy_taunt',
+    playerFaction: 'xyntaria',
+    enemyFaction: 'thanaric',
+    now: 6000,
+    rng: () => 0.2,
+  });
+  assert.equal(hostile.isHostile, true);
+  assert.equal(hostile.speakerId, FACTION_COMMS_ADVISORS.thanaric.combat.id);
+  assert.equal(hostile.speakerName, 'G. Adm. Yevgeny Orlov');
+
+  // Dronos continues using its original PORTRAITS unit pool
+  const dronosLoss = createCommsMessage({
     eventType: 'player_heavy_losses',
-    playerFaction: 'thanaric',
-    now: 3000,
+    playerFaction: 'dronos',
+    now: 7000,
     rng: () => 0.0,
   });
-  assert.equal(lossMsg.faction, 'thanaric');
-  assert.equal(lossMsg.isHostile, false);
-  assert.ok(lossMsg.role === 'soldier' || lossMsg.role === 'pilot');
+  assert.equal(dronosLoss.faction, 'dronos');
+  assert.ok(dronosLoss.role === 'soldier' || dronosLoss.role === 'pilot');
+  assert.match(dronosLoss.avatarSrc, /^\/assets\/portraits\/dronos\/unit_\d{2}\.jpg$/);
 
-  const winMsg = createCommsMessage({
-    eventType: 'player_winning',
-    playerFaction: 'vanati',
-    now: 4000,
-    rng: () => 0.5,
+  const dronosResearch = createCommsMessage({
+    eventType: 'research_complete',
+    playerFaction: 'dronos',
+    tokens: { tech: 'Rail Coils' },
+    now: 7500,
+    rng: () => 0.0,
   });
-  assert.equal(winMsg.faction, 'vanati');
-  assert.equal(winMsg.isHostile, false);
-  assert.ok(winMsg.role === 'soldier' || winMsg.role === 'pilot');
+  assert.match(dronosResearch.avatarSrc, /^\/assets\/portraits\/dronos\/unit_\d{2}\.jpg$/);
+});
+
+test('dialogue bank provides 500+ unique lines per faction and rival-specific lines for every pair', () => {
+  const factions = ['thanaric', 'vanati', 'xyntaria', 'dronos'] as const;
+  for (const f of factions) {
+    assert.ok(countTotalExpandedLines(f) >= 500, `${f} has ${countTotalExpandedLines(f)} lines (need >= 500)`);
+  }
+  for (const speaker of factions) {
+    for (const target of factions) {
+      if (speaker === target) continue;
+      const taunts = getRivalSpecificLines('enemy_taunt', speaker, target);
+      assert.ok(taunts.length >= 6, `Expected >= 6 rival taunts for ${speaker} -> ${target}`);
+    }
+  }
 });
 
 test('CommsManager enforces cooldowns, auto-expiry, and priority override', () => {

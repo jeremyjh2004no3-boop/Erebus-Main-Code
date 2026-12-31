@@ -111,12 +111,13 @@ export interface MoonState {
   id: string;
   parentSectorId: string;
   owner: FactionId | null;
-  integrity: number; // 0..100, recovers over time after raids
-  militia: number; // 0..100 (or 145 upgraded), defends against raids/captures
+  integrity: number; // 0..100, recovers over time
+  militia: number; // 0..100 (up to +45 at level 5)
   unrestTimer: number; // seconds remaining after parent planet flips owner
-  upgraded: boolean; // max 1 upgrade per moon
+  level?: number; // 0..5 upgrade tiers (each level adds 1/5 of legacy full upgrade bonus)
+  upgraded: boolean; // true when level >= 1 (kept for save compatibility)
   raidedBy: FactionId | null;
-  raidTimer: number; // active raid countdown
+  raidTimer: number;
   captureProgress: number; // 0..100
   capturingFaction: FactionId | null;
 }
@@ -272,7 +273,17 @@ export interface UnitDef {
 }
 
 export interface StructureDef {
-  id: 'defense_station' | 'orbital_shipyard' | 'sensor_array' | 'mining_station' | 'storage_vault' | 'military_academy';
+  id:
+    | 'defense_station'
+    | 'orbital_shipyard'
+    | 'sensor_array'
+    | 'mining_station'
+    | 'storage_vault'
+    | 'military_academy'
+    | 'research_lab'
+    | 'shield_generator'
+    | 'trade_hub'
+    | 'repair_bay';
   name: string;
   cost: number;
   alloyCost: number;

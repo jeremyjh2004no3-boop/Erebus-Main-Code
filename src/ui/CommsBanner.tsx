@@ -147,7 +147,7 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
           <img
             src={message.avatarSrc}
             alt={message.speakerName}
-            className="w-full h-full object-cover object-top scale-[1.06]"
+            className="w-full h-full object-cover object-top scale-100"
             draggable={false}
           />
           <div
@@ -184,13 +184,13 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
               </button>
             </div>
 
-            <div className="flex items-baseline gap-1.5 mt-0.5 min-w-0">
-              <span className="text-[11px] font-semibold tracking-wide text-slate-50 truncate">
+            <div className="mt-0.5 min-w-0">
+              <div className="text-[11px] font-semibold tracking-wide text-slate-50 leading-tight truncate">
                 {message.speakerName}
-              </span>
-              <span className="text-[9px] text-slate-400 truncate hidden sm:inline">
+              </div>
+              <div className="text-[8.5px] text-slate-400 leading-tight truncate">
                 {message.speakerTitle}
-              </span>
+              </div>
             </div>
           </div>
 

@@ -11,6 +11,7 @@ import {
   searchCodexEntries,
   validateCodexReferences,
 } from './codex';
+import { PORTRAITS } from './portraits';
 
 test('all Codex unit, sector, and tech references resolve to real game definitions', () => {
   const result = validateCodexReferences();
@@ -99,4 +100,26 @@ test('Codex overview and rank ladder align with the 5-tier Admiral hierarchy', (
   ]) {
     assert.ok(searchCodexEntries(term).length > 0, `Expected codex search hit for canonical lore term: ${term}`);
   }
+});
+
+test('portraits and codex eliminate duplicate Gorath and Valerian Krov mismatches', () => {
+  const thGov = PORTRAITS.find((p) => p.id === 'thanaric_gov_0');
+  const xyGov = PORTRAITS.find((p) => p.id === 'xyntaria_gov_0');
+  const thCmd = PORTRAITS.find((p) => p.id === 'thanaric_command_0');
+  const thAdm = PORTRAITS.find((p) => p.id === 'thanaric_admin_0');
+  const xyAdm = PORTRAITS.find((p) => p.id === 'xyntaria_admin_0');
+
+  assert.equal(thGov?.name, 'Emperor Dieter Xeraphen');
+  assert.equal(xyGov?.name, 'President Alexander Renaud');
+  assert.equal(thCmd?.name, 'Grand Marshal Gorath');
+  assert.notEqual(thAdm?.name, xyAdm?.name);
+
+  for (const p of PORTRAITS) {
+    assert.ok(!p.name.toLowerCase().includes('valerian krov'), `Unexpected Valerian Krov mismatch on ${p.id}`);
+    if (p.faction === 'xyntaria') {
+      assert.ok(!p.name.toLowerCase().includes('gorath'), `Xyntaria portrait ${p.id} must not duplicate Thanaric Gorath`);
+    }
+  }
+  const xyFigNames = CODEX_FACTIONS.xyntaria.figures.map((f) => f.name.toLowerCase());
+  assert.ok(xyFigNames.every((n) => !n.includes('gorath') && !n.includes('valerian krov')));
 });

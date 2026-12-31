@@ -28,6 +28,10 @@ export const ECONOMY_CONFIG = {
     mining_station: { credits: 240, alloys: 30, buildTime: 16, incomeCredits: 14, incomeAlloys: 2.4, fleetCapBonus: 0, sensorBonus: 0, prodSpeedBonus: 0, creditCapBonus: 600, alloyCapBonus: 350 },
     storage_vault: { credits: 220, alloys: 40, buildTime: 14, incomeCredits: 2, incomeAlloys: 0.4, fleetCapBonus: 2, sensorBonus: 0, prodSpeedBonus: 0.05, creditCapBonus: 3200, alloyCapBonus: 1100 },
     military_academy: { credits: 260, alloys: 55, buildTime: 18, incomeCredits: 0, incomeAlloys: 0, fleetCapBonus: 5, sensorBonus: 0, prodSpeedBonus: 0, creditCapBonus: 400, alloyCapBonus: 200 },
+    research_lab: { credits: 290, alloys: 50, buildTime: 20, incomeCredits: 3, incomeAlloys: 0, fleetCapBonus: 0, sensorBonus: 60, prodSpeedBonus: 0, creditCapBonus: 400, alloyCapBonus: 200, researchSpeedBonus: 0.2 },
+    shield_generator: { credits: 320, alloys: 65, buildTime: 22, incomeCredits: 0, incomeAlloys: 0, fleetCapBonus: 0, sensorBonus: 120, prodSpeedBonus: 0, creditCapBonus: 300, alloyCapBonus: 200, orbitalShieldBonus: 0.25 },
+    trade_hub: { credits: 250, alloys: 35, buildTime: 16, incomeCredits: 6, incomeAlloys: 0, fleetCapBonus: 0, sensorBonus: 0, prodSpeedBonus: 0, creditCapBonus: 600, alloyCapBonus: 150, tradeConvoyBonus: 0.35 },
+    repair_bay: { credits: 300, alloys: 70, buildTime: 20, incomeCredits: 0, incomeAlloys: 0, fleetCapBonus: 3, sensorBonus: 0, prodSpeedBonus: 0.05, creditCapBonus: 300, alloyCapBonus: 450, repairBonus: 0.45 },
   },
 
   /** Storage cap baseline and per-planet expansion. */
@@ -197,7 +201,7 @@ export const ECONOMY_CONFIG = {
 
   /** Capturable Moon rules (Mount & Blade village-fief model). */
   moons: {
-    captureTime: 10.0,
+    captureTime: 8.0,
     unrestDuration: 45.0,
     unrestOutputMultiplier: 0.35,
     raidDuration: 6.0,
@@ -207,10 +211,14 @@ export const ECONOMY_CONFIG = {
     integrityRecoveryPerSec: 1.4,
     militiaMax: 100,
     militiaRecoveryPerSec: 1.6,
-    militiaUpgradeBonus: 45,
-    upgradeCreditCost: 260,
-    upgradeAlloyCost: 45,
-    upgradeOutputMultiplier: 1.6,
+    maxUpgradeLevel: 5,
+    militiaUpgradeBonus: 9, // 45 / 5 per level
+    upgradeCreditCost: 52, // 260 / 5 per level
+    upgradeAlloyCost: 9, // 45 / 5 per level
+    upgradeTime: 8, // seconds per upgrade tier
+    upgradeOutputStep: 0.12, // +12% per level (+60% at Lv 5, matching old 1.6x)
+    upgradeFleetCapStep: 0.10, // +10% per level (+50% at Lv 5, matching old 1.5x)
+    upgradeOutputMultiplier: 1.6, // legacy maxed reference (Lv 5)
     /** Raw (pre-halving) credit yield & secondary bonuses per moon type. */
     yields: {
       mining: { credits: 11, alloys: 2.5, fleetCap: 0, repairBonus: 0, prodSpeedBonus: 0, sensorBonus: 0 },
@@ -225,10 +233,10 @@ export const ECONOMY_CONFIG = {
   sectorCaptureTime: 12.0,
 
   /** Distance-based hyperlane travel time constants (in world units). */
-  travelBaseSeconds: 2.2,
-  travelSecondsPerWorldUnit: 0.085,
-  travelMinSeconds: 4.5,
-  travelMaxSeconds: 22.0,
+  travelBaseSeconds: 1.7,
+  travelSecondsPerWorldUnit: 0.068,
+  travelMinSeconds: 3.6,
+  travelMaxSeconds: 16.5,
 
   /** Sector Trade Convoys & Hyperlane Blockades. */
   trade: {
@@ -336,16 +344,23 @@ export function halveCredits(raw: number): number {
 
 export function getMoonYield(
   moonType: keyof typeof ECONOMY_CONFIG.moons.yields,
-  upgraded: boolean,
+  upgradeLevelOrBool: number | boolean,
   integrityRatio: number,
   unrestTimer: number,
-  isRaidedOrEnemyHeld: boolean,
+  isEnemyHeld: boolean,
 ): { credits: number; alloys: number; fleetCap: number; repairBonus: number; prodSpeedBonus: number; sensorBonus: number } {
-  if (isRaidedOrEnemyHeld) {
+  if (isEnemyHeld) {
     return { credits: 0, alloys: 0, fleetCap: 0, repairBonus: 0, prodSpeedBonus: 0, sensorBonus: 0 };
   }
   const base = ECONOMY_CONFIG.moons.yields[moonType];
-  const upgMult = upgraded ? ECONOMY_CONFIG.moons.upgradeOutputMultiplier : 1;
+  const level =
+    typeof upgradeLevelOrBool === 'boolean'
+      ? upgradeLevelOrBool
+        ? ECONOMY_CONFIG.moons.maxUpgradeLevel
+        : 0
+      : Math.max(0, Math.min(ECONOMY_CONFIG.moons.maxUpgradeLevel, Math.floor(upgradeLevelOrBool)));
+  const upgMult = 1 + level * ECONOMY_CONFIG.moons.upgradeOutputStep;
+  const fleetCapMult = 1 + level * ECONOMY_CONFIG.moons.upgradeFleetCapStep;
   const healthMult = Math.max(0.25, Math.min(1, integrityRatio));
   const unrestMult = unrestTimer > 0 ? ECONOMY_CONFIG.moons.unrestOutputMultiplier : 1;
   const factor = upgMult * healthMult * unrestMult;
@@ -353,7 +368,7 @@ export function getMoonYield(
   return {
     credits: halveCredits(base.credits) * factor,
     alloys: base.alloys * factor,
-    fleetCap: Math.round(base.fleetCap * (upgraded ? 1.5 : 1) * (unrestTimer > 0 ? 0.5 : 1)),
+    fleetCap: Math.round(base.fleetCap * fleetCapMult * (unrestTimer > 0 ? 0.5 : 1)),
     repairBonus: base.repairBonus * factor,
     prodSpeedBonus: base.prodSpeedBonus * factor,
     sensorBonus: Math.round(base.sensorBonus * factor),

@@ -22,7 +22,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { CampaignState, FleetComposition, ShipClass } from '../data/types';
+import type { CampaignState, FleetComposition, ShipClass, StrategicFleet } from '../data/types';
 import { FACTIONS } from '../data/factions';
 import { getSectorDistance, GALAXY_SECTORS, SECTOR_BY_ID } from '../data/galaxy';
 import { STRUCTURE_LIST, STRUCTURES } from '../data/structures';
@@ -39,14 +39,11 @@ import {
   isEscalatingUnit,
 } from '../data/economyConfig';
 import {
-  assignFleetPatrolMoon,
-  buildAlloyCorvette,
   buyAlloysWithCredits,
   captureMoonOrder,
   combineFleetsInSector,
   dispatchFleetToAiBattle,
   findAvailableAdmiralFleet,
-  fortifySectorWithAlloys,
   getFacilityCapitalSlotCount,
   getProductionMultiplier,
   joinAiBattle,
@@ -54,7 +51,6 @@ import {
   queueMoonUpgrade,
   queueStructureBuild,
   queueUnitBuild,
-  raidMoon,
   recallMovingFleet,
   recruitAdmiral,
   repairFleetWithAlloys,
@@ -94,10 +90,22 @@ import {
 import type { PortraitRole } from '../data/portraits';
 import { TechTreePanel } from './TechTreePanel';
 import { SystemMinimap } from './SystemMinimap';
+import { StructureThumbnail } from './StructureThumbnail';
+import { ShipClassDecal } from './ShipClassDecal';
 import { AnimatedPanel, useAnimatedPresence } from './AnimatedPresence';
 import { CommsBanner } from './CommsBanner';
 import type { CommsMessage } from '../engine/comms';
 import { getCachedShipThumbnail, subscribeShipThumbnail } from '../render3d/shipThumbnailCache';
+
+function formatFleetTabLabel(fleet: StrategicFleet): string {
+  const admiralId = getFleetAdmiralIds(fleet)[0];
+  const profile = admiralId ? getAdmiralProfile(admiralId) : null;
+  if (!profile) return `Allied Fleet (${fleet.ships.length} ships)`;
+  const parts = profile.name.trim().split(/\s+/);
+  const shortName = (parts[parts.length - 1] ?? profile.name).replace(/[^a-zA-Z0-9'-]/g, '') || profile.name;
+  const possessive = shortName.toLowerCase().endsWith('s') ? `${shortName}'` : `${shortName}'s`;
+  return `${possessive} Fleet (${fleet.ships.length} ships)`;
+}
 
 function FleetUnitThumb({
   unitId,
@@ -183,6 +191,7 @@ interface GalaxyViewProps {
   onOpenCodex?: () => void;
   onLaunchBattle?: (sectorId: string) => void;
   onCampaignChange: () => void;
+  onMapShadersReady?: (compile: () => void) => void;
 }
 
 type BuildUnlockFilter = 'available' | 'researched' | 'locked';
@@ -202,6 +211,7 @@ export function GalaxyView({
   onOpenCodex,
   onLaunchBattle,
   onCampaignChange,
+  onMapShadersReady,
 }: GalaxyViewProps) {
   const isDesktopViewport = typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
   const [buildTab, setBuildTab] = useState<'ships' | 'structures' | 'moons'>('ships');
@@ -658,6 +668,7 @@ export function GalaxyView({
       if (campaign.cameraState) {
         gmap.setCameraState(campaign.cameraState);
       }
+      onMapShadersReady?.(() => gmap?.precompileShaders());
     } catch (err) {
       console.error('Failed to initialize 3D Galaxy Map:', err);
       setMapError(
@@ -865,19 +876,40 @@ export function GalaxyView({
             ))}
           </div>
 
-          <button
-            type="button"
-            data-testid="open-tech-tree-btn"
-            onClick={() => {
-              audio.playUiClick();
-              setShowTechTree(true);
-            }}
-            className="hud-btn px-2 sm:px-2.5 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <FlaskConical className="w-3.5 h-3.5 text-sky-300" />
-            <span className="sm:hidden">Tech</span>
-            <span className="hidden sm:inline">Tech Tree</span>
-          </button>
+          {(() => {
+            const activeResearch = (campaign.buildQueues[pf] ?? []).find((q) => q.kind === 'research');
+            const resPct = activeResearch
+              ? Math.max(0, Math.min(100, Math.round((1 - activeResearch.remainingTime / Math.max(0.1, activeResearch.totalTime)) * 100)))
+              : 0;
+            return (
+              <button
+                type="button"
+                data-testid="open-tech-tree-btn"
+                onClick={() => {
+                  audio.playUiClick(660);
+                  setShowTechTree(true);
+                }}
+                className="relative overflow-hidden px-3 sm:px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] flex items-center gap-2 cursor-pointer whitespace-nowrap border border-sky-300/85 bg-gradient-to-r from-sky-700 via-cyan-600 to-sky-700 hover:from-sky-600 hover:via-cyan-500 hover:to-sky-600 text-white shadow-[0_0_16px_rgba(56,189,248,0.42)] transition-all"
+              >
+                {activeResearch && (
+                  <span
+                    className="pointer-events-none absolute inset-y-0 left-0 bg-cyan-300/25 transition-[width] duration-300"
+                    style={{ width: `${resPct}%` }}
+                  />
+                )}
+                <FlaskConical className="relative z-10 w-3.5 h-3.5 text-sky-100 shrink-0" />
+                <span className="relative z-10 sm:hidden">
+                  {activeResearch ? `Research ${resPct}%` : 'Research'}
+                </span>
+                <span className="relative z-10 hidden sm:inline">
+                  {activeResearch ? `Research · ${resPct}%` : 'Research'}
+                </span>
+                {!activeResearch && (
+                  <span className="relative z-10 w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_6px_rgba(251,191,36,0.9)] animate-pulse" />
+                )}
+              </button>
+            );
+          })()}
           {onOpenCodex && (
             <button
               type="button"
@@ -1954,13 +1986,13 @@ export function GalaxyView({
           data-testid="planet-overview-panel"
           className={`fixed inset-x-2 bottom-2 max-h-[66dvh] z-30 border border-slate-700/90 shadow-2xl md:static md:inset-auto md:max-h-none md:z-auto md:shadow-none md:order-first md:w-[332px] md:border-0 md:border-r md:border-slate-800 shrink-0 bg-[#090f19] flex flex-col overflow-hidden hud-scan-panel hud-scan-vertical ${scanClass} anim-enter-left`}
         >
-          <div className="p-3 border-b border-slate-800">
+          <div className="px-3 py-2 border-b border-slate-800">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[10px] uppercase tracking-[0.2em] text-slate-400">
                 {selectedSec.owner ? `${FACTIONS[selectedSec.owner].shortName} World` : 'Neutral World'}
               </div>
               <div className="flex items-center gap-2">
-                <div className="text-[11px] font-mono-hud flex gap-2">
+                <div className="text-[10.5px] font-mono-hud flex gap-2">
                   <span className="text-emerald-400">
                     +{Math.round(selectedSecDef.income * ECONOMY_CONFIG.creditIncomeMultiplier * 10) / 10} cr/s
                   </span>
@@ -1976,18 +2008,22 @@ export function GalaxyView({
                     audio.playUiClick();
                     setPlanetPanelOpen(false);
                   }}
-                  className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded cursor-pointer"
+                  className="p-0.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
-            <h2 className="text-base font-bold text-slate-50 mt-0.5">{selectedSecDef.name}</h2>
-            <p className="text-[10.5px] text-slate-400 mt-0.5 leading-snug line-clamp-2">{selectedSecDef.description}</p>
-            <div className="mt-1.5 flex items-center gap-2 text-[10.5px] text-slate-300 font-mono-hud flex-wrap">
+            <div className="flex items-baseline justify-between gap-2 mt-0.5">
+              <h2 className="text-sm font-bold text-slate-50 truncate">{selectedSecDef.name}</h2>
               {selectedSec.owner !== null && (
-                <span>Slots {selectedSec.structures.length}/{selectedSecDef.buildSlots} · Moons {sectorMoons.length}</span>
+                <span className="text-[10px] font-mono-hud text-slate-400 shrink-0">
+                  Slots {selectedSec.structures.length}/{selectedSecDef.buildSlots} · Moons {sectorMoons.length}
+                </span>
               )}
+            </div>
+            <p className="text-[10px] text-slate-400 mt-0.5 leading-snug line-clamp-1">{selectedSecDef.description}</p>
+            <div className="mt-1 flex items-center gap-1.5 text-[10px] text-slate-300 font-mono-hud flex-wrap">
               <span
                 data-testid="sector-intel-badge"
                 className={`text-[9px] uppercase tracking-wider px-1.5 py-0.5 border ${
@@ -2010,18 +2046,16 @@ export function GalaxyView({
                   Blockaded (-35% Trade)
                 </span>
               )}
+              {selectedSec.structures.length > 0 && (
+                <span className="text-[10px] text-sky-300 truncate">
+                  {selectedSec.structures.map((st) => STRUCTURES[st].name).join(' · ')}
+                </span>
+              )}
             </div>
-            {selectedSec.structures.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-sky-300">
-                {selectedSec.structures.map((st, idx) => (
-                  <span key={`${st}_${idx}`}>{STRUCTURES[st].name}</span>
-                ))}
-              </div>
-            )}
 
             {/* Unified Planet Capture Progress Bar (neutral & undefended enemy planets) */}
             {selectedSec.captureProgress > 0 && selectedSec.capturingFaction && (
-              <div className="mt-2.5 border border-sky-500/60 bg-sky-950/30 p-2 space-y-1">
+              <div className="mt-2 border border-sky-500/60 bg-sky-950/30 p-1.5 space-y-1">
                 <div className="flex items-center justify-between text-[10px] font-mono-hud uppercase tracking-wider text-sky-200">
                   <span className="font-bold">
                     {FACTIONS[selectedSec.capturingFaction].shortName} Capturing
@@ -2042,23 +2076,24 @@ export function GalaxyView({
 
             {/* Stationed & Incoming Fleets */}
             {(playerFleetsHere.length > 0 || enemyFleetsHere.length > 0 || incomingFleetsHere.length > 0) && (
-              <div className="mt-2.5 pt-2 border-t border-slate-800/80 space-y-1">
+              <div className="mt-2 pt-1.5 border-t border-slate-800/80 space-y-1">
                 {playerFleetsHere.map((flt) => (
                   <button
                     key={flt.id}
                     type="button"
+                    data-testid={`fleet-tab-${flt.id}`}
                     onClick={() => {
                       audio.playUiClick();
                       selectFleet(flt.id);
                     }}
-                    className={`w-full text-left px-2 py-1.5 border text-[11px] cursor-pointer flex items-center justify-between ${
+                    className={`w-full text-left px-2 py-1 border text-[11px] cursor-pointer flex items-center justify-between gap-2 ${
                       selectedFleet?.id === flt.id
                         ? 'border-amber-400 bg-amber-950/30 text-amber-100'
                         : 'border-slate-700 bg-slate-900/60 text-slate-200 hover:border-slate-500'
                     }`}
                   >
-                    <span className="font-semibold">Allied Fleet ({flt.ships.length} ships)</span>
-                    <span className="text-[10px] uppercase text-sky-300">
+                    <span className="font-semibold truncate">{formatFleetTabLabel(flt)}</span>
+                    <span className="text-[10px] uppercase text-sky-300 shrink-0">
                       {selectedFleet?.id === flt.id ? 'Selected' : 'Select'}
                     </span>
                   </button>
@@ -2174,20 +2209,33 @@ export function GalaxyView({
                   </div>
                 )}
                 {canBuildShipsHere && (
-                  <div className="space-y-1.5 pb-1">
-                    <div className="text-[10px] font-mono-hud uppercase tracking-wider text-slate-400 flex justify-between px-1">
-                      <span>Capital Bays: {capSlots.used}/{capSlots.max}</span>
-                      <span>Speed: {Math.round(prodMult * 100)}%</span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono-hud uppercase tracking-wider text-slate-400">
+                      <span>Bays {capSlots.used}/{capSlots.max} · Spd {Math.round(prodMult * 100)}%</span>
+                      {canRecruitAdmiralsHere && stationedAdmiralFleetsHere.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid="ships-tab-recruit-admiral-btn"
+                          onClick={() => {
+                            audio.playUiClick();
+                            setShowRecruitModal(true);
+                          }}
+                          className="px-1.5 py-0.5 border border-slate-700 bg-slate-900/80 hover:border-amber-400/70 text-amber-200 flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <UserPlus className="w-3 h-3" />
+                          <span>Admiral</span>
+                        </button>
+                      )}
                     </div>
                     {stationedAdmiralFleetsHere.length === 0 ? (
-                      <div className="p-2.5 border border-amber-500/50 bg-amber-950/35 text-amber-200 text-[11px] space-y-2">
-                        <div>
+                      <div className="p-2 border border-amber-500/50 bg-amber-950/35 text-amber-200 text-[10.5px] flex items-center justify-between gap-2">
+                        <span className="leading-snug">
                           {playerFleetsHere.some((f) => getFleetAdmiralIds(f).length > 0 && f.delegated)
-                            ? 'Stationed Admiral fleets are on Autonomous AI. Deactivate Auto AI or employ another Admiral to build ships manually.'
+                            ? 'Stationed fleet is on Auto AI. Pause AI or recruit an Admiral.'
                             : canRecruitAdmiralsHere
-                              ? 'Employ an Admiral at this planet first to command newly built ships.'
-                              : 'Build a Military Academy in the Structures tab (or use your Home Base) to employ Admirals on this planet.'}
-                        </div>
+                              ? 'Employ an Admiral here to command new ships.'
+                              : 'Requires a Military Academy to recruit Admirals.'}
+                        </span>
                         {canRecruitAdmiralsHere ? (
                           <button
                             type="button"
@@ -2196,10 +2244,10 @@ export function GalaxyView({
                               audio.playUiClick();
                               setShowRecruitModal(true);
                             }}
-                            className="w-full py-1.5 text-[10px] font-bold uppercase tracking-wider border border-amber-400 bg-amber-900/60 hover:bg-amber-800/70 text-amber-100 flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider border border-amber-400 bg-amber-900/60 hover:bg-amber-800/70 text-amber-100 flex items-center gap-1 cursor-pointer shrink-0"
                           >
-                            <UserPlus className="w-3.5 h-3.5" />
-                            Employ Admiral
+                            <UserPlus className="w-3 h-3" />
+                            Employ
                           </button>
                         ) : (
                           <button
@@ -2209,48 +2257,47 @@ export function GalaxyView({
                               audio.playUiClick();
                               setBuildTab('structures');
                             }}
-                            className="w-full py-1.5 text-[10px] font-bold uppercase tracking-wider border border-slate-500 bg-slate-900/70 hover:border-amber-400/70 text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider border border-slate-500 bg-slate-900/70 hover:border-amber-400/70 text-slate-200 cursor-pointer shrink-0"
                           >
-                            Open Structures (Military Academy)
+                            Structures
                           </button>
                         )}
                       </div>
-                    ) : canRecruitAdmiralsHere ? (
-                      <button
-                        type="button"
-                        data-testid="ships-tab-recruit-admiral-btn"
-                        onClick={() => {
-                          audio.playUiClick();
-                          setShowRecruitModal(true);
-                        }}
-                        className="w-full py-1 text-[10px] uppercase tracking-wider border border-slate-700 bg-slate-900/70 hover:border-amber-400/70 text-amber-200 flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <UserPlus className="w-3 h-3" />
-                        Recruit Another Admiral (+Cmd Cap)
-                      </button>
-                    ) : (
+                    ) : !canRecruitAdmiralsHere ? (
                       <div className="px-2 py-1 text-[10px] text-slate-400 border border-slate-800 bg-slate-950/50 text-center">
-                        Requires a Military Academy on this planet to employ more Admirals.
+                        Build a Military Academy to employ more Admirals here.
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 )}
 
-                {/* Streamlined Ship Search, Unlock Filter & Role Dropdown */}
+                {/* Streamlined Ship Search + Side-by-Side Status & Class Dropdowns */}
                 <div className="space-y-1.5 pb-1.5 border-b border-slate-800/80">
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={shipSearch}
-                      onChange={(e) => setShipSearch(e.target.value)}
-                      placeholder="Search ships..."
-                      className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-[#060b14] border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400"
-                    />
+                  <input
+                    type="text"
+                    value={shipSearch}
+                    onChange={(e) => setShipSearch(e.target.value)}
+                    placeholder="Search ships..."
+                    className="w-full px-2 py-1 text-[11px] bg-[#060b14] border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      aria-label="Filter by unlock status"
+                      data-testid="ship-unlock-filter-select"
+                      value={unlockFilter}
+                      onChange={(e) => setUnlockFilter(e.target.value as BuildUnlockFilter)}
+                      className="w-full px-2 py-1 text-[10.5px] uppercase tracking-wider bg-[#060b14] border border-slate-700 text-sky-200 focus:outline-none focus:border-sky-400 cursor-pointer"
+                    >
+                      <option value="available">Available</option>
+                      <option value="researched">Researched</option>
+                      <option value="locked">Locked</option>
+                    </select>
                     <select
                       aria-label="Filter by ship class"
+                      data-testid="ship-class-filter-select"
                       value={roleFilter}
                       onChange={(e) => setRoleFilter(e.target.value as RoleFilter)}
-                      className="px-2 py-1 text-[10.5px] uppercase tracking-wider bg-[#060b14] border border-slate-700 text-amber-200 focus:outline-none focus:border-sky-400 cursor-pointer"
+                      className="w-full px-2 py-1 text-[10.5px] uppercase tracking-wider bg-[#060b14] border border-slate-700 text-amber-200 focus:outline-none focus:border-sky-400 cursor-pointer"
                     >
                       <option value="all">All Classes</option>
                       <option value="capital">Capital</option>
@@ -2258,27 +2305,6 @@ export function GalaxyView({
                       <option value="frigate">Frigate</option>
                       <option value="corvette">Corvette</option>
                     </select>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {([
-                      ['available', 'Available'],
-                      ['researched', 'Researched'],
-                      ['locked', 'Locked'],
-                    ] as const).map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        data-testid={`ship-filter-${key}`}
-                        onClick={() => setUnlockFilter(key)}
-                        className={`py-1 text-[10px] font-bold uppercase tracking-wider border cursor-pointer ${
-                          unlockFilter === key
-                            ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                            : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
                   </div>
                 </div>
 
@@ -2363,9 +2389,12 @@ export function GalaxyView({
                             onCampaignChange();
                           }
                         }}
-                        className="w-full text-left p-2.5 border border-slate-800 hover:border-slate-600 disabled:opacity-45 bg-slate-900/50 cursor-pointer disabled:cursor-not-allowed flex justify-between items-center gap-2"
+                        className="w-full text-left p-2.5 border border-slate-800 hover:border-slate-600 disabled:opacity-45 bg-slate-900/50 cursor-pointer disabled:cursor-not-allowed flex justify-between items-center gap-2.5"
                       >
-                        <div className="min-w-0">
+                        <div className="w-9 h-9 shrink-0 bg-[#050a14] border border-slate-800/90 flex items-center justify-center">
+                          <ShipClassDecal unit={u} size={20} showCode />
+                        </div>
+                        <div className="min-w-0 flex-1">
                           <div className="text-xs font-semibold text-slate-100 truncate">
                             {u.name}
                             {isCap && <span className="ml-1.5 text-[9px] text-amber-300 uppercase">Cap</span>}
@@ -2401,58 +2430,6 @@ export function GalaxyView({
                     Capture this world to construct orbital installations.
                   </div>
                 )}
-                {selectedSec.owner === pf && (
-                  <div className="p-2.5 border border-cyan-500/45 bg-cyan-950/25 space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-mono-hud uppercase tracking-wider text-cyan-300">
-                      <span>Aluminum Requisition (0 Cr)</span>
-                      <span>{Math.floor(alloys)} Al</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        data-testid="alloy-build-corvette-btn"
-                        disabled={
-                          (!selectedSec.hasBase && !selectedSec.structures.includes('orbital_shipyard')) ||
-                          alloys < ECONOMY_CONFIG.alloyActions.corvetteFabricateCost
-                        }
-                        onClick={() => {
-                          const err = buildAlloyCorvette(campaign, pf, selectedSecDef.id);
-                          if (err) notify(err);
-                          else {
-                            audio.playOrderConfirm();
-                            saveCampaignToStorage(campaign);
-                            notify(`Aluminum corvette deployed (-${ECONOMY_CONFIG.alloyActions.corvetteFabricateCost} Al).`);
-                          }
-                          onCampaignChange();
-                        }}
-                        className="px-2 py-1.5 border border-cyan-400/70 bg-cyan-950/60 hover:bg-cyan-900/75 disabled:opacity-40 text-[10px] text-cyan-100 uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        Corvette ({ECONOMY_CONFIG.alloyActions.corvetteFabricateCost} Al)
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="alloy-fortify-base-btn"
-                        disabled={
-                          alloys < ECONOMY_CONFIG.alloyActions.fortifyBaseCost ||
-                          !(selectedSec.hasBase && (selectedSec.baseHpRatio ?? 1) < 0.99)
-                        }
-                        onClick={() => {
-                          const err = fortifySectorWithAlloys(campaign, pf, selectedSecDef.id);
-                          if (err) notify(err);
-                          else {
-                            audio.playOrderConfirm();
-                            saveCampaignToStorage(campaign);
-                            notify(`Starbase reinforced (-${ECONOMY_CONFIG.alloyActions.fortifyBaseCost} Al).`);
-                          }
-                          onCampaignChange();
-                        }}
-                        className="px-2 py-1.5 border border-cyan-400/70 bg-cyan-950/60 hover:bg-cyan-900/75 disabled:opacity-40 text-[10px] text-cyan-100 uppercase tracking-wider cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        Fortify ({ECONOMY_CONFIG.alloyActions.fortifyBaseCost} Al)
-                      </button>
-                    </div>
-                  </div>
-                )}
                 {STRUCTURE_LIST.map((st) => {
                   const queuedCount = campaign.buildQueues[pf].filter(
                     (q) => q.kind === 'structure' && q.sectorId === selectedSecDef.id
@@ -2478,15 +2455,28 @@ export function GalaxyView({
                           onCampaignChange();
                         }
                       }}
-                      className="w-full text-left p-2.5 border border-slate-800 hover:border-slate-600 disabled:opacity-40 bg-slate-900/50 cursor-pointer disabled:cursor-not-allowed"
+                      className="w-full text-left p-2 border border-slate-800 hover:border-sky-500/60 disabled:opacity-45 bg-slate-900/55 hover:bg-slate-900/80 cursor-pointer disabled:cursor-not-allowed flex items-start gap-2.5 transition-colors"
                     >
-                      <div className="flex justify-between items-baseline gap-2">
-                        <span className="text-xs font-semibold text-slate-100">{st.name}</span>
-                        <span className="text-[10px] font-mono-hud text-amber-300 shrink-0">
-                          {st.cost} cr {alloyCost > 0 ? `/ ${alloyCost} al` : ''}
-                        </span>
+                      <StructureThumbnail structureId={st.id} name={st.name} factionId={pf} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex justify-between items-baseline gap-2">
+                          <span className="text-xs font-semibold text-slate-100 truncate">{st.name}</span>
+                          <span className="text-[10px] font-mono-hud shrink-0">
+                            <span className={campaign.credits[pf] >= st.cost ? 'text-amber-300' : 'text-red-400'}>
+                              {st.cost} cr
+                            </span>
+                            {alloyCost > 0 && (
+                              <span className={alloys >= alloyCost ? 'text-cyan-300' : 'text-red-400'}>
+                                {' '}/ {alloyCost} al
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-400 mt-0.5 leading-snug">{st.description}</div>
+                        <div className="text-[9.5px] font-mono-hud uppercase tracking-wider text-slate-500 mt-1">
+                          Build {st.buildTime}s
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-1 leading-snug">{st.description}</div>
                     </button>
                   );
                 })}
@@ -2505,8 +2495,12 @@ export function GalaxyView({
                     const mState = summary?.state;
                     const meta = MOON_TYPE_META[mDef.type];
                     const isSelectedMoon = campaign.selectedMoonId === mDef.id;
-                    const isRaided = Boolean(mState?.raidedBy && mState.raidedBy !== mState.owner);
                     const hasPlayerFleetHere = playerFleetsHere.length > 0;
+                    const maxMoonLv = ECONOMY_CONFIG.moons.maxUpgradeLevel;
+                    const moonLv = Math.max(
+                      0,
+                      Math.min(maxMoonLv, summary?.level ?? mState?.level ?? (mState?.upgraded ? maxMoonLv : 0))
+                    );
                     const upgradeQueued = campaign.buildQueues[pf].some(
                       (q) => q.kind === 'moon_upgrade' && q.moonId === mDef.id
                     );
@@ -2541,29 +2535,37 @@ export function GalaxyView({
                           <div>
                             <div className="text-xs font-bold text-slate-100">{mDef.name}</div>
                             <div className="text-[10px] text-slate-400">
-                              {meta.label} · {mState?.owner ? FACTIONS[mState.owner].shortName : 'Neutral'}
-                              {mState?.upgraded ? ' · Upgraded' : ''}
+                              {meta.label} · {mState?.owner ? FACTIONS[mState.owner].shortName : 'Neutral'} · Lv {moonLv}/{maxMoonLv}
                             </div>
                           </div>
                           <span
                             className={`text-[10px] font-mono-hud px-1.5 py-0.5 border ${
-                              isRaided
-                                ? 'border-red-400 text-red-300'
-                                : mState && mState.unrestTimer > 0
-                                  ? 'border-amber-400 text-amber-300'
-                                  : summary?.activeForParent
-                                    ? 'border-emerald-500/60 text-emerald-300'
-                                    : 'border-slate-600 text-slate-400'
+                              mState && mState.unrestTimer > 0
+                                ? 'border-amber-400 text-amber-300'
+                                : summary?.activeForParent
+                                  ? 'border-emerald-500/60 text-emerald-300'
+                                  : 'border-slate-600 text-slate-400'
                             }`}
                           >
-                            {isRaided
-                              ? 'RAIDED'
-                              : mState && mState.unrestTimer > 0
-                                ? `UNREST ${Math.ceil(mState.unrestTimer)}s`
-                                : summary?.activeForParent
-                                  ? 'ACTIVE'
-                                  : 'SEVERED'}
+                            {mState && mState.unrestTimer > 0
+                              ? `UNREST ${Math.ceil(mState.unrestTimer)}s`
+                              : summary?.activeForParent
+                                ? 'ACTIVE'
+                                : 'SEVERED'}
                           </span>
+                        </div>
+
+                        <div className="grid grid-cols-5 gap-1" aria-label={`Moon upgrade level ${moonLv} of ${maxMoonLv}`}>
+                          {Array.from({ length: maxMoonLv }).map((_, idx) => (
+                            <div
+                              key={idx}
+                              className={`h-1 ${
+                                idx < moonLv
+                                  ? 'bg-sky-400'
+                                  : 'bg-slate-800'
+                              }`}
+                            />
+                          ))}
                         </div>
 
                         <div className="flex justify-between text-[10px] font-mono-hud text-slate-300">
@@ -2571,89 +2573,54 @@ export function GalaxyView({
                           <span>HP {Math.round(mState?.integrity ?? 100)}% · Mil {mState?.militia ?? 0}</span>
                         </div>
 
-                        <div className="flex flex-wrap gap-1 pt-1">
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
                           {mState?.owner === pf ? (
-                            <>
-                              {!mState.upgraded && (
-                                <button
-                                  type="button"
-                                  disabled={
-                                    upgradeQueued ||
-                                    campaign.credits[pf] < ECONOMY_CONFIG.moons.upgradeCreditCost ||
-                                    alloys < ECONOMY_CONFIG.moons.upgradeAlloyCost
-                                  }
-                                  onClick={() => {
-                                    const err = queueMoonUpgrade(campaign, pf, mDef.id);
-                                    if (err) notify(err);
-                                    else {
-                                      audio.playOrderConfirm();
-                                      saveCampaignToStorage(campaign);
-                                      onCampaignChange();
-                                    }
-                                  }}
-                                  className="hud-btn px-2 py-1 text-[10px] cursor-pointer disabled:opacity-40"
-                                >
-                                  {upgradeQueued
-                                    ? 'Upgrading...'
-                                    : `Upgrade (${ECONOMY_CONFIG.moons.upgradeCreditCost}cr/${ECONOMY_CONFIG.moons.upgradeAlloyCost}al)`}
-                                </button>
-                              )}
-                              {selectedFleet && selectedFleet.sectorId === selectedSecDef.id && !selectedFleet.movingToSectorId && (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(selectedFleet.delegated)}
-                                  title={selectedFleet.delegated ? 'Deactivate Autonomous AI first' : undefined}
-                                  onClick={() => {
-                                    const nextMoon = selectedFleet.patrolMoonId === mDef.id ? null : mDef.id;
-                                    const err = assignFleetPatrolMoon(campaign, selectedFleet.id, nextMoon);
-                                    if (err) notify(err);
-                                    else {
-                                      audio.playUiClick();
-                                      notify(nextMoon ? `Fleet patrolling ${mDef.name}` : 'Patrol cleared.');
-                                      onCampaignChange();
-                                    }
-                                  }}
-                                  className="hud-btn px-2 py-1 text-[10px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                                >
-                                  {selectedFleet.patrolMoonId === mDef.id ? 'Stop Patrol' : 'Patrol'}
-                                </button>
-                              )}
-                            </>
-                          ) : (
-                            <>
+                            moonLv < maxMoonLv ? (
                               <button
                                 type="button"
-                                disabled={!hasPlayerFleetHere || enemyFleetsHere.length > 0}
+                                data-testid={`moon-upgrade-btn-${mDef.id}`}
+                                disabled={
+                                  upgradeQueued ||
+                                  campaign.credits[pf] < ECONOMY_CONFIG.moons.upgradeCreditCost ||
+                                  alloys < ECONOMY_CONFIG.moons.upgradeAlloyCost
+                                }
                                 onClick={() => {
-                                  const err = captureMoonOrder(campaign, pf, mDef.id);
+                                  const err = queueMoonUpgrade(campaign, pf, mDef.id);
                                   if (err) notify(err);
                                   else {
                                     audio.playOrderConfirm();
-                                    notify(`Capturing ${mDef.name}...`);
+                                    saveCampaignToStorage(campaign);
                                     onCampaignChange();
                                   }
                                 }}
                                 className="hud-btn px-2 py-1 text-[10px] cursor-pointer disabled:opacity-40"
                               >
-                                Capture
+                                {upgradeQueued
+                                  ? 'Upgrading...'
+                                  : `Upgrade Lv ${moonLv + 1} (${ECONOMY_CONFIG.moons.upgradeCreditCost}cr/${ECONOMY_CONFIG.moons.upgradeAlloyCost}al)`}
                               </button>
-                              <button
-                                type="button"
-                                disabled={!hasPlayerFleetHere || isRaided}
-                                onClick={() => {
-                                  const err = raidMoon(campaign, pf, mDef.id);
-                                  if (err) notify(err);
-                                  else {
-                                    audio.playOrderConfirm();
-                                    notify(`Raiding ${mDef.name}`);
-                                    onCampaignChange();
-                                  }
-                                }}
-                                className="hud-btn px-2 py-1 text-[10px] text-amber-200 border-amber-500/50 cursor-pointer disabled:opacity-40"
-                              >
-                                Raid
-                              </button>
-                            </>
+                            ) : (
+                              <span className="text-[10px] font-mono-hud uppercase tracking-wider px-2 py-0.5 border border-sky-500/50 bg-sky-950/40 text-sky-200">
+                                Max Lv {maxMoonLv}
+                              </span>
+                            )
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!hasPlayerFleetHere || enemyFleetsHere.length > 0}
+                              onClick={() => {
+                                const err = captureMoonOrder(campaign, pf, mDef.id);
+                                if (err) notify(err);
+                                else {
+                                  audio.playOrderConfirm();
+                                  notify(`Capturing ${mDef.name}...`);
+                                  onCampaignChange();
+                                }
+                              }}
+                              className="hud-btn px-2 py-1 text-[10px] cursor-pointer disabled:opacity-40"
+                            >
+                              Capture
+                            </button>
                           )}
                         </div>
                       </div>
@@ -2995,7 +2962,7 @@ export function GalaxyView({
               </button>
 
               <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400 leading-relaxed">
-                Aluminum is also spent on all warship classes (Corvettes through Capitals), orbital structures, moon upgrades, instant Fleet Field Repairs ({ECONOMY_CONFIG.alloyActions.fieldRepairCost} Al), Starbase Fortification ({ECONOMY_CONFIG.alloyActions.fortifyBaseCost} Al), and pure-Aluminum Corvettes ({ECONOMY_CONFIG.alloyActions.corvetteFabricateCost} Al).
+                Aluminum is spent on all warship classes (Corvettes through Capitals), orbital structures, moon upgrades, and instant Fleet Field Repairs ({ECONOMY_CONFIG.alloyActions.fieldRepairCost} Al).
               </div>
             </div>
           </div>

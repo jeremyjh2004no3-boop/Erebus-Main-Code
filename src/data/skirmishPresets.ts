@@ -231,6 +231,7 @@ export function sanitizeSkirmishFleet(
 }
 
 export type SkirmishTeamSize = 1 | 2 | 3 | 4 | 5 | 6;
+export type SkirmishMode = '1v1' | '2v2' | '1v1v1' | '1v1v1v1';
 
 export interface SkirmishSlotConfig {
   id: string;
@@ -248,15 +249,20 @@ export interface SkirmishSlotConfig {
 
 export interface MultiSkirmishConfig {
   teamSize: SkirmishTeamSize;
+  mode?: SkirmishMode;
   allies: SkirmishSlotConfig[];
   enemies: SkirmishSlotConfig[];
-  /** True for 1v1v1 free-for-all Skirmish featuring all 3 factions simultaneously. */
+  /** True for 1v1v1 free-for-all Skirmish featuring 3 distinct factions simultaneously. */
   isThreeWay?: boolean;
-  /** Third AI-controlled rival faction slot used when isThreeWay is true. */
+  /** True for 1v1v1v1 free-for-all Skirmish featuring all 4 distinct factions simultaneously. */
+  isFourWay?: boolean;
+  /** Third AI-controlled rival faction slot used in 1v1v1 and 1v1v1v1. */
   thirdFactionSlot?: SkirmishSlotConfig;
+  /** Fourth AI-controlled rival faction slot used in 1v1v1v1. */
+  fourthFactionSlot?: SkirmishSlotConfig;
   /** Credits awarded to each faction at battle start for reinforcement warp-ins. */
   startingCredits?: number;
-  /** Toggle for the 3 central capture zones in Skirmish mode. */
+  /** Toggle for the central capture zones in Skirmish mode. */
   captureZonesEnabled?: boolean;
 }
 
@@ -302,9 +308,25 @@ export function getDefaultOpponentFaction(playerFaction: FactionId): FactionId {
   return 'thanaric';
 }
 
-export function getThirdFaction(a: FactionId, b: FactionId): FactionId {
+export function getRemainingFactions(exclude: FactionId[]): FactionId[] {
   const all: FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos'];
-  return all.find((f) => f !== a && f !== b) ?? 'dronos';
+  return all.filter((f) => !exclude.includes(f));
+}
+
+export function getThirdFaction(a: FactionId, b: FactionId): FactionId {
+  return getRemainingFactions([a, b])[0] ?? 'dronos';
+}
+
+export function getFourthFaction(a: FactionId, b: FactionId, c: FactionId): FactionId {
+  return getRemainingFactions([a, b, c])[0] ?? 'dronos';
+}
+
+export function resolveSkirmishMode(config: MultiSkirmishConfig): SkirmishMode {
+  if (config.mode) return config.mode;
+  if (config.isFourWay) return '1v1v1v1';
+  if (config.isThreeWay) return '1v1v1';
+  if (config.teamSize === 2) return '2v2';
+  return '1v1';
 }
 
 export function createDefaultThirdFactionSlot(
@@ -322,6 +344,24 @@ export function createDefaultThirdFactionSlot(
     fleet,
     loadout: clampLoadout(fleet.map((e) => e.unitId), faction),
     tierAdmirals: getDefaultTierAdmirals(faction, 0),
+  };
+}
+
+export function createDefaultFourthFactionSlot(
+  faction: FactionId,
+  preset: SkirmishPresetId = 'balanced',
+): SkirmishSlotConfig {
+  const fleet = buildSkirmishPreset(faction, preset);
+  return {
+    id: 'fourth_0',
+    label: 'Rival AI 3',
+    isPlayer: false,
+    faction,
+    avatarId: DEFAULT_ALLY_AVATARS[faction][0],
+    preset,
+    fleet,
+    loadout: clampLoadout(fleet.map((e) => e.unitId), faction),
+    tierAdmirals: getDefaultTierAdmirals(faction, 1),
   };
 }
 
@@ -379,53 +419,116 @@ export function resizeMultiSkirmishConfig(
   playerFaction: FactionId,
   enemyFactionOverride?: FactionId,
   isThreeWayOverride?: boolean,
+  modeOverride?: SkirmishMode,
 ): MultiSkirmishConfig {
   const rawEnemy = enemyFactionOverride ?? prev.enemies[0]?.faction ?? getDefaultOpponentFaction(playerFaction);
   const enemyFaction: FactionId = rawEnemy === playerFaction ? getDefaultOpponentFaction(playerFaction) : rawEnemy;
-  const isThreeWay = isThreeWayOverride !== undefined ? isThreeWayOverride : Boolean(prev.isThreeWay);
-  const effectiveSize: SkirmishTeamSize = isThreeWay ? 1 : nextSize;
+
+  let mode: SkirmishMode;
+  if (modeOverride) {
+    mode = modeOverride;
+  } else if (isThreeWayOverride !== undefined) {
+    mode = isThreeWayOverride ? '1v1v1' : nextSize === 2 ? '2v2' : '1v1';
+  } else {
+    mode = resolveSkirmishMode(prev);
+    if (nextSize === 2 && mode === '1v1') mode = '2v2';
+  }
+
+  const isThreeWay = mode === '1v1v1';
+  const isFourWay = mode === '1v1v1v1';
+  const effectiveSize: SkirmishTeamSize = isThreeWay || isFourWay ? 1 : mode === '2v2' ? 2 : nextSize;
   const fresh = createDefaultMultiSkirmishConfig(playerFaction, effectiveSize, undefined, undefined, enemyFaction);
-  const allies = fresh.allies.map((slot, i) =>
-    prev.allies[i]
-      ? {
-          ...prev.allies[i],
-          isPlayer: i === 0,
-          faction: playerFaction,
-          label: i === 0 ? 'You (Cmdr 1)' : `Allied AI ${i + 1}`,
-          fleet: prev.allies[i].faction === playerFaction ? prev.allies[i].fleet : buildSkirmishPreset(playerFaction, prev.allies[i].preset),
-          loadout:
-            prev.allies[i].faction === playerFaction
-              ? clampLoadout(prev.allies[i].loadout ?? prev.allies[i].fleet.map((e) => e.unitId), playerFaction)
-              : clampLoadout(buildSkirmishPreset(playerFaction, prev.allies[i].preset).map((e) => e.unitId), playerFaction),
-          tierAdmirals:
-            prev.allies[i].faction === playerFaction
-              ? (prev.allies[i].tierAdmirals ?? getDefaultTierAdmirals(playerFaction, i))
-              : getDefaultTierAdmirals(playerFaction, i),
-          avatarId: prev.allies[i].faction === playerFaction ? prev.allies[i].avatarId : DEFAULT_ALLY_AVATARS[playerFaction][i % 6],
-        }
-      : slot,
-  );
-  const enemies = fresh.enemies.map((slot, i) =>
-    prev.enemies[i]
-      ? {
-          ...prev.enemies[i],
-          faction: enemyFaction,
-          label: i === 0 ? (isThreeWay ? 'Rival AI 1' : 'Enemy Cmdr 1') : `Enemy AI ${i + 1}`,
-          fleet: prev.enemies[i].faction === enemyFaction ? prev.enemies[i].fleet : buildSkirmishPreset(enemyFaction, prev.enemies[i].preset),
-          loadout:
-            prev.enemies[i].faction === enemyFaction
-              ? clampLoadout(prev.enemies[i].loadout ?? prev.enemies[i].fleet.map((e) => e.unitId), enemyFaction)
-              : clampLoadout(buildSkirmishPreset(enemyFaction, prev.enemies[i].preset).map((e) => e.unitId), enemyFaction),
-          tierAdmirals:
-            prev.enemies[i].faction === enemyFaction
-              ? (prev.enemies[i].tierAdmirals ?? getDefaultTierAdmirals(enemyFaction, i))
-              : getDefaultTierAdmirals(enemyFaction, i),
-          avatarId: prev.enemies[i].faction === enemyFaction ? prev.enemies[i].avatarId : DEFAULT_ALLY_AVATARS[enemyFaction][i % 6],
-        }
-      : slot,
-  );
-  const thirdFaction = getThirdFaction(playerFaction, enemyFaction);
-  const thirdFactionSlot = isThreeWay
+
+  // In 2v2 mode, assign all 4 DISTINCT factions across the two alliances:
+  // allies[0] = playerFaction, enemies[0] = enemyFaction,
+  // allies[1] = remaining[0], enemies[1] = remaining[1].
+  const remainingFor2v2 = getRemainingFactions([playerFaction, enemyFaction]);
+  const desiredAllyFaction = (i: number): FactionId => {
+    if (mode === '2v2' && i === 1) {
+      const prevFac = prev.allies[1]?.faction;
+      if (prevFac && prevFac !== playerFaction && prevFac !== enemyFaction) return prevFac;
+      return remainingFor2v2[0] ?? 'xyntaria';
+    }
+    return playerFaction;
+  };
+  const desiredEnemyFaction = (i: number, takenAlly1?: FactionId): FactionId => {
+    if (mode === '2v2' && i === 1) {
+      const pool = getRemainingFactions([playerFaction, enemyFaction, ...(takenAlly1 ? [takenAlly1] : [])]);
+      const prevFac = prev.enemies[1]?.faction;
+      if (prevFac && pool.includes(prevFac)) return prevFac;
+      return pool[0] ?? 'dronos';
+    }
+    return enemyFaction;
+  };
+
+  const ally1Fac = mode === '2v2' ? desiredAllyFaction(1) : undefined;
+  const allies = fresh.allies.map((slot, i) => {
+    const fac = i === 0 ? playerFaction : desiredAllyFaction(i);
+    const p = prev.allies[i];
+    if (!p) {
+      const fleet = buildSkirmishPreset(fac, slot.preset);
+      return {
+        ...slot,
+        faction: fac,
+        avatarId: DEFAULT_ALLY_AVATARS[fac][i % 6],
+        fleet,
+        loadout: clampLoadout(fleet.map((e) => e.unitId), fac),
+        tierAdmirals: getDefaultTierAdmirals(fac, i),
+        label: i === 0 ? 'You (Cmdr 1)' : `Ally (${FACTIONS[fac].shortName})`,
+      };
+    }
+    const sameFac = p.faction === fac;
+    const fleet = sameFac ? p.fleet : buildSkirmishPreset(fac, p.preset);
+    return {
+      ...p,
+      isPlayer: i === 0,
+      faction: fac,
+      label: i === 0 ? 'You (Cmdr 1)' : mode === '2v2' ? `Ally (${FACTIONS[fac].shortName})` : `Allied AI ${i + 1}`,
+      fleet,
+      loadout: clampLoadout(sameFac ? (p.loadout ?? fleet.map((e) => e.unitId)) : fleet.map((e) => e.unitId), fac),
+      tierAdmirals: sameFac ? (p.tierAdmirals ?? getDefaultTierAdmirals(fac, i)) : getDefaultTierAdmirals(fac, i),
+      avatarId: sameFac ? p.avatarId : DEFAULT_ALLY_AVATARS[fac][i % 6],
+    };
+  });
+
+  const enemies = fresh.enemies.map((slot, i) => {
+    const fac = i === 0 ? enemyFaction : desiredEnemyFaction(i, ally1Fac);
+    const p = prev.enemies[i];
+    if (!p) {
+      const fleet = buildSkirmishPreset(fac, slot.preset);
+      return {
+        ...slot,
+        faction: fac,
+        avatarId: DEFAULT_ALLY_AVATARS[fac][i % 6],
+        fleet,
+        loadout: clampLoadout(fleet.map((e) => e.unitId), fac),
+        tierAdmirals: getDefaultTierAdmirals(fac, i),
+        label: i === 0 ? (isThreeWay || isFourWay ? 'Rival AI 1' : 'Enemy Cmdr 1') : `Enemy (${FACTIONS[fac].shortName})`,
+      };
+    }
+    const sameFac = p.faction === fac;
+    const fleet = sameFac ? p.fleet : buildSkirmishPreset(fac, p.preset);
+    return {
+      ...p,
+      faction: fac,
+      label: i === 0
+        ? (isThreeWay || isFourWay ? 'Rival AI 1' : 'Enemy Cmdr 1')
+        : mode === '2v2'
+          ? `Enemy (${FACTIONS[fac].shortName})`
+          : `Enemy AI ${i + 1}`,
+      fleet,
+      loadout: clampLoadout(sameFac ? (p.loadout ?? fleet.map((e) => e.unitId)) : fleet.map((e) => e.unitId), fac),
+      tierAdmirals: sameFac ? (p.tierAdmirals ?? getDefaultTierAdmirals(fac, i)) : getDefaultTierAdmirals(fac, i),
+      avatarId: sameFac ? p.avatarId : DEFAULT_ALLY_AVATARS[fac][i % 6],
+    };
+  });
+
+  const prevThirdFac = prev.thirdFactionSlot?.faction;
+  const thirdFaction =
+    prevThirdFac && prevThirdFac !== playerFaction && prevThirdFac !== enemyFaction
+      ? prevThirdFac
+      : getThirdFaction(playerFaction, enemyFaction);
+  const thirdFactionSlot = isThreeWay || isFourWay
     ? prev.thirdFactionSlot && prev.thirdFactionSlot.faction === thirdFaction
       ? {
           ...prev.thirdFactionSlot,
@@ -439,12 +542,30 @@ export function resizeMultiSkirmishConfig(
       : createDefaultThirdFactionSlot(thirdFaction, prev.thirdFactionSlot?.preset ?? 'balanced')
     : prev.thirdFactionSlot;
 
+  const fourthFaction = getFourthFaction(playerFaction, enemyFaction, thirdFaction);
+  const fourthFactionSlot = isFourWay
+    ? prev.fourthFactionSlot && prev.fourthFactionSlot.faction === fourthFaction
+      ? {
+          ...prev.fourthFactionSlot,
+          label: 'Rival AI 3',
+          loadout: clampLoadout(
+            prev.fourthFactionSlot.loadout ?? prev.fourthFactionSlot.fleet.map((e) => e.unitId),
+            fourthFaction,
+          ),
+          tierAdmirals: prev.fourthFactionSlot.tierAdmirals ?? getDefaultTierAdmirals(fourthFaction, 1),
+        }
+      : createDefaultFourthFactionSlot(fourthFaction, prev.fourthFactionSlot?.preset ?? 'balanced')
+    : prev.fourthFactionSlot;
+
   return {
     teamSize: effectiveSize,
+    mode,
     allies,
     enemies,
     isThreeWay,
+    isFourWay,
     thirdFactionSlot,
+    fourthFactionSlot,
     startingCredits: prev.startingCredits ?? DEFAULT_SKIRMISH_CREDITS,
     captureZonesEnabled: prev.captureZonesEnabled ?? true,
   };

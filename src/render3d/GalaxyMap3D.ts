@@ -209,6 +209,10 @@ interface SectorNodeRig {
   structureKey: string;
   orbitRing?: THREE.Object3D;
   cloudMesh?: THREE.Mesh;
+  planetMat?: THREE.ShaderMaterial;
+  warPoints?: THREE.Points;
+  warMat?: THREE.ShaderMaterial;
+  lastCapturePct?: number;
   sunMat?: THREE.ShaderMaterial;
   bhUpdate?: (t: number) => void;
   satellites?: Array<{ mesh: THREE.Object3D; orbit: number; speed: number; phase: number; yOffset: number; tilt: number }>;
@@ -457,6 +461,8 @@ export class GalaxyMap3D {
   // Expanding arrival shockwaves
   private shockwaves: ArrivalShockwave[] = [];
   private shockwaveGeo = new THREE.RingGeometry(1.0, 1.38, 48);
+  private blackEmissiveTex: THREE.DataTexture | null = null;
+  private warFlashGeo: THREE.BufferGeometry | null = null;
 
   // Scratch vectors to avoid per-frame allocations
   private scratchPos = new THREE.Vector3();
@@ -1039,6 +1045,50 @@ export class GalaxyMap3D {
     const glowTex = getRadialGlowTexture();
     const anisotropy = isMobileDevice() ? 1 : this.renderer.capabilities.getMaxAnisotropy();
 
+    if (!this.blackEmissiveTex) {
+      const blackData = new Uint8Array([0, 0, 0, 255]);
+      this.blackEmissiveTex = new THREE.DataTexture(blackData, 1, 1, THREE.RGBAFormat);
+      this.blackEmissiveTex.needsUpdate = true;
+    }
+    if (!this.warFlashGeo) {
+      // Unit-radius realistic war-flash particle sphere shared across contested worlds
+      const warCount = 42;
+      const warPositions = new Float32Array(warCount * 3);
+      const warSeeds = new Float32Array(warCount * 3);
+      const warKinds = new Float32Array(warCount);
+      const frontCenters: Array<{ lon: number; lat: number; spread: number }> = [];
+      for (let f = 0; f < 5; f++) {
+        frontCenters.push({
+          lon: (f / 5) * Math.PI * 2 + (Math.random() - 0.5) * 0.5,
+          lat: (Math.random() - 0.5) * 0.95,
+          spread: 0.18 + Math.random() * 0.24,
+        });
+      }
+      for (let i = 0; i < warCount; i++) {
+        const front = frontCenters[i % frontCenters.length];
+        const lon = front.lon + (Math.random() + Math.random() - 1.0) * front.spread;
+        const lat = Math.max(
+          -1.1,
+          Math.min(1.1, front.lat + (Math.random() + Math.random() - 1.0) * front.spread * 0.7),
+        );
+        const r = 1.018;
+        warPositions[i * 3] = r * Math.cos(lat) * Math.cos(lon);
+        warPositions[i * 3 + 1] = r * Math.sin(lat);
+        warPositions[i * 3 + 2] = r * Math.cos(lat) * Math.sin(lon);
+        const roll = Math.random();
+        const kind = roll < 0.55 ? 0 : roll < 0.85 ? 1 : 2;
+        warKinds[i] = kind;
+        warSeeds[i * 3] = kind === 2 ? 0.22 + Math.random() * 0.2 : 0.3 + Math.random() * 0.42;
+        warSeeds[i * 3 + 1] = Math.random() * 100.0;
+        warSeeds[i * 3 + 2] = kind === 0 ? 5.2 + Math.random() * 5.0 : 6.8 + Math.random() * 6.0;
+      }
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute('position', new THREE.BufferAttribute(warPositions, 3));
+      wg.setAttribute('aSeed', new THREE.BufferAttribute(warSeeds, 3));
+      wg.setAttribute('aKind', new THREE.BufferAttribute(warKinds, 1));
+      this.warFlashGeo = wg;
+    }
+
     GALAXY_SECTORS.forEach((s, idx) => {
       const pos = sectorToWorld(s);
       const { archetype, hasRing, dualRing, hasStorm, radius } = getSectorArchetype(s);
@@ -1050,6 +1100,9 @@ export class GalaxyMap3D {
       group.add(planetGroup);
 
       let sunMat: THREE.ShaderMaterial | undefined;
+      let planetMat: THREE.ShaderMaterial | undefined;
+      let warPoints: THREE.Points | undefined;
+      let warMat: THREE.ShaderMaterial | undefined;
       let bhUpdate: ((t: number) => void) | undefined;
       let cloudMesh: THREE.Mesh | undefined;
       let orbitRing: THREE.Object3D | undefined;
@@ -1080,22 +1133,201 @@ export class GalaxyMap3D {
         planetGroup.add(light);
       } else {
         const tex = generatePlanetTextureSet(archetype, s.planetHue, 1000 + idx * 173, hasRing, anisotropy);
-        const mat = new THREE.MeshStandardMaterial({
-          map: tex.colorMap,
-          bumpMap: tex.bumpMap,
-          bumpScale: archetype === 'gas_giant' ? 0.08 : 0.25,
-          roughness: archetype === 'ice_world' ? 0.62 : 0.86,
-          metalness: archetype === 'fortified_world' || archetype === 'industrial_world' ? 0.14 : 0.02,
-          ...(tex.emissiveMap
-            ? {
-                emissive: new THREE.Color(0xffffff),
-                emissiveMap: tex.emissiveMap,
-                emissiveIntensity: archetype === 'broken_planet' ? 0.95 : 0.65,
-              }
-            : {}),
+        const atmoHex =
+          archetype === 'fortified_world'
+            ? 0xe87b48
+            : archetype === 'verdant_world'
+            ? 0x34d399
+            : archetype === 'industrial_world'
+            ? 0x3ba8dc
+            : archetype === 'broken_planet'
+            ? 0x9b5de5
+            : new THREE.Color().setHSL(s.planetHue / 360, 0.55, 0.56).getHex();
+        const dawnHex =
+          archetype === 'fortified_world'
+            ? 0xff8a3d
+            : archetype === 'broken_planet'
+            ? 0xc084fc
+            : archetype === 'ice_world'
+            ? 0xbae6fd
+            : 0xffc682;
+        const specStrength =
+          archetype === 'ice_world'
+            ? 0.72
+            : archetype === 'industrial_world' || archetype === 'verdant_world'
+            ? 0.52
+            : archetype === 'fortified_world'
+            ? 0.34
+            : archetype === 'gas_giant'
+            ? 0.08
+            : 0.16;
+        // Aim each planet's sunlit terminator toward the central Erebus star with slight elevation
+        const sunDir = new THREE.Vector3(-pos.x, 38 - pos.y, -pos.z);
+        if (sunDir.lengthSq() < 1) sunDir.set(0.84, 0.3, -0.36);
+        sunDir.normalize();
+
+        planetMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uAlbedo: { value: tex.colorMap },
+            uHeight: { value: tex.bumpMap },
+            uEmissive: { value: tex.emissiveMap ?? this.blackEmissiveTex },
+            uSunDir: { value: sunDir },
+            uAtmoCol: { value: new THREE.Color(atmoHex) },
+            uDawnCol: { value: new THREE.Color(dawnHex) },
+            uSpecStrength: { value: specStrength },
+            uEmissiveBoost: { value: archetype === 'broken_planet' ? 1.85 : tex.emissiveMap ? 1.45 : 0.0 },
+            uIntelTint: { value: 1.0 },
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            varying vec3 vWorldNormal;
+            varying vec3 vWorldPos;
+            void main() {
+              vUv = uv;
+              vWorldNormal = normalize(mat3(modelMatrix) * normal);
+              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vWorldPos = wp.xyz;
+              gl_Position = projectionMatrix * viewMatrix * wp;
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D uAlbedo;
+            uniform sampler2D uHeight;
+            uniform sampler2D uEmissive;
+            uniform vec3 uSunDir;
+            uniform vec3 uAtmoCol;
+            uniform vec3 uDawnCol;
+            uniform float uSpecStrength;
+            uniform float uEmissiveBoost;
+            uniform float uIntelTint;
+            varying vec2 vUv;
+            varying vec3 vWorldNormal;
+            varying vec3 vWorldPos;
+
+            void main() {
+              vec3 N = normalize(vWorldNormal);
+              vec3 V = normalize(cameraPosition - vWorldPos);
+              vec3 L = normalize(uSunDir);
+
+              // Tangent-space bump relief from procedural heightmap
+              float hC = texture2D(uHeight, vUv).r;
+              float hR = texture2D(uHeight, vUv + vec2(1.0 / 256.0, 0.0)).r;
+              float hU = texture2D(uHeight, vUv + vec2(0.0, 1.0 / 128.0)).r;
+              vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N) + vec3(1e-4, 0.0, 0.0));
+              vec3 B = normalize(cross(N, T));
+              vec3 Nb = normalize(N - (T * (hR - hC) + B * (hU - hC)) * 2.2);
+
+              float ndlGeom = dot(N, L);
+              float ndlBump = dot(Nb, L);
+              float dayFactor = smoothstep(-0.12, 0.22, ndlGeom);
+              float dawnBand = exp(-pow((ndlGeom + 0.01) / 0.085, 2.0));
+
+              vec3 albedo = texture2D(uAlbedo, vUv).rgb;
+              vec3 emissive = texture2D(uEmissive, vUv).rgb * uEmissiveBoost;
+
+              // Slightly lifted ambient so explored worlds remain legible across the whole galactic disc
+              vec3 litColor = albedo * (0.28 + 1.48 * max(0.0, ndlBump));
+              vec3 dawnTint = uDawnCol * dawnBand * 0.24;
+
+              vec3 H = normalize(L + V);
+              float specMask = 1.0 - smoothstep(0.32, 0.72, hC);
+              float spec = pow(max(0.0, dot(Nb, H)), 34.0) * specMask * uSpecStrength * max(0.0, ndlGeom + 0.1);
+              vec3 specCol = vec3(1.0, 0.94, 0.84) * spec;
+
+              float nightMask = smoothstep(0.10, -0.22, ndlGeom);
+              vec3 nightCol = albedo * vec3(0.11, 0.15, 0.22) + emissive * (0.48 + 1.25 * nightMask);
+
+              float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.2);
+              vec3 atmoRim = mix(uAtmoCol, uDawnCol, dawnBand * 0.52) * fresnel * (0.18 + 0.95 * dayFactor);
+
+              vec3 finalCol = (mix(nightCol, litColor + specCol, dayFactor) + dawnTint + atmoRim) * uIntelTint;
+              gl_FragColor = vec4(finalCol, 1.0);
+            }
+          `,
         });
-        const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), mat);
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), planetMat);
         planetGroup.add(sphere);
+
+        // Realistic orbital war-flash particles attached to the spinning planet surface
+        warMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+            uIntensity: { value: 0 },
+            uSunDir: { value: sunDir.clone() },
+          },
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexShader: `
+            attribute vec3 aSeed;
+            attribute float aKind;
+            uniform float uTime;
+            uniform vec3 uSunDir;
+            varying float vFlash;
+            varying float vTemp;
+            varying float vFacing;
+            varying float vNightBoost;
+            void main() {
+              float cycle = fract(uTime * aSeed.x + aSeed.y);
+              float flash = 0.0;
+              float temp = 0.0;
+              if (aKind < 0.5) {
+                float rise = smoothstep(0.0, 0.018, cycle);
+                float decay = exp(-cycle * 8.5);
+                flash = rise * decay * step(cycle, 0.34);
+                temp = clamp(exp(-cycle * 6.8), 0.0, 1.0);
+              } else if (aKind < 1.5) {
+                float b1 = smoothstep(0.0, 0.018, cycle) * exp(-cycle * 7.2) * step(cycle, 0.36);
+                float c2 = max(0.0, cycle - 0.085);
+                float b2 = smoothstep(0.0, 0.018, c2) * exp(-c2 * 8.2) * step(0.085, cycle) * step(cycle, 0.42) * 0.82;
+                flash = max(b1, b2);
+                temp = clamp(max(exp(-cycle * 5.8), exp(-c2 * 6.5) * 0.90 * step(0.085, cycle)), 0.0, 1.0);
+              } else {
+                float rise = smoothstep(0.0, 0.03, cycle);
+                float decay = exp(-cycle * 4.4);
+                flash = rise * decay * step(cycle, 0.50) * 0.88;
+                temp = clamp(exp(-cycle * 3.8), 0.0, 1.0);
+              }
+              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vec3 N = normalize(mat3(modelMatrix) * position);
+              vec3 V = normalize(cameraPosition - wp.xyz);
+              vFacing = smoothstep(-0.04, 0.20, dot(N, V));
+              float dayFactor = smoothstep(-0.14, 0.30, dot(N, normalize(uSunDir)));
+              vNightBoost = mix(1.42, 0.78, dayFactor);
+              vFlash = flash;
+              vTemp = temp;
+              vec4 mv = viewMatrix * wp;
+              gl_Position = projectionMatrix * mv;
+              gl_PointSize = clamp(aSeed.z * (0.82 + flash * 1.45) * (95.0 / max(10.0, -mv.z)), 1.8, 18.0);
+            }
+          `,
+          fragmentShader: `
+            uniform float uIntensity;
+            varying float vFlash;
+            varying float vTemp;
+            varying float vFacing;
+            varying float vNightBoost;
+            void main() {
+              float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+              if (d > 1.0 || vFlash < 0.01 || vFacing < 0.01) discard;
+              float core = exp(-d * d * 9.5);
+              float bloom = exp(-d * d * 2.8);
+              float scatter = pow(max(0.0, 1.0 - d), 2.2);
+              vec3 emberCol = vec3(0.88, 0.16, 0.02);
+              vec3 amberCol = vec3(1.0, 0.56, 0.12);
+              vec3 hotCol = vec3(1.0, 0.96, 0.82);
+              float localTemp = clamp(vTemp * (0.48 + 0.82 * core), 0.0, 1.0);
+              vec3 col = mix(emberCol, amberCol, smoothstep(0.08, 0.48, localTemp));
+              col = mix(col, hotCol, smoothstep(0.56, 0.94, localTemp));
+              float intensity = (core * 1.40 + bloom * 0.60 + scatter * 0.28) * vFlash * vFacing * vNightBoost * uIntensity;
+              gl_FragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.0));
+            }
+          `,
+        });
+        warPoints = new THREE.Points(this.warFlashGeo!, warMat);
+        warPoints.scale.setScalar(radius);
+        warPoints.visible = false;
+        sphere.add(warPoints);
 
         if (tex.cloudMap) {
           cloudMesh = new THREE.Mesh(
@@ -1600,6 +1832,10 @@ export class GalaxyMap3D {
         structureKey: '',
         orbitRing,
         cloudMesh,
+        planetMat,
+        warPoints,
+        warMat,
+        lastCapturePct: -1,
         sunMat,
         bhUpdate,
         satellites,
@@ -1839,6 +2075,11 @@ export class GalaxyMap3D {
     const intel = computeSectorVisibility(campaign, pf);
     this.cachedIntel = intel;
 
+    const battleSectors = new Set<string>();
+    for (const b of campaign.activeAiBattles ?? []) {
+      if (b.kind !== 'deep_space') battleSectors.add(b.sectorId);
+    }
+
     for (const [id, rig] of this.nodes.entries()) {
       const st = campaign.sectors?.[id];
       if (!st) continue;
@@ -1870,12 +2111,27 @@ export class GalaxyMap3D {
       if (rig.lastIntelState !== intelState) {
         rig.lastIntelState = intelState;
         const tintHex = intelState === 'visible' ? 0xffffff : intelState === 'shrouded' ? 0x8294ab : 0x324055;
+        const intelFloat = intelState === 'visible' ? 1.0 : intelState === 'shrouded' ? 0.56 : 0.24;
+        if (rig.planetMat) {
+          rig.planetMat.uniforms.uIntelTint.value = intelFloat;
+        }
         rig.planetGroup.traverse((obj) => {
           const m = obj as THREE.Mesh;
           if (!m.isMesh || !m.material) return;
           const mat = m.material as THREE.MeshStandardMaterial;
-          if (mat.color) mat.color.setHex(tintHex);
+          if (mat.isMeshStandardMaterial || (mat as unknown as THREE.MeshBasicMaterial).isMeshBasicMaterial) {
+            if (mat.color) mat.color.setHex(tintHex);
+          }
         });
+      }
+
+      // Drive orbital war-flash particles strictly from active battles or captures
+      if (rig.warPoints && rig.warMat) {
+        const hasBattle = battleSectors.has(id);
+        const hasCapture = isLive && st.captureProgress > 0;
+        const intensity = hasBattle ? 1.38 : hasCapture ? 0.95 : 0;
+        rig.warPoints.visible = intensity > 0 && explored;
+        rig.warMat.uniforms.uIntensity.value = intensity;
       }
 
       if (!explored) {
@@ -1939,14 +2195,11 @@ export class GalaxyMap3D {
         rig.ownerHalo.visible = true;
       }
 
-      // Sync moon owner rings (red Thanaric, green Xyntaria, blue Vanati, bright orange if raided)
+      // Sync moon owner rings (red Thanaric, green Xyntaria, blue Vanati, orange Dronos)
       for (const mRef of rig.moons) {
         const ms = campaign.moons?.[mRef.moonId];
         if (!ms) continue;
-        if (isLive && ms.raidedBy) {
-          mRef.ownerRingMat.color.setHex(0xf97316);
-          mRef.ownerRingMat.opacity = 0.95;
-        } else if (explored && ms.owner === 'thanaric') {
+        if (explored && ms.owner === 'thanaric') {
           mRef.ownerRingMat.color.setHex(0xef4444);
           mRef.ownerRingMat.opacity = isLive ? 0.90 : 0.42;
         } else if (explored && ms.owner === 'xyntaria') {
@@ -1964,13 +2217,16 @@ export class GalaxyMap3D {
         }
       }
 
-      const ringPct = st.captureProgress;
+      const ringPct = Math.round(st.captureProgress);
       if (ringPct > 0 && isLive) {
         rig.captureArc.visible = true;
-        const frac = Math.max(0.05, Math.min(1, ringPct / 100));
-        rig.captureArc.geometry.dispose();
-        const rr = Math.max(4.4, rig.radius * 1.85);
-        rig.captureArc.geometry = new THREE.RingGeometry(rr + 0.08, rr + 0.28, 32, 1, 0, frac * Math.PI * 2);
+        if (rig.lastCapturePct !== ringPct) {
+          rig.lastCapturePct = ringPct;
+          const frac = Math.max(0.05, Math.min(1, ringPct / 100));
+          rig.captureArc.geometry.dispose();
+          const rr = Math.max(4.4, rig.radius * 1.85);
+          rig.captureArc.geometry = new THREE.RingGeometry(rr + 0.08, rr + 0.28, 32, 1, 0, frac * Math.PI * 2);
+        }
         const arcColor =
           st.capturingFaction === 'thanaric'
             ? 0xf59e0b
@@ -1982,6 +2238,7 @@ export class GalaxyMap3D {
         (rig.captureArc.material as THREE.MeshBasicMaterial).color.setHex(arcColor);
       } else {
         rig.captureArc.visible = false;
+        rig.lastCapturePct = -1;
       }
 
       const structKey = explored ? structures.join(',') + (st.hasBase ? '|B' : '') : '';
@@ -2327,51 +2584,197 @@ export class GalaxyMap3D {
             : owner === 'vanati'
               ? 0x38bdf8
               : 0x94a3b8;
+    const hullMat = () =>
+      new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.78, roughness: 0.32 });
+    const accentMat = () =>
+      new THREE.MeshStandardMaterial({
+        color: col,
+        emissive: col,
+        emissiveIntensity: 0.32,
+        metalness: 0.65,
+        roughness: 0.28,
+      });
+    const glowMat = (hex: number) => new THREE.MeshBasicMaterial({ color: hex });
+
     const g = new THREE.Group();
+
     if (kind === 'home_base') {
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.68, 0.14, 6, 12),
-        new THREE.MeshStandardMaterial({ color: col, metalness: 0.72, roughness: 0.28 })
-      );
+      const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.11, 8, 20), accentMat());
+      outerRing.rotation.x = Math.PI / 2;
+      g.add(outerRing);
+      const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.06, 6, 16), hullMat());
+      innerRing.rotation.x = Math.PI / 2;
+      innerRing.position.y = 0.14;
+      g.add(innerRing);
+      for (let i = 0; i < 4; i++) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 1.48), hullMat());
+        spoke.rotation.y = (i * Math.PI) / 4;
+        g.add(spoke);
+      }
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.24, 0.78, 8), hullMat());
+      spire.position.y = 0.08;
+      g.add(spire);
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), glowMat(0xe0f2fe));
+      core.position.y = 0.42;
+      g.add(core);
+    } else if (kind === 'defense_station') {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.48, 0.28, 8), hullMat());
+      g.add(base);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.055, 6, 16), accentMat());
       ring.rotation.x = Math.PI / 2;
       g.add(ring);
-      const core = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.38, 0),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-      );
-      g.add(core);
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.42), hullMat());
+        arm.position.set(Math.cos(a) * 0.44, 0, Math.sin(a) * 0.44);
+        arm.rotation.y = -a + Math.PI / 2;
+        g.add(arm);
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), glowMat(0xf87171));
+        beacon.position.set(Math.cos(a) * 0.64, 0.09, Math.sin(a) * 0.64);
+        g.add(beacon);
+      }
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), glowMat(0xef4444));
+      dome.position.y = 0.18;
+      g.add(dome);
     } else if (kind === 'orbital_shipyard') {
-      const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(0.82, 0.26, 0.42),
-        new THREE.MeshStandardMaterial({ color: col, metalness: 0.65, roughness: 0.35 })
-      );
-      g.add(frame);
-    } else if (kind === 'defense_station') {
-      const fort = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.42, 0.38, 6),
-        new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.6, roughness: 0.4 })
-      );
-      g.add(fort);
-    } else if (kind === 'military_academy') {
-      const base = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.36, 0.44, 0.22, 8),
-        new THREE.MeshStandardMaterial({ color: col, metalness: 0.6, roughness: 0.35 })
-      );
-      g.add(base);
-      const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.52, 0.05, 6, 16),
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
-      );
-      halo.rotation.x = Math.PI / 2;
-      g.add(halo);
-    } else {
+      // Twin drydock gantry rails + cross trusses + hull silhouette inside
+      for (const side of [-0.3, 0.3]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 1.05), hullMat());
+        rail.position.set(side, 0, 0);
+        g.add(rail);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.85), glowMat(col));
+        lamp.position.set(side * 0.72, 0.08, 0);
+        g.add(lamp);
+      }
+      for (const z of [-0.38, 0, 0.38]) {
+        const arch = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.09, 0.09), accentMat());
+        arch.position.set(0, 0.24, z);
+        g.add(arch);
+      }
+      const hull = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.72, 4), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.7, roughness: 0.3 }));
+      hull.rotation.x = Math.PI / 2;
+      hull.position.set(0, 0.02, 0);
+      g.add(hull);
+    } else if (kind === 'sensor_array') {
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.1, 0.92, 8), hullMat());
+      g.add(mast);
       const dish = new THREE.Mesh(
-        new THREE.ConeGeometry(0.32, 0.48, 8),
-        new THREE.MeshStandardMaterial({ color: col, metalness: 0.5, roughness: 0.38 })
+        new THREE.SphereGeometry(0.46, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.42),
+        accentMat()
       );
+      dish.rotation.x = Math.PI * 0.82;
+      dish.position.y = 0.28;
       g.add(dish);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.03, 6, 18), glowMat(0x38bdf8));
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = -0.1;
+      g.add(halo);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), glowMat(0x7dd3fc));
+      tip.position.y = 0.5;
+      g.add(tip);
+    } else if (kind === 'mining_station') {
+      const hub = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.56), hullMat());
+      g.add(hub);
+      for (const offset of [-0.28, 0.28]) {
+        const silo = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.54, 8), accentMat());
+        silo.position.set(offset, 0.04, 0.22);
+        g.add(silo);
+      }
+      const drill = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.52, 6), hullMat());
+      drill.rotation.x = Math.PI;
+      drill.position.set(0, -0.34, -0.12);
+      g.add(drill);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), glowMat(0xfbbf24));
+      beacon.position.set(0, 0.22, -0.18);
+      g.add(beacon);
+    } else if (kind === 'storage_vault') {
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3;
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.56, 6), i === 0 ? accentMat() : hullMat());
+        pod.position.set(Math.cos(a) * 0.24, 0, Math.sin(a) * 0.24);
+        g.add(pod);
+      }
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.045, 6, 12), glowMat(0xfbbf24));
+      band.rotation.x = Math.PI / 2;
+      g.add(band);
+    } else if (kind === 'military_academy') {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 0.24, 8), hullMat());
+      g.add(base);
+      const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.18, 0.68, 4), accentMat());
+      obelisk.position.y = 0.28;
+      g.add(obelisk);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.048, 6, 18), glowMat(0xfbbf24));
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = 0.04;
+      g.add(halo);
+    } else if (kind === 'research_lab') {
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), glowMat(0x7dd3fc));
+      g.add(core);
+      const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.042, 6, 18), accentMat());
+      r1.rotation.set(Math.PI / 3, 0.4, 0);
+      g.add(r1);
+      const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.042, 6, 18), glowMat(0x38bdf8));
+      r2.rotation.set(-Math.PI / 3, -0.4, 0);
+      g.add(r2);
+      const axis = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.86, 6), hullMat());
+      g.add(axis);
+    } else if (kind === 'shield_generator') {
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 0.36, 6), hullMat());
+      g.add(core);
+      const emitter = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), glowMat(0x93c5fd));
+      emitter.position.y = 0.2;
+      g.add(emitter);
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.58, 12, 10),
+        new THREE.MeshBasicMaterial({
+          color: 0x60a5fa,
+          transparent: true,
+          opacity: 0.26,
+          wireframe: true,
+          depthWrite: false,
+        })
+      );
+      g.add(dome);
+    } else if (kind === 'trade_hub') {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.09, 8, 20), accentMat());
+      ring.rotation.x = Math.PI / 2;
+      g.add(ring);
+      const s1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.08), hullMat());
+      const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 1.1), hullMat());
+      g.add(s1, s2);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.56, 8), glowMat(0xfbbf24));
+      g.add(spire);
+    } else if (kind === 'repair_bay') {
+      const spine = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.18, 0.22), hullMat());
+      spine.position.z = -0.34;
+      g.add(spine);
+      for (const sx of [-0.34, 0.34]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.72), hullMat());
+        arm.position.set(sx, 0, 0.06);
+        g.add(arm);
+        const weld = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), glowMat(0x34d399));
+        weld.position.set(sx * 0.72, 0.04, 0.24);
+        g.add(weld);
+      }
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.42), accentMat());
+      bay.position.set(0, -0.02, 0.06);
+      g.add(bay);
+    } else {
+      const fallback = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.48, 8), accentMat());
+      g.add(fallback);
     }
+
+    g.scale.setScalar(1.22);
     return g;
+  }
+
+  /** Pre-compiles WebGL shaders for planets, atmospheres, hyperlanes, and orbital structures during loading screens. */
+  public precompileShaders(): void {
+    try {
+      this.renderer.compile(this.scene, this.camera);
+    } catch {
+      // Non-fatal fallback for restricted software WebGL contexts
+    }
   }
 
   public focusSector(sectorId: string, tier: ZoomTier = 'sector'): void {
@@ -2570,7 +2973,7 @@ export class GalaxyMap3D {
         : 0;
       const moonDefs = getMoonsForSector(id);
       const ownedMoons = moonDefs.filter((m) => this.campaign.moons?.[m.id]?.owner === st.owner && st.owner !== null).length;
-      const hasRaidedMoon = isLive && moonDefs.some((m) => Boolean(this.campaign.moons?.[m.id]?.raidedBy));
+      const hasRaidedMoon = false;
       const incomingEnemy = this.campaign.fleets.some(
         (f) => f.faction !== pf && f.movingToSectorId === id && (st.owner === pf || isEnemyFleetVisible(f, pf, intel))
       );
@@ -2608,14 +3011,18 @@ export class GalaxyMap3D {
       const isHovered = this.hoveredSectorId === id;
       const isHome =
         id === 'thanaric_prime' || id === 'vanati_prime' || id === 'xyntaria_prime' || id === 'dronos_prime';
+      const hasActiveBattle = (this.campaign.activeAiBattles ?? []).some(
+        (b) => b.kind !== 'deep_space' && b.sectorId === id
+      );
+      const isUrgent = isSelected || isMoveTarget || isHovered || isCapturing || incomingEnemy || hasRaidedMoon || hasActiveBattle;
 
-      // Keep wide galaxy view clean: hide "Unexplored" and routine planet names until zoomed close enough
+      // Cleaner wide galaxy view: only show key capitals, selections, and active fronts until zoomed closer
       const showName = explored
-        ? isSelected || isMoveTarget || isHovered || isHome || isCapturing || incomingEnemy || hasRaidedMoon || camToNode < 330 || camDist < 420
-        : isSelected || isMoveTarget || isHovered || incomingEnemy || camToNode < 220;
+        ? isUrgent || isHome || camToNode < 215 || camDist < 245
+        : isSelected || isMoveTarget || isHovered || incomingEnemy || camToNode < 145;
 
       const showMeta =
-        isSelected || isMoveTarget || isHovered || isCapturing || incomingEnemy || (explored && camToNode < 210);
+        isSelected || isMoveTarget || isHovered || isCapturing || incomingEnemy || (explored && camToNode < 140);
 
       raw.push({
         id,
@@ -2646,14 +3053,43 @@ export class GalaxyMap3D {
       });
     }
 
-    // Robust non-overlapping vertical stacking
-    raw.sort((a, b) => a.y - b.y);
+    // Priority-based collision decluttering: keep high-priority labels legible and suppress overlapping low-priority ones
+    const getPriority = (l: GalaxyProjectedLabel): number => {
+      if (l.isSelected || l.isMoveTarget) return 4;
+      if (l.incomingEnemy || l.hasRaidedMoon) return 3;
+      if (l.id === 'thanaric_prime' || l.id === 'vanati_prime' || l.id === 'xyntaria_prime' || l.id === 'dronos_prime') return 2;
+      if (l.playerShips > 0 || l.enemyShips > 0) return 1;
+      return 0;
+    };
+    raw.sort((a, b) => getPriority(b) - getPriority(a) || a.y - b.y);
+    const placed: GalaxyProjectedLabel[] = [];
     for (let i = 0; i < raw.length; i++) {
-      for (let j = i + 1; j < raw.length; j++) {
-        if (!raw[i].visible || !raw[j].visible) continue;
-        if (Math.abs(raw[i].x - raw[j].x) < 116 && Math.abs(raw[i].y - raw[j].y) < 38) {
-          raw[j].y = raw[i].y + 40;
+      const l = raw[i];
+      if (!l.visible) continue;
+      const hasBadge = l.playerShips > 0 || l.enemyShips > 0 || l.hasRaidedMoon || l.incomingEnemy;
+      if (!l.showName && !hasBadge) continue;
+      const prio = getPriority(l);
+      let collided = false;
+      for (let j = 0; j < placed.length; j++) {
+        const p = placed[j];
+        if (Math.abs(l.x - p.x) < 112 && Math.abs(l.y - p.y) < 30) {
+          collided = true;
+          if (prio >= 3) {
+            // Shift urgent labels down slightly rather than hiding them
+            l.y = p.y + 32;
+            collided = false;
+          }
+          break;
         }
+      }
+      if (collided && prio < 2) {
+        l.showName = false;
+        l.showMeta = false;
+        if (this.lastZoomTier === 'system' && prio === 0) {
+          l.visible = false;
+        }
+      } else {
+        placed.push(l);
       }
     }
 
@@ -2961,6 +3397,9 @@ export class GalaxyMap3D {
       for (const rig of this.nodes.values()) {
         rig.planetGroup.rotation.y = t * 0.085;
         if (rig.cloudMesh) rig.cloudMesh.rotation.y = t * 0.055;
+        if (rig.warPoints?.visible && rig.warMat) {
+          rig.warMat.uniforms.uTime.value = t;
+        }
         if (rig.orbitRing) {
           rig.orbitRing.rotation.y = -t * 0.16;
           rig.orbitRing.rotation.z = Math.sin(t * 0.25 + rig.position.x * 0.05) * 0.04;
@@ -3224,6 +3663,10 @@ export class GalaxyMap3D {
       this.previewRouteMesh = null;
     }
     this.shockwaveGeo.dispose();
+    this.blackEmissiveTex?.dispose();
+    this.blackEmissiveTex = null;
+    this.warFlashGeo?.dispose();
+    this.warFlashGeo = null;
     for (const tex of this.spaceTextures) tex.dispose();
     this.spaceTextures = [];
     this.ambientTraffic = [];

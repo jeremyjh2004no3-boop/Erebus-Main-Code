@@ -17,6 +17,7 @@ import { UNITS } from './data/units';
 import {
   createDefaultMultiSkirmishConfig,
   getDefaultOpponentFaction,
+  resolveSkirmishMode,
   type MultiSkirmishConfig,
 } from './data/skirmishPresets';
 import { SECTOR_BY_ID } from './data/galaxy';
@@ -174,12 +175,20 @@ export default function App() {
   const gameSettingsRef = useRef<GameSettings>(gameSettings);
   gameSettingsRef.current = gameSettings;
   const mousePosRef = useRef<{ x: number; y: number; inside: boolean }>({ x: 0, y: 0, inside: false });
-  const [loading, setLoading] = useState<{ visible: boolean; progress: number; label: string; tipIndex: number }>({
+  const [loading, setLoading] = useState<{
+    visible: boolean;
+    progress: number;
+    label: string;
+    phase?: string;
+    tipIndex: number;
+  }>({
     visible: false,
     progress: 0,
     label: '',
+    phase: undefined,
     tipIndex: 0,
   });
+  const galaxyPrecompileRef = useRef<(() => void) | null>(null);
   const [showTelemetry, setShowTelemetry] = useState<boolean>(false);
   const [fps, setFps] = useState<number>(60);
   const [memoryMb, setMemoryMb] = useState<number | null>(null);
@@ -649,21 +658,32 @@ export default function App() {
   }, []);
 
   const runSceneTransition = useCallback(
-    (label: string, nextScreen: GameScreen, work: (report: (pct: number) => void) => void) => {
+    (label: string, nextScreen: GameScreen, work: (report: (pct: number, phase?: string) => void) => void) => {
       const tipIdx = tipCounterRef.current++;
       const tStart = performance.now();
-      setLoading({ visible: true, progress: 12, label, tipIndex: tipIdx });
+      setLoading({ visible: true, progress: 12, label, phase: 'Preparing sector…', tipIndex: tipIdx });
       setSceneSwitches((n) => n + 1);
       requestAnimationFrame(() => {
-        setLoading({ visible: true, progress: 42, label, tipIndex: tipIdx });
-        work((pct) => setLoading({ visible: true, progress: pct, label, tipIndex: tipIdx }));
-        setLoading({ visible: true, progress: 92, label, tipIndex: tipIdx });
+        setLoading({ visible: true, progress: 38, label, phase: 'Loading entities…', tipIndex: tipIdx });
+        work((pct, phase) => setLoading({ visible: true, progress: pct, label, phase, tipIndex: tipIdx }));
+        setLoading({ visible: true, progress: 78, label, phase: 'Compiling shaders…', tipIndex: tipIdx });
         setScreen(nextScreen);
-        const elapsed = performance.now() - tStart;
-        const holdMs = Math.max(0, 680 - elapsed);
-        window.setTimeout(() => {
-          setLoading({ visible: false, progress: 100, label, tipIndex: tipIdx });
-        }, holdMs);
+        // Wait one frame for the destination 3D renderer to mount, then compile shaders behind the loading art
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (nextScreen === 'battle' && renderer3dRef.current) {
+              renderer3dRef.current.precompileShaders(simRef.current ?? undefined);
+            } else if (nextScreen === 'galaxy' && galaxyPrecompileRef.current) {
+              galaxyPrecompileRef.current();
+            }
+            setLoading({ visible: true, progress: 96, label, phase: 'Ready', tipIndex: tipIdx });
+            const elapsed = performance.now() - tStart;
+            const holdMs = Math.max(0, 680 - elapsed);
+            window.setTimeout(() => {
+              setLoading({ visible: false, progress: 100, label, phase: undefined, tipIndex: tipIdx });
+            }, holdMs);
+          });
+        });
       });
     },
     []
@@ -678,12 +698,25 @@ export default function App() {
       const cfg = config ?? createDefaultMultiSkirmishConfig(f, 1);
       lastSkirmishConfigRef.current = cfg;
       campaignBattleContextRef.current = null;
+      const mode = resolveSkirmishMode(cfg);
+      const isTwoVTwo = mode === '2v2';
+      const isThreeWay = mode === '1v1v1';
+      const isFourWay = mode === '1v1v1v1';
       const enemyFaction: FactionId =
         cfg.enemies[0]?.faction && cfg.enemies[0].faction !== f
           ? cfg.enemies[0].faction
           : getDefaultOpponentFaction(f);
-      const isThreeWay = Boolean(cfg.isThreeWay && cfg.thirdFactionSlot);
-      const thirdFaction = isThreeWay ? cfg.thirdFactionSlot!.faction : null;
+      const thirdFaction =
+        isThreeWay || isFourWay
+          ? cfg.thirdFactionSlot?.faction ?? null
+          : isTwoVTwo
+            ? cfg.allies[1]?.faction ?? null
+            : null;
+      const fourthFaction = isFourWay
+        ? cfg.fourthFactionSlot?.faction ?? null
+        : isTwoVTwo
+          ? cfg.enemies[1]?.faction ?? null
+          : null;
       const defaultAvatar = (fac: FactionId) =>
         fac === 'thanaric'
           ? 'thanaric_command_0'
@@ -692,18 +725,31 @@ export default function App() {
             : fac === 'dronos'
               ? 'dronos_command_0'
               : 'vanati_command_2';
-      skirmishAvatarsRef.current = {
-        [f]: cfg.allies[0]?.avatarId ?? defaultAvatar(f),
-        [enemyFaction]: cfg.enemies[0]?.avatarId ?? defaultAvatar(enemyFaction),
-        ...(thirdFaction ? { [thirdFaction]: cfg.thirdFactionSlot!.avatarId ?? defaultAvatar(thirdFaction) } : {}),
-      } as Record<FactionId, string>;
-      const sectorLabel = isThreeWay ? 'Tri-Power Skirmish Zone' : 'Erebus Skirmish Zone';
+      const avatarMap: Record<FactionId, string> = {
+        thanaric: defaultAvatar('thanaric'),
+        vanati: defaultAvatar('vanati'),
+        xyntaria: defaultAvatar('xyntaria'),
+        dronos: defaultAvatar('dronos'),
+      };
+      for (const s of [...cfg.allies, ...cfg.enemies, cfg.thirdFactionSlot, cfg.fourthFactionSlot]) {
+        if (s && s.avatarId) avatarMap[s.faction] = s.avatarId;
+      }
+      skirmishAvatarsRef.current = avatarMap;
+      const sectorLabel = isFourWay
+        ? 'Quad-Power Skirmish Zone'
+        : isTwoVTwo
+          ? 'Allied 2v2 Skirmish Zone'
+          : isThreeWay
+            ? 'Tri-Power Skirmish Zone'
+            : 'Erebus Skirmish Zone';
       runSceneTransition(sectorLabel, 'battle', (report) => {
         const sim = new BattleSimulation({
           playerFaction: f,
           enemyFaction,
           thirdFaction,
+          fourthFaction,
           isThreeWay,
+          isFourWay,
           difficulty: d,
           sectorName: sectorLabel,
           isDeepSpace: true,
@@ -722,14 +768,18 @@ export default function App() {
         sim.setupMultiSkirmish(cfg);
         sim.speed = gameSettingsRef.current.defaultBattleSpeed;
         sim.paused = gameSettingsRef.current.autoPauseOnBattleStart;
-        report(68);
+        report(68, 'Deploying fleets…');
         simRef.current = sim;
         setFaction(f);
         setDifficulty(d);
         tacticalAIRef.current.setPersonality(Math.random() < 0.5 ? 'aggressive' : 'cautious');
         renderer3dRef.current?.clearDynamicShips();
-        if (sim.isThreeWay) {
+        if (sim.isFourWay) {
+          renderer3dRef.current?.setCameraPose(sim.worldW / 2, sim.worldH / 2, 2950, 0.88, -0.2);
+        } else if (sim.isThreeWay) {
           renderer3dRef.current?.setCameraPose(sim.worldW / 2, sim.worldH / 2, 2600, 0.88, -0.2);
+        } else if (sim.isTwoVTwoAlliance) {
+          renderer3dRef.current?.setCameraPose(2200, WORLD_H / 2, 2200, 0.88, -0.2);
         } else {
           renderer3dRef.current?.setCameraPose(1420, WORLD_H / 2, 1650, 0.88, -0.2);
         }
@@ -872,8 +922,12 @@ export default function App() {
     renderer3dRef.current = r3d;
     const sim = simRef.current;
     if (sim && screen === 'battle') {
-      if (sim.isThreeWay) {
+      if (sim.isFourWay) {
+        r3d.setCameraPose(sim.worldW / 2, sim.worldH / 2, 2950, 0.88, -0.2);
+      } else if (sim.isThreeWay) {
         r3d.setCameraPose(sim.worldW / 2, sim.worldH / 2, 2600, 0.88, -0.2);
+      } else if (sim.isTwoVTwoAlliance) {
+        r3d.setCameraPose(2200, sim.worldH / 2, 2200, 0.88, -0.2);
       } else {
         r3d.setCameraPose(1420, sim.worldH / 2, 1650, 0.88, -0.2);
       }
@@ -2009,6 +2063,9 @@ export default function App() {
           }}
           onLaunchBattle={launchCampaignBattle}
           onCampaignChange={() => setCampaignTick((t) => t + 1)}
+          onMapShadersReady={(compile) => {
+            galaxyPrecompileRef.current = compile;
+          }}
         />
       )}
 
@@ -2252,6 +2309,7 @@ export default function App() {
         visible={loading.visible}
         progress={loading.progress}
         label={loading.label}
+        phase={loading.phase}
         tipIndex={loading.tipIndex}
       />
 

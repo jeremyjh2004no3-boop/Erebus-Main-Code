@@ -133,7 +133,7 @@ const PORTRAIT_ROSTER: Record<FactionId, Record<PortraitRole, Array<[string, str
       ['General Zev', 'Naval Strike Lead'],
     ],
     gov: [
-      ['Emperor Voran', 'Imperial Sovereign'],
+      ['Emperor Dieter Xeraphen', 'Imperial Sovereign'],
       ['Chancellor Kraul', 'Imperial Chancellery'],
       ['Governor Sarkis', 'High Commissar'],
       ['Minister Velka', 'State Directorate'],
@@ -148,7 +148,7 @@ const PORTRAIT_ROSTER: Record<FactionId, Record<PortraitRole, Array<[string, str
   // United Federation of Xyntaria — Presidency, Command, Infantry, Pilots, Logistics
   xyntaria: {
     command: [
-      ['High Marshal Gorath', 'Veteran Commander'],
+      ['High Marshal Marcus Vale', 'Veteran Commander'],
       ['Fleet Admiral Skaar', 'Dreadnought Commander'],
       ['General Vandor', 'Augmented Field General'],
       ['Strategist Kraven', 'Cyber-Tactician'],
@@ -160,7 +160,7 @@ const PORTRAIT_ROSTER: Record<FactionId, Record<PortraitRole, Array<[string, str
       ['General Zev', 'Tech Field Commander'],
     ],
     pilot: [
-      ['Ace Pilot Vex', 'Starfighter Ace'],
+      ['Ace Pilot Nadia Kest', 'Starfighter Ace'],
       ['Pilot Kraul', 'Drop-Ship Pilot'],
       ['Mech Operator Bron', 'Heavy Walker Pilot'],
       ['Flight Com. Syren', 'Squadron Leader'],
@@ -184,7 +184,7 @@ const PORTRAIT_ROSTER: Record<FactionId, Record<PortraitRole, Array<[string, str
       ['Trooper Zev', 'Vanguard Soldier'],
     ],
     admin: [
-      ['Governor Krov', 'Sector Governor'],
+      ['Governor Helena Voss', 'Sector Governor'],
       ['Director Balk', 'Logistics Chief'],
       ['Minister Bron', 'Resource Extraction Head'],
       ['Governor Valk', 'Planetary Governor'],
@@ -196,11 +196,11 @@ const PORTRAIT_ROSTER: Record<FactionId, Record<PortraitRole, Array<[string, str
       ['Minister Zal', 'Infrastructure Director'],
     ],
     gov: [
-      ['President Valerian Krov', 'Supreme Federation Leader'],
+      ['President Alexander Renaud', 'Supreme Federation Leader'],
       ['Vice President Tavor', 'Chief Executive'],
       ['Chief Councilor Vex', 'Legislative Leader'],
       ['Minister Sark', 'Intelligence Minister'],
-      ['Federation Envoy Gorath', 'High Diplomat'],
+      ['Federation Envoy Lyra Senn', 'High Diplomat'],
       ['Councilor Nyx', 'High Councilor'],
       ['Minister Vandor', 'Security Minister'],
       ['Chief Justice Krell', 'Judicial Official'],

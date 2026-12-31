@@ -719,7 +719,7 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       },
       {
         id: 'xy_fig_cmd',
-        name: 'High Marshal Gorath',
+        name: 'High Marshal Marcus Vale',
         title: 'Fleet Marshal of the Southern Arc',
         rankRole: 'command',
         portraitSrc: '/assets/portraits/xyntaria/command_0.jpg',
@@ -729,7 +729,7 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       },
       {
         id: 'xy_fig_pilot',
-        name: 'Ace Pilot Vex',
+        name: 'Ace Pilot Nadia Kest',
         title: 'Bio-Augmented Wing Leader',
         rankRole: 'pilot',
         portraitSrc: '/assets/portraits/xyntaria/pilot_0.jpg',

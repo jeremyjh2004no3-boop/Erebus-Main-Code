@@ -1,7 +1,7 @@
 import { FACTIONS } from '../data/factions';
 import { getRoleDisplayLabel, pickPortrait, PORTRAITS, type PortraitRole } from '../data/portraits';
 import type { FactionId } from '../data/types';
-import { getExpandedLines } from './commsLinesExpansion';
+import { getExpandedLines, getRivalSpecificLines } from './commsLinesExpansion';
 
 export type CommsEventType =
   // Galaxy map events
@@ -57,6 +57,81 @@ export interface CommsMessage {
   createdAt: number;
   durationMs: number;
 }
+
+export interface CommsAdvisorSpec {
+  id: string;
+  name: string;
+  title: string;
+  role: PortraitRole;
+  src: string;
+}
+
+/**
+ * Primary comms commentators for Thanaric, Vanati, and Xyntaria.
+ * Left portrait in each faction sheet handles combat events; right portrait handles admin & research.
+ * Dronos is intentionally excluded and continues using its unit portrait pool.
+ */
+export const FACTION_COMMS_ADVISORS: Record<
+  Exclude<FactionId, 'dronos'>,
+  { combat: CommsAdvisorSpec; admin: CommsAdvisorSpec }
+> = {
+  thanaric: {
+    combat: {
+      id: 'advisor_thanaric_combat',
+      name: 'G. Adm. Yevgeny Orlov',
+      title: "Grand Admiral · Aurelius Carrier 'Nagant'",
+      role: 'command',
+      src: '/assets/portraits/advisors/thanaric_combat.jpg',
+    },
+    admin: {
+      id: 'advisor_thanaric_admin',
+      name: 'Cmd. Eleanor Klein',
+      title: "Commodore · Voran-Class Dreadnought 'Veronica'",
+      role: 'admin',
+      src: '/assets/portraits/advisors/thanaric_admin.jpg',
+    },
+  },
+  vanati: {
+    combat: {
+      id: 'advisor_vanati_combat',
+      name: 'Sec.-Gen. Wang Jun',
+      title: 'Secretary-General · Daeseol Group',
+      role: 'command',
+      src: '/assets/portraits/advisors/vanati_combat.jpg',
+    },
+    admin: {
+      id: 'advisor_vanati_admin',
+      name: 'Exec. Kaito Nishimura',
+      title: 'Executive Director · Nishimura Arms Co.',
+      role: 'admin',
+      src: '/assets/portraits/advisors/vanati_admin.jpg',
+    },
+  },
+  xyntaria: {
+    combat: {
+      id: 'advisor_xyntaria_combat',
+      name: 'Comm. George Halsey',
+      title: 'Sector Commissioner · Erebus Sector',
+      role: 'command',
+      src: '/assets/portraits/advisors/xyntaria_combat.jpg',
+    },
+    admin: {
+      id: 'advisor_xyntaria_admin',
+      name: 'Lt. Alfred Reid',
+      title: 'Lieutenant · Federal Adjutant',
+      role: 'admin',
+      src: '/assets/portraits/advisors/xyntaria_admin.jpg',
+    },
+  },
+};
+
+export const ADMIN_RESEARCH_EVENTS = new Set<CommsEventType>([
+  'ship_built',
+  'structure_built',
+  'research_complete',
+  'upkeep_deficit',
+  'moon_captured',
+]);
 
 interface EventSpec {
   roles: PortraitRole[];
@@ -663,25 +738,69 @@ export function createCommsMessage(params: {
         ? 'vanati'
         : 'thanaric';
   const speakerFaction: FactionId = spec.hostile ? enemyFaction : playerFaction;
+  const targetFaction: FactionId = spec.hostile ? playerFaction : enemyFaction;
   const forcedPortrait = forcedPortraitId
     ? PORTRAITS.find((p) => p.id === forcedPortraitId && p.faction === speakerFaction)
     : undefined;
-  const role =
-    forcedPortrait?.role ??
-    forcedRole ??
-    spec.roles[Math.floor(Math.max(0, Math.min(0.99999, rng())) * spec.roles.length)];
-  const portrait = forcedPortrait ?? pickPortrait(speakerFaction, role, rng, lastSpeakerId);
+
+  let role: PortraitRole;
+  let speakerId: string;
+  let speakerName: string;
+  let speakerTitle: string;
+  let avatarSrc: string;
+
+  if (forcedPortrait) {
+    role = forcedPortrait.role;
+    speakerId = forcedPortrait.id;
+    speakerName = forcedPortrait.name;
+    speakerTitle = forcedPortrait.title;
+    avatarSrc = forcedPortrait.src;
+  } else if (speakerFaction !== 'dronos') {
+    const advisorSlot = ADMIN_RESEARCH_EVENTS.has(eventType) ? 'admin' : 'combat';
+    const advisor = FACTION_COMMS_ADVISORS[speakerFaction][advisorSlot];
+    role = advisor.role;
+    speakerId = advisor.id;
+    speakerName = advisor.name;
+    speakerTitle = advisor.title;
+    avatarSrc = advisor.src;
+  } else {
+    role =
+      forcedRole ??
+      spec.roles[Math.floor(Math.max(0, Math.min(0.99999, rng())) * spec.roles.length)];
+    const portrait = pickPortrait(speakerFaction, role, rng, lastSpeakerId);
+    speakerId = portrait.id;
+    speakerName = portrait.name;
+    speakerTitle = portrait.title;
+    avatarSrc = portrait.src;
+  }
 
   const baseCandidates = LINES[eventType][speakerFaction];
   const expanded = getExpandedLines(eventType, speakerFaction);
-  const candidates = expanded.length > 0 ? Array.from(new Set([...baseCandidates, ...expanded])) : baseCandidates;
+  const rivalLines =
+    targetFaction !== speakerFaction
+      ? getRivalSpecificLines(eventType, speakerFaction, targetFaction)
+      : [];
+  const generalCandidates =
+    expanded.length > 0 ? Array.from(new Set([...baseCandidates, ...expanded])) : baseCandidates;
+  // Bias hostile taunts toward rival-specific banter when opposing factions are known
+  const useRivalPool =
+    rivalLines.length > 0 &&
+    ((eventType === 'enemy_taunt' || eventType === 'enemy_campaign_taunt')
+      ? rng() < 0.55
+      : rng() < 0.32);
+  const candidates = useRivalPool
+    ? rivalLines
+    : rivalLines.length > 0
+      ? Array.from(new Set([...generalCandidates, ...rivalLines]))
+      : generalCandidates;
+
   let pool = candidates;
   if (recentLines && candidates.length > 1) {
     const fresh = candidates.filter((line) => !recentLines.has(`${eventType}:${speakerFaction}:${line}`));
     if (fresh.length > 0) pool = fresh;
   }
   const pickedTemplate = pool[Math.floor(Math.max(0, Math.min(0.99999, rng())) * pool.length)];
-  const enemyLabel = FACTIONS[spec.hostile ? playerFaction : enemyFaction].shortName;
+  const enemyLabel = FACTIONS[targetFaction].shortName;
   const text = formatTemplate(pickedTemplate, tokens, enemyLabel);
 
   if (recentLines) {
@@ -699,11 +818,11 @@ export function createCommsMessage(params: {
     eventType,
     faction: speakerFaction,
     role,
-    speakerId: portrait.id,
-    speakerName: portrait.name,
-    speakerTitle: portrait.title,
+    speakerId,
+    speakerName,
+    speakerTitle,
     channelLabel: getRoleDisplayLabel(speakerFaction, role, spec.hostile),
-    avatarSrc: portrait.src,
+    avatarSrc,
     text,
     isHostile: spec.hostile,
     priority: spec.priority,

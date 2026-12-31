@@ -1,9 +1,28 @@
-import type { BattleSimulation } from '../engine/simulation';
-import type { FormationType } from '../data/types';
+import type { BattleSimulation, ShipEntity } from '../engine/simulation';
+import type { FormationType, FactionId } from '../data/types';
 import { UNITS } from '../data/units';
 import { WEAPONS } from '../data/weapons';
 
-export type TacticalPlan = 'hold' | 'advance' | 'flank' | 'kite' | 'retreat';
+const DEFAULT_MAX_ACTIVE_WARSHIPS = 20;
+
+export type TacticalPlan =
+  | 'hold'
+  | 'advance'
+  | 'flank'
+  | 'kite'
+  | 'retreat'
+  | 'defend'
+  | 'recon';
+
+export type TacticalUnitRole =
+  | 'base'
+  | 'command'
+  | 'carrier'
+  | 'artillery'
+  | 'vanguard'
+  | 'line'
+  | 'escort'
+  | 'recon';
 
 export interface TacticalAIDebugInfo {
   personality: 'aggressive' | 'cautious';
@@ -15,12 +34,716 @@ export interface TacticalAIDebugInfo {
   retreatingCount: number;
 }
 
+export interface BacklineSlot {
+  id: number;
+  x: number;
+  y: number;
+  desiredHeading: number;
+}
+
+export interface BattlePostureInput {
+  myPower: number;
+  hostilePower: number;
+  defeatOdds: number;
+  difficulty: 'easy' | 'normal' | 'hard';
+  personality: 'aggressive' | 'cautious';
+  hasBase: boolean;
+  baseUnderThreat: boolean;
+  hasCarriers: boolean;
+  avgHpFrac: number;
+  visibleHostileCount: number;
+  unidentifiedHostileCount: number;
+  openZoneCount: number;
+}
+
+export interface BattlePostureDecision {
+  plan: TacticalPlan;
+  formation: FormationType;
+  reason: string;
+  wantReconWings: boolean;
+  stageDistanceFromThreat: number;
+}
+
+export interface SkirmishReinforcementInput {
+  deckUnitIds: string[];
+  credits: number;
+  myPower: number;
+  hostilePower: number;
+  myActiveCount: number;
+  hostileCount: number;
+  vanguardCount: number;
+  reconCount: number;
+  escortCount: number;
+  vipCount: number;
+  unidentifiedEnemyCount: number;
+  reserveCount: number;
+  maxActiveWarships?: number;
+}
+
+const RECON_UNIT_IDS = new Set([
+  'ghost',
+  'hornet',
+  'wasp',
+  'spark',
+  'phantom',
+  'wisp',
+  'seer',
+  'stalker',
+]);
+
+const ESCORT_UNIT_IDS = new Set([
+  'vindicator',
+  'bastion',
+  'aegis',
+  'concrete',
+  'providence',
+  'sentinel',
+  'halcyon',
+]);
+
+export function getShipMaxCombatRange(unitId: string): number {
+  const def = UNITS[unitId];
+  if (!def) return 450;
+  let maxRange = 0;
+  for (let i = 0; i < def.hardpoints.length; i++) {
+    const w = WEAPONS[def.hardpoints[i].weaponId];
+    if (w && w.kind !== 'pointDefense' && w.kind !== 'flak' && w.range > maxRange) {
+      maxRange = w.range;
+    }
+  }
+  return maxRange > 0 ? maxRange : 450;
+}
+
+export function classifyTacticalRole(
+  unitId: string,
+  maxWeaponRange: number,
+  maxDurability: number,
+): TacticalUnitRole {
+  const def = UNITS[unitId];
+  if (!def || def.shipClass === 'base' || def.shipClass === 'structure') return 'base';
+  if (def.isCommandShip) return 'command';
+  if (def.hangars.length > 0) return 'carrier';
+
+  const isTank =
+    def.shipClass === 'capital' ||
+    (def.shipClass === 'cruiser' && maxDurability >= 1400);
+  if (isTank) return 'vanguard';
+
+  if (maxWeaponRange >= 920) return 'artillery';
+
+  if (RECON_UNIT_IDS.has(unitId) || (def.shipClass === 'corvette' && def.sensorRange >= 800)) {
+    return 'recon';
+  }
+  if (ESCORT_UNIT_IDS.has(unitId) || def.shipClass === 'corvette') {
+    return 'escort';
+  }
+  return 'line';
+}
+
+function clampCoord(val: number, min: number, max: number): number {
+  if (max <= min) return (min + max) * 0.5;
+  return Math.max(min, Math.min(max, val));
+}
+
+/**
+ * Computes separated, staggered backline positions for all Admiral Command Ships of a faction
+ * so multiple Command Ships hold distinct rear sectors instead of clumping together.
+ */
+export function computeCommandShipBacklineSlots(params: {
+  commandShips: Array<{ id: number; x: number; y: number }>;
+  anchorX: number;
+  anchorY: number;
+  combatCenterX: number;
+  combatCenterY: number;
+  threatX: number;
+  threatY: number;
+  hostiles?: Array<{ x: number; y: number }>;
+  avoidObstacles?: Array<{ x: number; y: number; minDist?: number }>;
+  worldW: number;
+  worldH: number;
+  minThreatStandoff?: number;
+  lateralSpacing?: number;
+  staggerDepth?: number;
+}): Map<number, BacklineSlot> {
+  const out = new Map<number, BacklineSlot>();
+  const {
+    commandShips,
+    anchorX,
+    anchorY,
+    combatCenterX,
+    combatCenterY,
+    threatX,
+    threatY,
+    hostiles = [],
+    avoidObstacles = [],
+    worldW,
+    worldH,
+    minThreatStandoff = 1580,
+    lateralSpacing = 440,
+    staggerDepth = 160,
+  } = params;
+
+  if (commandShips.length === 0) return out;
+
+  const sorted = [...commandShips].sort((a, b) => a.id - b.id);
+  const toThreat = Math.atan2(threatY - anchorY, threatX - anchorX);
+  const awayAngle = toThreat + Math.PI;
+  const fwdX = Math.cos(toThreat);
+  const fwdY = Math.sin(toThreat);
+  const awayX = Math.cos(awayAngle);
+  const awayY = Math.sin(awayAngle);
+  const perpX = -fwdY;
+  const perpY = fwdX;
+
+  const combatDistFromThreat = Math.hypot(combatCenterX - threatX, combatCenterY - threatY);
+  const anchorDistFromThreat = Math.hypot(anchorX - threatX, anchorY - threatY);
+  // Hold behind the combat line AND maintain standoff from threat without running off the map
+  const desiredThreatBackDist = Math.max(
+    minThreatStandoff,
+    Math.min(Math.max(anchorDistFromThreat + 260, minThreatStandoff), combatDistFromThreat + 560),
+  );
+
+  const margin = 260;
+  const rawSlots: BacklineSlot[] = [];
+
+  for (let i = 0; i < sorted.length; i++) {
+    const cs = sorted[i];
+    const latIndex = i - (sorted.length - 1) * 0.5;
+    const lateral = latIndex * lateralSpacing;
+    const depthOffset = (i % 2 === 0 ? 0 : 1) * staggerDepth;
+
+    let sx = threatX + awayX * (desiredThreatBackDist + depthOffset) + perpX * lateral;
+    let sy = threatY + awayY * (desiredThreatBackDist + depthOffset) + perpY * lateral;
+
+    // Pull further back along its own lane if any hostile closes within danger range
+    let nearestThreatDistSq = Infinity;
+    for (let hi = 0; hi < hostiles.length; hi++) {
+      const h = hostiles[hi];
+      const dx = h.x - cs.x;
+      const dy = h.y - cs.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < nearestThreatDistSq) nearestThreatDistSq = dSq;
+    }
+    if (nearestThreatDistSq < 700 * 700) {
+      sx = cs.x + awayX * 440 + perpX * (latIndex * 90);
+      sy = cs.y + awayY * 440 + perpY * (latIndex * 90);
+    }
+
+    rawSlots.push({
+      id: cs.id,
+      x: clampCoord(sx, margin, worldW - margin),
+      y: clampCoord(sy, margin, worldH - margin),
+      desiredHeading: toThreat,
+    });
+  }
+
+  // Enforce hard minimum pairwise separation AND clear nearby bases/allied Command Ships
+  const minSep = Math.max(340, lateralSpacing * 0.82);
+  for (let pass = 0; pass < 4; pass++) {
+    for (let i = 0; i < rawSlots.length; i++) {
+      const a = rawSlots[i];
+      for (let oi = 0; oi < avoidObstacles.length; oi++) {
+        const ob = avoidObstacles[oi];
+        const minOb = ob.minDist ?? 360;
+        const dx = a.x - ob.x;
+        const dy = a.y - ob.y;
+        const d = Math.hypot(dx, dy);
+        if (d < minOb) {
+          const push = minOb - d;
+          const ux = d > 1e-3 ? dx / d : awayX;
+          const uy = d > 1e-3 ? dy / d : awayY;
+          a.x = clampCoord(a.x + ux * push, margin, worldW - margin);
+          a.y = clampCoord(a.y + uy * push, margin, worldH - margin);
+        }
+      }
+      for (let j = i + 1; j < rawSlots.length; j++) {
+        const b = rawSlots[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d < minSep) {
+          const push = (minSep - d) * 0.52;
+          const ux = d > 1e-3 ? dx / d : perpX;
+          const uy = d > 1e-3 ? dy / d : perpY;
+          a.x = clampCoord(a.x - ux * push, margin, worldW - margin);
+          a.y = clampCoord(a.y - uy * push, margin, worldH - margin);
+          b.x = clampCoord(b.x + ux * push, margin, worldW - margin);
+          b.y = clampCoord(b.y + uy * push, margin, worldH - margin);
+        }
+      }
+    }
+  }
+
+  for (const sl of rawSlots) {
+    out.set(sl.id, sl);
+  }
+  return out;
+}
+
+/**
+ * Evaluates overarching tactical posture: when to recon, defend base, kite/withdraw,
+ * stage a coherent line, or strike/flank in force.
+ */
+export function evaluateBattlePosture(input: BattlePostureInput): BattlePostureDecision {
+  const {
+    myPower,
+    hostilePower,
+    defeatOdds,
+    difficulty,
+    personality,
+    hasBase,
+    baseUnderThreat,
+    hasCarriers,
+    avgHpFrac,
+    visibleHostileCount,
+    unidentifiedHostileCount,
+    openZoneCount,
+  } = input;
+
+  const powerRatio = myPower / Math.max(1, hostilePower);
+
+  // Overwhelming defeat without a home base -> coordinated withdrawal
+  if (difficulty !== 'easy' && defeatOdds >= 0.8 && !hasBase) {
+    return {
+      plan: 'retreat',
+      formation: 'screen',
+      reason: `Overwhelming defeat odds (${Math.round(defeatOdds * 100)}%) — withdrawing`,
+      wantReconWings: false,
+      stageDistanceFromThreat: 1600,
+    };
+  }
+
+  // Hostile spearhead threatening home base -> pull battleline back to shield station
+  if (baseUnderThreat && hasBase) {
+    return {
+      plan: 'defend',
+      formation: 'screen',
+      reason: 'Defending home base perimeter against incoming strike',
+      wantReconWings: unidentifiedHostileCount > 0,
+      stageDistanceFromThreat: 780,
+    };
+  }
+
+  // Limited intelligence / cloaked contacts -> launch recon before blind charge
+  if (
+    visibleHostileCount === 0 ||
+    (unidentifiedHostileCount >= Math.max(2, Math.ceil(visibleHostileCount * 0.5)) && powerRatio < 1.3)
+  ) {
+    return {
+      plan: 'recon',
+      formation: 'screen',
+      reason:
+        openZoneCount > 0
+          ? 'Deploying recon wings & skirmishers to locate threats and contest zones'
+          : 'Deploying recon wings ahead of staged battleline',
+      wantReconWings: true,
+      stageDistanceFromThreat: 1180,
+    };
+  }
+
+  // Noticeably outnumbered -> kite/defend at standoff rather than feeding ships piecemeal
+  if (powerRatio < 0.78) {
+    return {
+      plan: 'kite',
+      formation: 'screen',
+      reason: 'Outnumbered — holding defensive standoff and bleeder kite line',
+      wantReconWings: unidentifiedHostileCount > 0,
+      stageDistanceFromThreat: 1160,
+    };
+  }
+
+  // Carrier fleet under cautious doctrine or moderate hull wear -> screen carriers
+  if (hasCarriers && (avgHpFrac < 0.72 || personality === 'cautious')) {
+    const kite = powerRatio < 0.92;
+    return {
+      plan: kite ? 'kite' : 'hold',
+      formation: 'screen',
+      reason: kite ? 'Screening carriers & kiting threat' : 'Holding carrier screen line',
+      wantReconWings: false,
+      stageDistanceFromThreat: kite ? 1120 : 940,
+    };
+  }
+
+  // Superior power & aggressive doctrine -> coordinated flanking strike
+  if (powerRatio >= 1.15 && personality === 'aggressive') {
+    return {
+      plan: 'flank',
+      formation: difficulty === 'hard' ? 'wedge' : 'pincer',
+      reason: 'Decisive advantage — pressing coordinated flanking strike',
+      wantReconWings: false,
+      stageDistanceFromThreat: 620,
+    };
+  }
+
+  if (powerRatio >= 0.92 || personality === 'aggressive') {
+    return {
+      plan: 'advance',
+      formation: 'line_of_battle',
+      reason: 'Coordinated layered Line of Battle advance',
+      wantReconWings: false,
+      stageDistanceFromThreat: 680,
+    };
+  }
+
+  return {
+    plan: 'hold',
+    formation: 'line_of_battle',
+    reason: 'Staging cohesive battle line before engagement',
+    wantReconWings: unidentifiedHostileCount > 0,
+    stageDistanceFromThreat: 920,
+  };
+}
+
+export interface LayeredFormationShip {
+  id: number;
+  unitId: string;
+  role: TacticalUnitRole;
+  radius: number;
+  maxWeaponRange: number;
+  hpFrac: number;
+  shieldFrac: number;
+  hasShields: boolean;
+}
+
+export interface LayeredOrderAssignment {
+  id: number;
+  order: 'attack' | 'defend' | 'move' | 'escort' | 'retreat';
+  orderX: number;
+  orderY: number;
+  orderTargetId: number | null;
+  desiredHeading?: number;
+  isDisengaging: boolean;
+}
+
+/**
+ * Computes coherent multi-echelon battle positions along the real engagement vector:
+ * - Vanguard (First Line tanks) leads in front
+ * - Line cruisers/frigates stagger behind vanguard firing gaps
+ * - Artillery sits at long-range standoff behind Line
+ * - Carriers hold deep rear launching air cover
+ * - Battered warships with depleted shields pull back to regenerate safely
+ */
+export function computeLayeredFormationAssignments(params: {
+  ships: LayeredFormationShip[];
+  anchorX: number;
+  anchorY: number;
+  threatX: number;
+  threatY: number;
+  focusTargetId: number | null;
+  openZones: Array<{ x: number; y: number }>;
+  posture: BattlePostureDecision;
+  vipId: number | null;
+  worldW: number;
+  worldH: number;
+}): Map<number, LayeredOrderAssignment> {
+  const {
+    ships,
+    anchorX,
+    anchorY,
+    threatX,
+    threatY,
+    focusTargetId,
+    openZones,
+    posture,
+    vipId,
+    worldW,
+    worldH,
+  } = params;
+
+  const out = new Map<number, LayeredOrderAssignment>();
+  const margin = 260;
+
+  const engageAngle = Math.atan2(threatY - anchorY, threatX - anchorX);
+  const fwdX = Math.cos(engageAngle);
+  const fwdY = Math.sin(engageAngle);
+  const perpX = -fwdY;
+  const perpY = fwdX;
+
+  const distAnchorToThreat = Math.hypot(threatX - anchorX, threatY - anchorY);
+
+  // Stage center sits either defending near anchor or at planned standoff from threat
+  const stageFromThreat =
+    posture.plan === 'defend'
+      ? Math.max(460, distAnchorToThreat - 640)
+      : Math.min(Math.max(480, posture.stageDistanceFromThreat), Math.max(480, distAnchorToThreat - 220));
+
+  const stageX = clampCoord(threatX - fwdX * stageFromThreat, margin + 120, worldW - margin - 120);
+  const stageY = clampCoord(threatY - fwdY * stageFromThreat, margin + 120, worldH - margin - 120);
+
+  const vanguard: LayeredFormationShip[] = [];
+  const line: LayeredFormationShip[] = [];
+  const artillery: LayeredFormationShip[] = [];
+  const carriers: LayeredFormationShip[] = [];
+  const escorts: LayeredFormationShip[] = [];
+  const recons: LayeredFormationShip[] = [];
+
+  for (const s of ships) {
+    if (s.role === 'base' || s.role === 'command') continue;
+
+    // Smart ship-level tactical withdrawal: heavily battered ships with depleted shields step behind the line to recover
+    const needsRecovery =
+      s.role !== 'carrier' &&
+      posture.plan !== 'defend' &&
+      ((s.hasShields && s.shieldFrac < 0.14 && s.hpFrac < 0.45) || (!s.hasShields && s.hpFrac < 0.3));
+    if (needsRecovery) {
+      const idx = out.size;
+      const lat = ((idx % 5) - 2) * 230;
+      const rx = clampCoord(stageX - fwdX * 820 + perpX * lat, margin, worldW - margin);
+      const ry = clampCoord(stageY - fwdY * 820 + perpY * lat, margin, worldH - margin);
+      out.set(s.id, {
+        id: s.id,
+        order: 'defend',
+        orderX: rx,
+        orderY: ry,
+        orderTargetId: null,
+        desiredHeading: engageAngle,
+        isDisengaging: true,
+      });
+      continue;
+    }
+
+    switch (s.role) {
+      case 'vanguard':
+        vanguard.push(s);
+        break;
+      case 'line':
+        line.push(s);
+        break;
+      case 'artillery':
+        artillery.push(s);
+        break;
+      case 'carrier':
+        carriers.push(s);
+        break;
+      case 'escort':
+        escorts.push(s);
+        break;
+      case 'recon':
+        recons.push(s);
+        break;
+    }
+  }
+
+  const placeLineRow = (
+    group: LayeredFormationShip[],
+    forwardOffset: number,
+    baseSpacing: number,
+    staggerHalfStep: boolean,
+    isFlankable: boolean,
+  ) => {
+    const sorted = [...group].sort((a, b) => a.id - b.id);
+    const n = sorted.length;
+    for (let i = 0; i < n; i++) {
+      const sh = sorted[i];
+      const latIndex = i - (n - 1) * 0.5 + (staggerHalfStep ? 0.5 : 0);
+      let lateral = latIndex * baseSpacing;
+      let fwd = forwardOffset - Math.abs(latIndex) * (posture.formation === 'wedge' ? 95 : 18);
+
+      if (isFlankable && posture.plan === 'flank') {
+        const wingSign = i % 2 === 0 ? -1 : 1;
+        lateral = wingSign * (520 + Math.floor(i / 2) * 210);
+        fwd = forwardOffset + 90;
+      }
+
+      const tx = clampCoord(stageX + fwdX * fwd + perpX * lateral, margin, worldW - margin);
+      const ty = clampCoord(stageY + fwdY * fwd + perpY * lateral, margin, worldH - margin);
+      out.set(sh.id, {
+        id: sh.id,
+        order: focusTargetId !== null ? 'attack' : 'defend',
+        orderX: tx,
+        orderY: ty,
+        orderTargetId: focusTargetId,
+        desiredHeading: engageAngle,
+        isDisengaging: false,
+      });
+    }
+  };
+
+  // First Line: Vanguard armored tanks push forward (+260 from stage center)
+  placeLineRow(vanguard, 260, 230, false, false);
+
+  // Second Line: Medium cruisers/frigates stagger into firing gaps (-70 behind vanguard)
+  placeLineRow(line, -70, 210, vanguard.length > 0 && line.length > 0, true);
+
+  // Third Line: Artillery holds optimal long-range standoff behind Line
+  const artSorted = [...artillery].sort((a, b) => a.id - b.id);
+  for (let i = 0; i < artSorted.length; i++) {
+    const sh = artSorted[i];
+    const lat = (i - (artSorted.length - 1) * 0.5) * 240;
+    const standDist = Math.max(400, sh.maxWeaponRange * 0.85 - stageFromThreat);
+    const tx = clampCoord(stageX - fwdX * standDist + perpX * lat, margin, worldW - margin);
+    const ty = clampCoord(stageY - fwdY * standDist + perpY * lat, margin, worldH - margin);
+    out.set(sh.id, {
+      id: sh.id,
+      order: focusTargetId !== null ? 'attack' : 'defend',
+      orderX: tx,
+      orderY: ty,
+      orderTargetId: focusTargetId,
+      desiredHeading: engageAngle,
+      isDisengaging: false,
+    });
+  }
+
+  // Deep Rear: Carriers hold well behind artillery, spread laterally
+  const carSorted = [...carriers].sort((a, b) => a.id - b.id);
+  for (let i = 0; i < carSorted.length; i++) {
+    const sh = carSorted[i];
+    const lat = (i - (carSorted.length - 1) * 0.5) * 340;
+    const back = 700 + (i % 2) * 120;
+    const tx = clampCoord(stageX - fwdX * back + perpX * lat, margin, worldW - margin);
+    const ty = clampCoord(stageY - fwdY * back + perpY * lat, margin, worldH - margin);
+    out.set(sh.id, {
+      id: sh.id,
+      order: 'defend',
+      orderX: tx,
+      orderY: ty,
+      orderTargetId: null,
+      desiredHeading: engageAngle,
+      isDisengaging: false,
+    });
+  }
+
+  // Recon ships: contest open capture zones first, else sweep forward flanks
+  const recSorted = [...recons].sort((a, b) => a.id - b.id);
+  for (let i = 0; i < recSorted.length; i++) {
+    const sh = recSorted[i];
+    if (openZones.length > 0 && sh.hpFrac > 0.4 && i < 3) {
+      const z = openZones[i % openZones.length];
+      out.set(sh.id, {
+        id: sh.id,
+        order: 'move',
+        orderX: clampCoord(z.x, margin, worldW - margin),
+        orderY: clampCoord(z.y, margin, worldH - margin),
+        orderTargetId: null,
+        isDisengaging: false,
+      });
+    } else {
+      const side = i % 2 === 0 ? -1 : 1;
+      const lat = side * (580 + Math.floor(i / 2) * 240);
+      const fwd = posture.plan === 'recon' ? 320 : 120;
+      out.set(sh.id, {
+        id: sh.id,
+        order: 'move',
+        orderX: clampCoord(stageX + fwdX * fwd + perpX * lat, margin, worldW - margin),
+        orderY: clampCoord(stageY + fwdY * fwd + perpY * lat, margin, worldH - margin),
+        orderTargetId: null,
+        isDisengaging: false,
+      });
+    }
+  }
+
+  // Escorts: screen VIPs when defending/kiting/screening, else contest zones or support second line
+  const escSorted = [...escorts].sort((a, b) => a.id - b.id);
+  const remainingLine: LayeredFormationShip[] = [];
+  for (let i = 0; i < escSorted.length; i++) {
+    const sh = escSorted[i];
+    if (openZones.length > 0 && sh.hpFrac > 0.48 && recSorted.length + i < 3) {
+      const z = openZones[(recSorted.length + i) % openZones.length];
+      out.set(sh.id, {
+        id: sh.id,
+        order: 'move',
+        orderX: clampCoord(z.x, margin, worldW - margin),
+        orderY: clampCoord(z.y, margin, worldH - margin),
+        orderTargetId: null,
+        isDisengaging: false,
+      });
+    } else if (vipId !== null && (posture.formation === 'screen' || i % 2 === 0)) {
+      out.set(sh.id, {
+        id: sh.id,
+        order: 'escort',
+        orderX: stageX,
+        orderY: stageY,
+        orderTargetId: vipId,
+        isDisengaging: false,
+      });
+    } else {
+      remainingLine.push(sh);
+    }
+  }
+  if (remainingLine.length > 0) {
+    placeLineRow(remainingLine, -140, 200, false, true);
+  }
+
+  return out;
+}
+
+/**
+ * Smart Skirmish economy selector with reserve preservation and role counter-buying.
+ */
+export function chooseSkirmishReinforcement(input: SkirmishReinforcementInput): string | null {
+  const {
+    deckUnitIds,
+    credits,
+    myPower,
+    hostilePower,
+    myActiveCount,
+    hostileCount,
+    vanguardCount,
+    reconCount,
+    escortCount,
+    vipCount,
+    unidentifiedEnemyCount,
+    reserveCount,
+    maxActiveWarships = DEFAULT_MAX_ACTIVE_WARSHIPS,
+  } = input;
+
+  if (deckUnitIds.length === 0) return null;
+  if (reserveCount >= 6) return null;
+
+  const powerRatio = myPower / Math.max(1, hostilePower);
+  const behind = powerRatio < 0.85 || myActiveCount + 2 < hostileCount;
+  const comfortableLead = powerRatio >= 1.25 && myActiveCount >= hostileCount;
+  const atCap = myActiveCount >= maxActiveWarships;
+
+  // Economic preservation: hold emergency credits when leading or capped instead of bleeding dry
+  const reserveBuffer = behind ? 0 : atCap ? 520 : comfortableLead || myActiveCount >= maxActiveWarships - 3 ? 380 : 140;
+
+  const needRecon = reconCount === 0 && unidentifiedEnemyCount > 0;
+  const needVanguard = vanguardCount < Math.max(1, Math.floor(myActiveCount / 4));
+  const needEscort = vipCount > 0 && escortCount < vipCount;
+
+  let bestId: string | null = null;
+  let bestScore = -Infinity;
+
+  for (let i = 0; i < deckUnitIds.length; i++) {
+    const uid = deckUnitIds[i];
+    const def = UNITS[uid];
+    if (!def || def.shipClass === 'base' || def.shipClass === 'structure') continue;
+    if (credits < def.cost + reserveBuffer) continue;
+    if (atCap && def.shipClass !== 'capital' && def.shipClass !== 'cruiser') continue;
+
+    const maxRange = getShipMaxCombatRange(uid);
+    const maxDur = def.maxShield + def.maxArmor + def.maxHull;
+    const role = classifyTacticalRole(uid, maxRange, maxDur);
+
+    let score = def.threatRating * 1.15;
+    if (needRecon && role === 'recon') score += 52;
+    if (needVanguard && role === 'vanguard') score += 62;
+    if (needEscort && role === 'escort') score += 45;
+    if (credits >= 900 && (def.shipClass === 'capital' || def.shipClass === 'cruiser')) score += 28;
+    if (comfortableLead && def.shipClass === 'corvette') score -= 24; // preserve slots & credits for heavy hulls
+
+    // Slight cost-efficiency tie-breaker
+    score += def.threatRating / Math.max(60, def.cost) * 18;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = uid;
+    }
+  }
+
+  return bestId;
+}
+
 /**
  * Fair Tactical Battle AI controller.
- * Picks a commander posture (hold / advance / flank / kite / retreat), preserves
- * fleet roles (scouts forward, main line, escorts, carriers rear), pulls battered
- * ships out of the line to regenerate shields, focuses sensible targets, and
- * retreats when clearly losing — using only detected/visible player contacts.
+ * Manages ALL AI-controlled factions (primary rival, 3rd/4th FFA factions, 2v2 allied AI)
+ * AND player fleets delegated to Admirals:
+ * - Decides when to recon, defend, kite, flank, advance, or withdraw
+ * - Arranges layered combat echelons instead of charging mindlessly
+ * - Keeps Admiral Command Ships spaced apart in separate backline sectors
+ * - Toggles AI carrier starfighter wings between Recon (No Attack) & Patrol Home Ship
+ * - Preserves Skirmish Credits smartly rather than overspending blindly
  */
 export class TacticalAI {
   private timer = 0;
@@ -53,270 +776,310 @@ export class TacticalAI {
     // 1. Run autonomous tactical sub-commander AI for player ships delegated to an Admiral
     this.updateDelegatedPlayerShips(sim);
 
-    // 2. Enemy AI spends Skirmish Credits to summon reinforcements strictly from its 10-ship loadout
-    if (sim.isSkirmishLoadoutBattle && !sim.isDemo && sim.skirmishReinforceCooldown[sim.enemyFaction] <= 0) {
-      const deck = sim.skirmishLoadouts[sim.enemyFaction] ?? [];
-      const credits = sim.credits[sim.enemyFaction] ?? 0;
-      const affordable = deck
-        .map((id) => UNITS[id])
-        .filter((d): d is NonNullable<typeof d> => Boolean(d) && credits >= d.cost);
-      if (affordable.length > 0) {
-        const enemyCount = sim.ships.filter(
-          (s) => s.faction === sim.enemyFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter && UNITS[s.unitId].shipClass !== 'base'
-        ).length;
-        const playerCount = sim.ships.filter(
-          (s) => s.faction === sim.playerFaction && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter && UNITS[s.unitId].shipClass !== 'base'
-        ).length;
-        const reserveThreshold = enemyCount < playerCount ? 0 : 120;
-        if (credits >= affordable.reduce((m, u) => Math.min(m, u.cost), Infinity) + reserveThreshold && enemyCount < 28) {
-          // Prefer stronger affordable units when behind or holding surplus credits
-          affordable.sort((a, b) => b.threatRating - a.threatRating);
-          const pick = enemyCount < playerCount ? affordable[0] : affordable[Math.floor(Math.random() * Math.min(3, affordable.length))];
-          const res = sim.summonSkirmishReinforcement(sim.enemyFaction, pick.id);
-          if (!res.error) {
-            sim.skirmishReinforceCooldown[sim.enemyFaction] =
-              sim.difficulty === 'hard' ? 4.5 : sim.difficulty === 'normal' ? 7.5 : 11.5;
-          }
+    // 2. Drive every active AI faction (enemyFaction, thirdFaction, fourthFaction, and 2v2 allied AI)
+    const factions = sim.getParticipatingFactions();
+    for (let i = 0; i < factions.length; i++) {
+      const fac = factions[i];
+      if (fac === sim.playerFaction) continue;
+      const info = this.updateFactionAI(sim, fac);
+      if (fac === sim.enemyFaction) {
+        this.debugInfo = info;
+      }
+    }
+  }
+
+  private updateFactionAI(sim: BattleSimulation, faction: FactionId): TacticalAIDebugInfo {
+    const hostileShipsPre = sim.ships.filter(
+      (s) => sim.areFactionsHostile(s.faction, faction) && s.dyingTimer <= 0,
+    );
+    const unidentifiedPre = hostileShipsPre.filter((s) => !sim.isShipVisibleToFaction(s, faction));
+
+    // Skirmish Economy & Smart Reinforcement Purchase (runs first so newly spawned hulls get ordered this tick)
+    if (sim.isSkirmishLoadoutBattle && !sim.isDemo && (sim.skirmishReinforceCooldown[faction] ?? 0) <= 0) {
+      const myCombat = sim.ships.filter((s) => {
+        if (s.faction !== faction || s.dyingTimer > 0) return false;
+        const d = UNITS[s.unitId];
+        return d && !d.isStarfighter && d.shipClass !== 'base' && d.shipClass !== 'structure';
+      });
+      const hostileCombat = hostileShipsPre.filter((s) => {
+        const d = UNITS[s.unitId];
+        return d && !d.isStarfighter && d.shipClass !== 'base' && d.shipClass !== 'structure';
+      });
+      let vanguardCount = 0;
+      let reconCount = 0;
+      let escortCount = 0;
+      let vipCount = 0;
+      for (const s of myCombat) {
+        const role = classifyTacticalRole(s.unitId, getShipMaxCombatRange(s.unitId), s.maxShield + s.maxArmor + s.maxHull);
+        if (role === 'vanguard') vanguardCount++;
+        else if (role === 'recon') reconCount++;
+        else if (role === 'escort') escortCount++;
+        if (role === 'carrier' || role === 'command') vipCount++;
+      }
+      const myPower = sim.getFleetPower(faction);
+      let hostilePow = 0;
+      const countedHostileFactions = new Set<FactionId>();
+      for (const h of hostileShipsPre) {
+        if (!countedHostileFactions.has(h.faction)) {
+          countedHostileFactions.add(h.faction);
+          hostilePow += sim.getFleetPower(h.faction);
+        }
+      }
+      const pickId = chooseSkirmishReinforcement({
+        deckUnitIds: sim.skirmishLoadouts[faction] ?? [],
+        credits: sim.credits[faction] ?? 0,
+        myPower,
+        hostilePower: Math.max(1, hostilePow),
+        myActiveCount: myCombat.length,
+        hostileCount: hostileCombat.length,
+        vanguardCount,
+        reconCount,
+        escortCount,
+        vipCount,
+        unidentifiedEnemyCount: unidentifiedPre.length,
+        reserveCount: sim.reinforcementReserves[faction]?.length ?? 0,
+      });
+      if (pickId) {
+        const res = sim.summonSkirmishReinforcement(faction, pickId);
+        if (!res.error) {
+          sim.skirmishReinforceCooldown[faction] =
+            sim.difficulty === 'hard' ? 4.5 : sim.difficulty === 'normal' ? 7.5 : 11.5;
         }
       }
     }
 
-    const enemyShips = sim.ships.filter((s) => s.faction === sim.enemyFaction && s.dyingTimer <= 0);
-    // Fair fog of war: only see detected contacts or non-cloaked ships in sensor range
-    const visiblePlayerShips = sim.ships.filter(
-      (s) => s.faction === sim.playerFaction && s.dyingTimer <= 0 && (s.detected || !UNITS[s.unitId].cloaked)
+    const myShips = sim.ships.filter((s) => s.faction === faction && s.dyingTimer <= 0);
+    const hostileShips = sim.ships.filter(
+      (s) => sim.areFactionsHostile(s.faction, faction) && s.dyingTimer <= 0,
     );
-    if (enemyShips.length === 0 || visiblePlayerShips.length === 0) {
-      this.debugInfo = {
+    const visibleHostiles = hostileShips.filter((s) => sim.isShipVisibleToFaction(s, faction));
+    const unidentifiedHostiles = hostileShips.filter((s) => !sim.isShipVisibleToFaction(s, faction));
+
+    if (myShips.length === 0 || (visibleHostiles.length === 0 && hostileShips.length === 0)) {
+      return {
         personality: this.personality,
         plan: 'hold',
-        formation: sim.enemyFormation,
+        formation: faction === sim.enemyFaction ? sim.enemyFormation : 'line_of_battle',
         reason: 'Scanning for contacts',
         lineCount: 0,
         escortCount: 0,
         retreatingCount: 0,
       };
-      return;
     }
 
-    const myPower = sim.getFleetPower(sim.enemyFaction);
-    const enemyPower = Math.max(1, sim.getFleetPower(sim.playerFaction));
-    const powerRatio = myPower / enemyPower;
+    const myBase = myShips.find((s) => UNITS[s.unitId].shipClass === 'base');
+    const myCombatShips = myShips.filter((s) => {
+      const d = UNITS[s.unitId];
+      return d && !d.isStarfighter && d.shipClass !== 'base' && d.shipClass !== 'structure';
+    });
 
-    const hasCarriers = enemyShips.some((s) => UNITS[s.unitId].hangars.length > 0 && UNITS[s.unitId].shipClass === 'capital');
-    const enemyBase = enemyShips.find((s) => UNITS[s.unitId].shipClass === 'base');
-    const enemyAvgHp = enemyShips.reduce((a, s) => a + s.hull / Math.max(1, s.maxHull), 0) / enemyShips.length;
-    // All AI units stay firm and only retreat when defeat odds reach >= 80% (enemy power >= 4x ours)
+    const myPower = sim.getFleetPower(faction);
+    let enemyPower = 1;
+    const seenHostileFactions = new Set<FactionId>();
+    for (const h of hostileShips) {
+      if (!seenHostileFactions.has(h.faction)) {
+        seenHostileFactions.add(h.faction);
+        enemyPower += sim.getFleetPower(h.faction);
+      }
+    }
     const defeatOdds = enemyPower / Math.max(1, myPower + enemyPower);
 
-    // Commander chooses overarching plan
-    let plan: TacticalPlan = 'advance';
-    let reason = 'Advancing into weapon envelope';
-    let formation: FormationType = 'line_of_battle';
+    const baseUnderThreat = Boolean(
+      myBase &&
+        visibleHostiles.some(
+          (e) => (e.x - myBase.x) ** 2 + (e.y - myBase.y) ** 2 <= 1450 * 1450,
+        ),
+    );
+    const hasCarriers = myCombatShips.some((s) => UNITS[s.unitId].hangars.length > 0 && UNITS[s.unitId].shipClass === 'capital');
+    const avgHpFrac =
+      myCombatShips.length > 0
+        ? myCombatShips.reduce((a, s) => a + s.hull / Math.max(1, s.maxHull), 0) / myCombatShips.length
+        : 1;
+    const openZones = sim.captureZones.filter((z) => z.owner !== faction);
 
-    if (sim.difficulty !== 'easy' && defeatOdds >= 0.8 && !enemyBase) {
-      plan = 'retreat';
-      formation = 'screen';
-      reason = `Overwhelming defeat odds (${Math.round(defeatOdds * 100)}%) — withdrawing`;
-    } else if (hasCarriers && (enemyAvgHp < 0.72 || this.personality === 'cautious')) {
-      plan = powerRatio < 0.85 ? 'kite' : 'hold';
-      formation = 'screen';
-      reason = plan === 'kite' ? 'Screening carriers & kiting threat' : 'Holding carrier screen line';
-    } else if (sim.difficulty === 'hard' && powerRatio >= 1.05 && this.personality === 'aggressive') {
-      plan = 'flank';
-      formation = 'wedge';
-      reason = 'Flanking with wedge formation';
-    } else if (powerRatio >= 0.9 || this.personality === 'aggressive') {
-      plan = 'advance';
-      formation = 'line_of_battle';
-      reason = 'Broadside Line of Battle engagement';
-    } else {
-      plan = 'kite';
-      formation = 'line_of_battle';
-      reason = 'Maintaining standoff range';
+    const posture = evaluateBattlePosture({
+      myPower,
+      hostilePower: enemyPower,
+      defeatOdds,
+      difficulty: sim.difficulty,
+      personality: this.personality,
+      hasBase: Boolean(myBase),
+      baseUnderThreat,
+      hasCarriers,
+      avgHpFrac,
+      visibleHostileCount: visibleHostiles.length,
+      unidentifiedHostileCount: unidentifiedHostiles.length,
+      openZoneCount: openZones.length,
+    });
+
+    if (faction === sim.enemyFaction) {
+      sim.enemyFormation = posture.formation;
     }
 
-    sim.enemyFormation = formation;
+    // Manage AI Carrier wings: launch recalled wings & toggle Recon (No Attack) when scouting is needed
+    this.manageCarrierReconWings(sim, myShips, visibleHostiles, unidentifiedHostiles.length, posture.wantReconWings);
 
-    // Sensible target focus: wounded capital/cruiser > threatening carrier/siege > closest
-    let focusTarget = visiblePlayerShips[0];
+    // Choose focus target: prioritize nearest high-value threat
+    const anchorX = myBase
+      ? myBase.x
+      : myCombatShips.length > 0
+        ? myCombatShips.reduce((a, s) => a + s.x, 0) / myCombatShips.length
+        : sim.worldW * 0.5;
+    const anchorY = myBase
+      ? myBase.y
+      : myCombatShips.length > 0
+        ? myCombatShips.reduce((a, s) => a + s.y, 0) / myCombatShips.length
+        : sim.worldH * 0.5;
+
+    const targetPool = visibleHostiles.length > 0 ? visibleHostiles : hostileShips;
+    let focusTarget = targetPool[0];
     let bestFocusScore = -Infinity;
-    for (let i = 0; i < visiblePlayerShips.length; i++) {
-      const cand = visiblePlayerShips[i];
+    for (let i = 0; i < targetPool.length; i++) {
+      const cand = targetPool[i];
       const d = UNITS[cand.unitId];
       const hpFrac = cand.hull / Math.max(1, cand.maxHull);
-      let v = d.threatRating * 1.4;
-      if (d.shipClass === 'capital') v += 30;
-      else if (d.shipClass === 'cruiser') v += 16;
-      if (d.hangars.length > 0) v += 18;
-      if (hpFrac < 0.45) v += 28; // finish wounded ships
+      const dist = Math.hypot(cand.x - anchorX, cand.y - anchorY);
+      let v = d.threatRating * 1.35 - dist * 0.015;
+      if (d.shipClass === 'capital') v += 28;
+      else if (d.shipClass === 'cruiser') v += 14;
+      if (d.hangars.length > 0) v += 16;
+      if (hpFrac < 0.45) v += 26;
+      if (myBase && (cand.x - myBase.x) ** 2 + (cand.y - myBase.y) ** 2 <= 1650 * 1650) v += 45;
       if (v > bestFocusScore) {
         bestFocusScore = v;
         focusTarget = cand;
       }
     }
 
-    const enemyCentroidX =
-      enemyShips.reduce((acc, s) => acc + s.x, 0) / Math.max(1, enemyShips.length);
-    const dir = (enemyBase ? enemyBase.x : enemyCentroidX) < 4200 ? 1 : -1;
-    const retreatAnchorX = enemyBase ? enemyBase.x : dir === 1 ? 320 : 8080;
-    const retreatAnchorY = enemyBase ? enemyBase.y : 2500;
-
-    // Unowned or player-held capture zones to contest with fast escorts
-    const openZones = sim.captureZones.filter((z) => z.owner !== sim.enemyFaction);
+    const threatX = focusTarget ? focusTarget.x : sim.worldW * 0.5;
+    const threatY = focusTarget ? focusTarget.y : sim.worldH * 0.5;
+    const retreatAnchorX = myBase ? myBase.x : anchorX;
+    const retreatAnchorY = myBase ? myBase.y : anchorY;
 
     let lineCount = 0;
     let escortCount = 0;
     let retreatingCount = 0;
-    let zoneCapAssigned = 0;
 
-    for (const s of enemyShips) {
-      const def = UNITS[s.unitId];
-      if (def.shipClass === 'base' || def.shipClass === 'structure' || def.isStarfighter) continue;
-
-      const hpRatio = s.hull / Math.max(1, s.maxHull);
-      const shieldRatio = s.maxShield > 0 ? s.shield / s.maxShield : 1;
-
-      // Full commander retreat order
-      if (plan === 'retreat') {
+    // Handle Full Fleet Retreat cleanly
+    if (posture.plan === 'retreat') {
+      for (const s of myCombatShips) {
         s.order = 'retreat';
         s.orderX = retreatAnchorX;
         s.orderY = retreatAnchorY;
         s.retreatTimer = Math.max(s.retreatTimer, 4.5);
         retreatingCount++;
-        continue;
       }
+      return {
+        personality: this.personality,
+        plan: posture.plan,
+        formation: posture.formation,
+        reason: posture.reason,
+        lineCount: 0,
+        escortCount: 0,
+        retreatingCount,
+      };
+    }
 
-      // Forced retreat: do not cancel a retreating warship until it reaches spawn
+    // Separate Admiral Command Ships along wide perpendicular backline channels
+    const cmdShips = myCombatShips.filter((s) => UNITS[s.unitId].isCommandShip && s.order !== 'retreat');
+    const nonCmdCombat = myCombatShips.filter((s) => !UNITS[s.unitId].isCommandShip && s.order !== 'retreat');
+    const combatCenterX =
+      nonCmdCombat.length > 0 ? nonCmdCombat.reduce((a, s) => a + s.x, 0) / nonCmdCombat.length : anchorX;
+    const combatCenterY =
+      nonCmdCombat.length > 0 ? nonCmdCombat.reduce((a, s) => a + s.y, 0) / nonCmdCombat.length : anchorY;
+
+    if (cmdShips.length > 0) {
+      const avoidObstacles = sim.ships
+        .filter(
+          (o) =>
+            o.dyingTimer <= 0 &&
+            o.faction !== faction &&
+            sim.areFactionsAllied(o.faction, faction) &&
+            (UNITS[o.unitId].isCommandShip || UNITS[o.unitId].shipClass === 'base'),
+        )
+        .map((o) => ({ x: o.x, y: o.y, minDist: 380 }));
+      if (myBase) avoidObstacles.push({ x: myBase.x, y: myBase.y, minDist: 320 });
+      const cmdSlots = computeCommandShipBacklineSlots({
+        commandShips: cmdShips.map((s) => ({ id: s.id, x: s.x, y: s.y })),
+        anchorX,
+        anchorY,
+        combatCenterX,
+        combatCenterY,
+        threatX,
+        threatY,
+        hostiles: visibleHostiles.map((h) => ({ x: h.x, y: h.y })),
+        avoidObstacles,
+        worldW: sim.worldW,
+        worldH: sim.worldH,
+      });
+      for (const cs of cmdShips) {
+        const slot = cmdSlots.get(cs.id);
+        if (!slot) continue;
+        cs.order = 'defend';
+        cs.orderX = slot.x;
+        cs.orderY = slot.y;
+        cs.desiredHeading = slot.desiredHeading;
+        escortCount++;
+      }
+    }
+
+    // Assign layered tactical formation slots to remaining warships
+    const vip =
+      cmdShips[0] ??
+      myCombatShips.find((s) => UNITS[s.unitId].hangars.length > 0) ??
+      null;
+
+    const layeredInputs: LayeredFormationShip[] = nonCmdCombat.map((s) => {
+      const maxRange = getShipMaxCombatRange(s.unitId);
+      const maxDur = s.maxShield + s.maxArmor + s.maxHull;
+      return {
+        id: s.id,
+        unitId: s.unitId,
+        role: classifyTacticalRole(s.unitId, maxRange, maxDur),
+        radius: UNITS[s.unitId].radius,
+        maxWeaponRange: maxRange,
+        hpFrac: s.hull / Math.max(1, s.maxHull),
+        shieldFrac: s.maxShield > 0 ? s.shield / s.maxShield : 1,
+        hasShields: s.maxShield > 0,
+      };
+    });
+
+    const assignments = computeLayeredFormationAssignments({
+      ships: layeredInputs,
+      anchorX,
+      anchorY,
+      threatX,
+      threatY,
+      focusTargetId: focusTarget ? focusTarget.id : null,
+      openZones: openZones.map((z) => ({ x: z.x, y: z.y })),
+      posture,
+      vipId: vip ? vip.id : null,
+      worldW: sim.worldW,
+      worldH: sim.worldH,
+    });
+
+    for (const s of myCombatShips) {
       if (s.order === 'retreat') {
         retreatingCount++;
         continue;
       }
-
-      // Send agile corvettes/frigates to contest neutral or enemy capture zones in Skirmish
-      if (
-        openZones.length > 0 &&
-        zoneCapAssigned < 3 &&
-        (def.shipClass === 'corvette' || def.shipClass === 'frigate') &&
-        hpRatio > 0.45
-      ) {
-        const z = openZones[zoneCapAssigned % openZones.length];
-        s.order = 'move';
-        s.orderX = z.x;
-        s.orderY = z.y;
-        zoneCapAssigned++;
-        escortCount++;
-        continue;
-      }
-
-      // Hold firm in combat! Individual warships only fall back if overall defeat odds >= 80%.
-      if (defeatOdds >= 0.8 && !enemyBase && (def.shipClass === 'capital' || def.shipClass === 'cruiser')) {
-        s.order = 'retreat';
-        s.orderX = retreatAnchorX;
-        s.orderY = retreatAnchorY;
-        s.retreatTimer = Math.max(s.retreatTimer, 4.0);
-        retreatingCount++;
-        continue;
-      }
-
-      // Command Ships stay far back behind the battle line and flee closing threats
-      if (def.isCommandShip) {
-        const backX = focusTarget ? focusTarget.x - dir * 1650 : retreatAnchorX + dir * 320;
-        const backY = enemyBase ? enemyBase.y + Math.sin(s.id) * 260 : s.y;
-        s.order = 'defend';
-        s.orderX = Math.max(260, Math.min(sim.worldW - 260, backX));
-        s.orderY = Math.max(260, Math.min(sim.worldH - 260, backY));
-        escortCount++;
-        continue;
-      }
-
-      // ALL carrier-type ships stay in the rear and continuously launch starfighters ahead
-      if (def.hangars.length > 0) {
-        if (s.fightersRecalled) sim.launchAllWings(s);
-        s.order = 'defend';
-        s.orderX = Math.max(260, Math.min(sim.worldW - 260, enemyBase ? enemyBase.x + dir * 560 : focusTarget.x - dir * 1450));
-        s.orderY = Math.max(260, Math.min(sim.worldH - 260, enemyBase ? enemyBase.y + Math.sin(s.id) * 320 : s.y));
-        escortCount++;
-        continue;
-      }
-
-      // Long-range weapon ships hold rear standoff behind the durable vanguard line
-      const maxRange = def.hardpoints.reduce((m, hp) => {
-        const w = WEAPONS[hp.weaponId];
-        return w && w.kind !== 'pointDefense' && w.kind !== 'flak' && w.range > m ? w.range : m;
-      }, 0);
-      const totalDurability = s.maxShield + s.maxArmor + s.maxHull;
-      const isTank = def.shipClass === 'capital' || (def.shipClass === 'cruiser' && totalDurability >= 1400);
-      if (maxRange >= 920 && !isTank && hpRatio > 0.25) {
-        s.order = 'attack';
-        s.orderTargetId = focusTarget.id;
-        s.orderX = Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * (maxRange * 0.88)));
-        s.orderY = Math.max(260, Math.min(sim.worldH - 260, s.y));
-        lineCount++;
-        continue;
-      }
-
-      // Escorts protect carriers / command ships
-      if (
-        s.unitId === 'vindicator' ||
-        s.unitId === 'bastion' ||
-        s.unitId === 'aegis' ||
-        s.unitId === 'concrete' ||
-        s.unitId === 'providence' ||
-        def.shipClass === 'corvette'
-      ) {
-        const vip = enemyShips.find(
-          (a) =>
-            a.id !== s.id &&
-            (UNITS[a.unitId].isCommandShip ||
-              (UNITS[a.unitId].shipClass === 'capital' &&
-                (UNITS[a.unitId].hangars.length > 0 ||
-                  a.unitId === 'imperator' ||
-                  a.unitId === 'alpha' ||
-                  a.unitId === 'resolute' ||
-                  a.unitId === 'sovereign')))
-        );
-        if (vip && (formation === 'screen' || def.shipClass === 'corvette')) {
-          s.order = 'escort';
-          s.orderTargetId = vip.id;
-          escortCount++;
-          continue;
-        }
-      }
-
-      // High-durability tank ships push forward to anchor the battle line; lighter ships skirmish flanks
-      lineCount++;
-      if (isTank) {
-        s.order = 'attack';
-        s.orderTargetId = focusTarget.id;
-        s.orderX = focusTarget.x - dir * 420;
-        s.orderY = focusTarget.y + (s.id % 3 - 1) * 210;
-      } else if (plan === 'flank' || def.shipClass === 'frigate') {
-        const flankOffsetY = s.id % 2 === 0 ? -520 : 520;
-        s.order = 'attack';
-        s.orderTargetId = focusTarget.id;
-        s.orderX = focusTarget.x - dir * Math.max(460, maxRange * 0.72);
-        s.orderY = Math.max(300, Math.min(sim.worldH - 300, focusTarget.y + flankOffsetY));
-      } else if (plan === 'kite') {
-        s.order = 'attack';
-        s.orderTargetId = focusTarget.id;
-        s.orderX = focusTarget.x - dir * Math.max(820, maxRange * 0.85);
-        s.orderY = s.y;
-      } else if (s.order === 'idle') {
-        if (hpRatio > 0.5 || !enemyBase) {
-          s.order = 'attack';
-          s.orderTargetId = focusTarget.id;
-          s.orderX = focusTarget.x;
-          s.orderY = focusTarget.y;
-        }
-      }
+      if (UNITS[s.unitId].isCommandShip) continue;
+      const ord = assignments.get(s.id);
+      if (!ord) continue;
+      s.order = ord.order;
+      s.orderX = ord.orderX;
+      s.orderY = ord.orderY;
+      s.orderTargetId = ord.orderTargetId;
+      if (ord.desiredHeading !== undefined) s.desiredHeading = ord.desiredHeading;
+      if (ord.isDisengaging || ord.order === 'escort') escortCount++;
+      else lineCount++;
     }
 
-    this.debugInfo = {
+    return {
       personality: this.personality,
-      plan,
-      formation,
-      reason,
+      plan: posture.plan,
+      formation: posture.formation,
+      reason: posture.reason,
       lineCount,
       escortCount,
       retreatingCount,
@@ -324,32 +1087,142 @@ export class TacticalAI {
   }
 
   /**
+   * AI Carrier doctrine: automatically launches wings, flips fighter squadrons into
+   * Recon Mode (no fire, fast sensor sweep) when intel is lacking and carrier is safe,
+   * then recalls them to Mother-Ship Patrol once hostile contacts are identified or danger closes in.
+   */
+  private manageCarrierReconWings(
+    sim: BattleSimulation,
+    friendlyShips: ShipEntity[],
+    visibleHostiles: ShipEntity[],
+    unidentifiedHostileCount: number,
+    wantReconWings: boolean,
+  ): void {
+    const carriers = friendlyShips.filter(
+      (s) => s.dyingTimer <= 0 && UNITS[s.unitId].hangars.length > 0,
+    );
+    if (carriers.length === 0) return;
+
+    // Limit recon assignment to at most one light fighter carrier wing so bombers/interceptors still screen
+    let reconCarrierAssigned = false;
+    for (const carrier of carriers) {
+      if (carrier.fightersRecalled) sim.launchAllWings(carrier);
+      const nearestHostileSq = visibleHostiles.reduce((minSq, e) => {
+        const dSq = (e.x - carrier.x) ** 2 + (e.y - carrier.y) ** 2;
+        return dSq < minSq ? dSq : minSq;
+      }, Infinity);
+      const carrierSafe = nearestHostileSq > 1100 * 1100;
+      const hasFighterWing = carrier.hangars.some((h) => UNITS[h.unitId]?.shipClass === 'fighter');
+      const shouldRecon =
+        !reconCarrierAssigned &&
+        carrierSafe &&
+        hasFighterWing &&
+        (wantReconWings || (unidentifiedHostileCount > 0 && visibleHostiles.length <= 2));
+
+      if (shouldRecon) reconCarrierAssigned = true;
+
+      if (Boolean(carrier.reconMode) !== shouldRecon) {
+        carrier.reconMode = shouldRecon;
+        for (const h of carrier.hangars) {
+          for (const fid of h.activeIds) {
+            const f = sim.getShip(fid);
+            if (!f || f.dyingTimer > 0) continue;
+            f.reconMode = shouldRecon;
+            if (shouldRecon) {
+              f.order = 'move';
+              f.orderTargetId = null;
+              f.targetId = null;
+            } else {
+              f.order = 'escort';
+              f.orderTargetId = carrier.id;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
    * Commands friendly ships that the player explicitly delegated to an Admiral
    * inside the tactical battle scene, following layered defense-line doctrine:
-   * tanks forward, long-range artillery & carriers rear, command ships backline, light ships skirmish.
+   * tanks forward, line staggered, long-range artillery & carriers rear,
+   * command ships separated in backline, and carrier wings toggled for recon when safe.
    */
   private updateDelegatedPlayerShips(sim: BattleSimulation): void {
     const delegated = sim.ships.filter(
-      (s) => s.faction === sim.playerFaction && s.dyingTimer <= 0 && Boolean(s.delegatedAdmiralId)
+      (s) => s.faction === sim.playerFaction && s.dyingTimer <= 0 && Boolean(s.delegatedAdmiralId),
     );
     if (delegated.length === 0) return;
 
-    const visibleEnemies = sim.ships.filter(
-      (s) => s.faction !== sim.playerFaction && s.dyingTimer <= 0 && (s.detected || sim.revealAll)
+    const hostileShips = sim.ships.filter(
+      (s) => sim.areFactionsHostile(s.faction, sim.playerFaction) && s.dyingTimer <= 0,
     );
+    const visibleHostiles = hostileShips.filter(
+      (s) => s.detected || sim.revealAll || sim.isShipVisibleToFaction(s, sim.playerFaction),
+    );
+    const unidentifiedHostiles = hostileShips.filter((s) => !s.detected && !sim.revealAll);
+
     const openZones = sim.captureZones.filter((z) => z.owner !== sim.playerFaction);
     const playerBase = sim.ships.find(
-      (s) => s.faction === sim.playerFaction && UNITS[s.unitId].shipClass === 'base' && s.dyingTimer <= 0
+      (s) => s.faction === sim.playerFaction && UNITS[s.unitId].shipClass === 'base' && s.dyingTimer <= 0,
     );
-    const dir = playerBase ? (playerBase.x < sim.worldW / 2 ? 1 : -1) : 1;
+    const delegatedCombat = delegated.filter((s) => {
+      const def = UNITS[s.unitId];
+      return def && !def.isStarfighter && def.shipClass !== 'base' && def.shipClass !== 'structure';
+    });
+    if (delegatedCombat.length === 0) return;
 
+    const anchorX = playerBase
+      ? playerBase.x
+      : delegatedCombat.reduce((a, s) => a + s.x, 0) / delegatedCombat.length;
+    const anchorY = playerBase
+      ? playerBase.y
+      : delegatedCombat.reduce((a, s) => a + s.y, 0) / delegatedCombat.length;
+
+    const playerPow = sim.getFleetPower(sim.playerFaction);
+    let hostilePow = 0;
+    const counted = new Set<FactionId>();
+    for (const h of hostileShips) {
+      if (!counted.has(h.faction)) {
+        counted.add(h.faction);
+        hostilePow += sim.getFleetPower(h.faction);
+      }
+    }
+    const delegatedDefeatOdds = hostilePow / Math.max(1, playerPow + hostilePow);
+    const baseUnderThreat = Boolean(
+      playerBase &&
+        visibleHostiles.some((e) => (e.x - playerBase.x) ** 2 + (e.y - playerBase.y) ** 2 <= 1450 * 1450),
+    );
+    const hasCarriers = delegatedCombat.some((s) => UNITS[s.unitId].hangars.length > 0 && UNITS[s.unitId].shipClass === 'capital');
+    const avgHpFrac =
+      delegatedCombat.reduce((a, s) => a + s.hull / Math.max(1, s.maxHull), 0) / delegatedCombat.length;
+
+    const posture = evaluateBattlePosture({
+      myPower: playerPow,
+      hostilePower: Math.max(1, hostilePow),
+      defeatOdds: delegatedDefeatOdds,
+      difficulty: sim.difficulty,
+      personality: 'cautious',
+      hasBase: Boolean(playerBase),
+      baseUnderThreat,
+      hasCarriers,
+      avgHpFrac,
+      visibleHostileCount: visibleHostiles.length,
+      unidentifiedHostileCount: unidentifiedHostiles.length,
+      openZoneCount: openZones.length,
+    });
+
+    this.manageCarrierReconWings(sim, delegated, visibleHostiles, unidentifiedHostiles.length, posture.wantReconWings);
+
+    const targetPool = visibleHostiles.length > 0 ? visibleHostiles : hostileShips;
     const focusTarget =
-      visibleEnemies.length > 0
-        ? [...visibleEnemies].sort((a, b) => {
-            const score = (e: typeof a) => {
+      targetPool.length > 0
+        ? [...targetPool].sort((a, b) => {
+            const score = (e: ShipEntity) => {
               const d = UNITS[e.unitId];
               const hpFrac = e.hull / Math.max(1, e.maxHull);
-              let v = d.threatRating * 1.3;
+              const dist = Math.hypot(e.x - anchorX, e.y - anchorY);
+              let v = d.threatRating * 1.3 - dist * 0.015;
               if (d.shipClass === 'capital') v += 24;
               if (hpFrac < 0.45) v += 28;
               return v;
@@ -358,95 +1231,93 @@ export class TacticalAI {
           })[0]
         : null;
 
-    const playerPow = sim.getFleetPower(sim.playerFaction);
-    const hostilePow =
-      sim.getFleetPower(sim.enemyFaction) +
-      (sim.thirdFaction ? sim.getFleetPower(sim.thirdFaction) : 0);
-    const delegatedDefeatOdds = hostilePow / Math.max(1, playerPow + hostilePow);
-
-    let zoneIdx = 0;
-    for (const s of delegated) {
-      const def = UNITS[s.unitId];
-      if (!def || def.shipClass === 'base' || def.shipClass === 'structure' || def.isStarfighter) continue;
-
-      // Forced retreat: never interrupt a ship already retreating to spawn
-      if (s.order === 'retreat') continue;
-
-      // Firm commitment: delegated warships only retreat when defeat odds reach >= 80%
-      if (delegatedDefeatOdds >= 0.8 && !playerBase) {
+    if (posture.plan === 'retreat') {
+      for (const s of delegatedCombat) {
+        if (s.order === 'retreat') continue;
         s.order = 'retreat';
-        s.orderX = s.spawnX ?? Math.max(260, s.x - dir * 800);
-        s.orderY = s.spawnY ?? s.y;
-        continue;
+        s.orderX = s.spawnX ?? anchorX;
+        s.orderY = s.spawnY ?? anchorY;
+        s.retreatTimer = Math.max(s.retreatTimer, 4.0);
       }
+      return;
+    }
 
-      // Command ships stay well back behind the delegated line
-      if (def.isCommandShip) {
-        s.order = 'defend';
-        s.orderX = focusTarget ? Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * 1650)) : (playerBase ? playerBase.x + dir * 420 : s.x);
-        s.orderY = playerBase ? playerBase.y : s.y;
-        continue;
-      }
+    const threatX = focusTarget ? focusTarget.x : sim.worldW * 0.5;
+    const threatY = focusTarget ? focusTarget.y : sim.worldH * 0.5;
 
-      // ALL carrier-type ships stay rear and keep launching wings ahead
-      if (def.hangars.length > 0) {
-        if (s.fightersRecalled) sim.launchAllWings(s);
-        s.order = 'defend';
-        s.orderX = focusTarget ? Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * 1450)) : (playerBase ? playerBase.x + dir * 620 : s.x);
-        s.orderY = focusTarget ? s.y : playerBase?.y ?? s.y;
-        continue;
-      }
+    // Include ALL living friendly Command Ships in spacing math so delegated & non-delegated admirals never collide
+    const allPlayerCmds = sim.ships.filter(
+      (s) => s.faction === sim.playerFaction && s.dyingTimer <= 0 && UNITS[s.unitId].isCommandShip && s.order !== 'retreat',
+    );
+    const nonCmdDelegated = delegatedCombat.filter((s) => !UNITS[s.unitId].isCommandShip && s.order !== 'retreat');
+    const combatCenterX =
+      nonCmdDelegated.length > 0 ? nonCmdDelegated.reduce((a, s) => a + s.x, 0) / nonCmdDelegated.length : anchorX;
+    const combatCenterY =
+      nonCmdDelegated.length > 0 ? nonCmdDelegated.reduce((a, s) => a + s.y, 0) / nonCmdDelegated.length : anchorY;
 
-      const maxRange = def.hardpoints.reduce((m, hp) => {
-        const w = WEAPONS[hp.weaponId];
-        return w && w.kind !== 'pointDefense' && w.kind !== 'flak' && w.range > m ? w.range : m;
-      }, 0);
-      const totalDurability = s.maxShield + s.maxArmor + s.maxHull;
-      const isTank = def.shipClass === 'capital' || (def.shipClass === 'cruiser' && totalDurability >= 1400);
+    const cmdSlots = computeCommandShipBacklineSlots({
+      commandShips: allPlayerCmds.map((s) => ({ id: s.id, x: s.x, y: s.y })),
+      anchorX,
+      anchorY,
+      combatCenterX,
+      combatCenterY,
+      threatX,
+      threatY,
+      hostiles: visibleHostiles.map((h) => ({ x: h.x, y: h.y })),
+      worldW: sim.worldW,
+      worldH: sim.worldH,
+    });
 
-      // Agile skirmishers contest open capture zones or flank at safe range
-      if (openZones.length > 0 && (def.shipClass === 'corvette' || def.shipClass === 'frigate') && zoneIdx < 3) {
-        const z = openZones[zoneIdx % openZones.length];
-        zoneIdx++;
-        s.order = 'move';
-        s.orderX = z.x;
-        s.orderY = z.y;
-        continue;
-      }
+    for (const s of delegatedCombat) {
+      if (s.order === 'retreat' || !UNITS[s.unitId].isCommandShip) continue;
+      const slot = cmdSlots.get(s.id);
+      if (!slot) continue;
+      s.order = 'defend';
+      s.orderX = slot.x;
+      s.orderY = slot.y;
+      s.desiredHeading = slot.desiredHeading;
+    }
 
-      if (focusTarget) {
-        s.order = 'attack';
-        s.orderTargetId = focusTarget.id;
-        if (isTank) {
-          // High-durability ships form the front defensive line
-          s.orderX = Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * 420));
-          s.orderY = focusTarget.y + (s.id % 3 - 1) * 200;
-        } else if (maxRange >= 920) {
-          // Long-range weapon ships fire from rear standoff
-          s.orderX = Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * (maxRange * 0.88)));
-          s.orderY = s.y;
-        } else {
-          // Mid/light skirmishers angle around flanks at optimal weapon distance
-          const flankY = s.id % 2 === 0 ? -420 : 420;
-          s.orderX = Math.max(260, Math.min(sim.worldW - 260, focusTarget.x - dir * Math.max(480, maxRange * 0.72)));
-          s.orderY = Math.max(260, Math.min(sim.worldH - 260, focusTarget.y + flankY));
-        }
-      } else if (openZones.length > 0) {
-        const z = openZones[zoneIdx % openZones.length];
-        zoneIdx++;
-        s.order = 'move';
-        s.orderX = z.x;
-        s.orderY = z.y;
-      } else {
-        // Guard their Admiral's Command Ship if present
-        const cmdShip = sim.ships.find(
-          (c) => c.faction === sim.playerFaction && c.isCommandShip && c.admiralId === s.delegatedAdmiralId && c.dyingTimer <= 0
-        );
-        if (cmdShip) {
-          s.order = 'escort';
-          s.orderTargetId = cmdShip.id;
-        }
-      }
+    const vip =
+      allPlayerCmds[0] ??
+      delegatedCombat.find((s) => UNITS[s.unitId].hangars.length > 0) ??
+      null;
+
+    const assignments = computeLayeredFormationAssignments({
+      ships: nonCmdDelegated.map((s) => {
+        const maxRange = getShipMaxCombatRange(s.unitId);
+        const maxDur = s.maxShield + s.maxArmor + s.maxHull;
+        return {
+          id: s.id,
+          unitId: s.unitId,
+          role: classifyTacticalRole(s.unitId, maxRange, maxDur),
+          radius: UNITS[s.unitId].radius,
+          maxWeaponRange: maxRange,
+          hpFrac: s.hull / Math.max(1, s.maxHull),
+          shieldFrac: s.maxShield > 0 ? s.shield / s.maxShield : 1,
+          hasShields: s.maxShield > 0,
+        };
+      }),
+      anchorX,
+      anchorY,
+      threatX,
+      threatY,
+      focusTargetId: focusTarget ? focusTarget.id : null,
+      openZones: openZones.map((z) => ({ x: z.x, y: z.y })),
+      posture,
+      vipId: vip ? vip.id : null,
+      worldW: sim.worldW,
+      worldH: sim.worldH,
+    });
+
+    for (const s of nonCmdDelegated) {
+      const ord = assignments.get(s.id);
+      if (!ord) continue;
+      s.order = ord.order;
+      s.orderX = ord.orderX;
+      s.orderY = ord.orderY;
+      s.orderTargetId = ord.orderTargetId;
+      if (ord.desiredHeading !== undefined) s.desiredHeading = ord.desiredHeading;
     }
   }
 }

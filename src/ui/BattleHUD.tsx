@@ -1039,9 +1039,9 @@ export function BattleHUD({
                             ? 'bg-sky-900/80 border-sky-400 text-sky-100 font-semibold'
                             : 'hud-btn text-slate-300'
                         }`}
-                        title="Toggle starfighter Recon Mode (leave home patrol & scout at safe standoff distance)"
+                        title="Toggle Wing Doctrine: Patrol Mother Ship vs Recon Mode (detect & report contacts without attacking)"
                       >
-                        {primary.reconMode ? 'Recon ON' : 'Patrol'}
+                        {primary.reconMode ? 'Recon (No Fire)' : 'Patrol Mother'}
                       </button>
                     )}
                   </div>
@@ -1057,13 +1057,14 @@ export function BattleHUD({
                       audio.playUiClick(640);
                       onToggleFighterRecon();
                     }}
+                    title="Patrol Mother Ship or enter Recon Mode (detect & report contacts without attacking)"
                     className={`px-2 py-0.5 text-[10px] uppercase tracking-wider border cursor-pointer ${
                       primary.reconMode
                         ? 'bg-sky-900/80 border-sky-400 text-sky-100 font-semibold'
                         : 'hud-btn text-slate-300'
                     }`}
                   >
-                    {primary.reconMode ? 'Recon (Keep Range)' : 'Patrol Home Ship'}
+                    {primary.reconMode ? 'Recon (No Fire)' : 'Patrol Mother'}
                   </button>
                 </div>
               )}

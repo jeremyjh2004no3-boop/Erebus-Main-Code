@@ -152,3 +152,74 @@ test('1v1v1 Skirmish spawns all 3 factions, 3 orbital bases, 3 capture zones, an
   assert.equal(swapped.thirdFactionSlot?.faction, 'vanati');
 });
 
+test('2v2 Alliance Skirmish uses all 4 distinct factions with proper alliance hostility', () => {
+  const baseCfg = createDefaultMultiSkirmishConfig('thanaric', 1);
+  const twoVTwo = resizeMultiSkirmishConfig(baseCfg, 2, 'thanaric', 'vanati', undefined, '2v2');
+  assert.equal(twoVTwo.mode, '2v2');
+  assert.equal(twoVTwo.allies.length, 2);
+  assert.equal(twoVTwo.enemies.length, 2);
+
+  const factions = [
+    twoVTwo.allies[0].faction,
+    twoVTwo.allies[1].faction,
+    twoVTwo.enemies[0].faction,
+    twoVTwo.enemies[1].faction,
+  ];
+  assert.equal(new Set(factions).size, 4, `Expected 4 distinct factions in 2v2, got ${factions.join(', ')}`);
+
+  const sim = new BattleSimulation({
+    playerFaction: factions[0],
+    enemyFaction: factions[2],
+    thirdFaction: factions[1],
+    fourthFaction: factions[3],
+    difficulty: 'normal',
+  });
+  sim.setupMultiSkirmish(twoVTwo);
+
+  assert.equal(sim.isTwoVTwoAlliance, true);
+  assert.equal(sim.areFactionsAllied(factions[0], factions[1]), true);
+  assert.equal(sim.areFactionsAllied(factions[2], factions[3]), true);
+  assert.equal(sim.areFactionsHostile(factions[0], factions[1]), false);
+  assert.equal(sim.areFactionsHostile(factions[0], factions[2]), true);
+  assert.equal(sim.areFactionsHostile(factions[1], factions[3]), true);
+  for (const fac of factions) {
+    assert.ok(sim.ships.some((s) => s.faction === fac), `${fac} ships should spawn in 2v2`);
+  }
+});
+
+test('1v1v1v1 Four-Way Skirmish spawns all 4 distinct factions, 4 capture zones, and FFA hostility', () => {
+  const baseCfg = createDefaultMultiSkirmishConfig('thanaric', 1);
+  const fourWay = resizeMultiSkirmishConfig(baseCfg, 1, 'thanaric', 'vanati', undefined, '1v1v1v1');
+  assert.equal(fourWay.mode, '1v1v1v1');
+  assert.equal(fourWay.isFourWay, true);
+  const factions = [
+    fourWay.allies[0].faction,
+    fourWay.enemies[0].faction,
+    fourWay.thirdFactionSlot!.faction,
+    fourWay.fourthFactionSlot!.faction,
+  ];
+  assert.equal(new Set(factions).size, 4, `Expected 4 distinct factions in 1v1v1v1, got ${factions.join(', ')}`);
+
+  const sim = new BattleSimulation({
+    playerFaction: factions[0],
+    enemyFaction: factions[1],
+    thirdFaction: factions[2],
+    fourthFaction: factions[3],
+    isFourWay: true,
+    difficulty: 'normal',
+  });
+  sim.setupMultiSkirmish(fourWay);
+
+  assert.equal(sim.isFourWay, true);
+  assert.equal(sim.worldW, 7600);
+  assert.equal(sim.worldH, 5200);
+  assert.equal(sim.captureZones.length, 4);
+  for (let i = 0; i < factions.length; i++) {
+    assert.ok(sim.ships.some((s) => s.faction === factions[i]), `${factions[i]} ships should spawn in 1v1v1v1`);
+    for (let j = i + 1; j < factions.length; j++) {
+      assert.equal(sim.areFactionsHostile(factions[i], factions[j]), true, `${factions[i]} vs ${factions[j]} must be hostile`);
+    }
+  }
+});
+
+

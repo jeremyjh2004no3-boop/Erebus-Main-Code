@@ -21,6 +21,7 @@ import {
   DEFAULT_SKIRMISH_CREDITS,
   getSlotAdmiralIds,
   getSlotLoadout,
+  resolveSkirmishMode,
   type MultiSkirmishConfig,
 } from '../data/skirmishPresets';
 import { ECONOMY_CONFIG } from '../data/economyConfig';
@@ -42,6 +43,7 @@ import {
   type MovementBody,
   type WeaponArcType,
 } from './movement';
+import { computeCommandShipBacklineSlots } from '../ai/tacticalAI';
 import { getDefaultFormationParams, sanitizeFormationParams } from './formationPresets';
 import { computeDynamicFxLod, FULL_DYNAMIC_FX_LOD, scaleEmitCount, type DynamicFxLodState } from './dynamicLod';
 
@@ -267,7 +269,7 @@ export interface ShipEntity {
 }
 
 export interface CaptureZone {
-  id: 'alpha' | 'beta' | 'gamma';
+  id: 'alpha' | 'beta' | 'gamma' | 'delta';
   label: string;
   x: number;
   y: number;
@@ -497,8 +499,55 @@ export class BattleSimulation {
   public worldW = WORLD_W;
   public worldH = WORLD_H;
   public thirdFaction: FactionId | null = null;
+  public fourthFaction: FactionId | null = null;
   public isThreeWay = false;
+  public isFourWay = false;
+  public isTwoVTwoAlliance = false;
+  /** Maps each participating faction to its alliance team ID (0 = player team, 1 = enemy team, 2/3 = FFA rivals). */
+  public teamByFaction: Partial<Record<FactionId, number>> = {};
   public terrain: BattleTerrainFeature[] = [];
+  private factionDetectedShipIds: Record<FactionId, Set<number>> = makeFactionRecord(() => new Set<number>());
+  public reconReportedIds: Set<number> = new Set();
+  public reconContactCount = 0;
+  public onReconReport?: (observerFaction: FactionId, target: ShipEntity) => void;
+
+  public areFactionsAllied(a: FactionId, b: FactionId): boolean {
+    if (a === b) return true;
+    const ta = this.teamByFaction[a];
+    const tb = this.teamByFaction[b];
+    if (ta !== undefined && tb !== undefined) return ta === tb;
+    return false;
+  }
+
+  public areFactionsHostile(a: FactionId, b: FactionId): boolean {
+    return !this.areFactionsAllied(a, b);
+  }
+
+  public isShipVisibleToFaction(target: ShipEntity, viewerFaction: FactionId): boolean {
+    if (this.revealAll || this.areFactionsAllied(target.faction, viewerFaction)) return true;
+    if (this.factionDetectedShipIds[viewerFaction]?.has(target.id)) return true;
+    if (this.areFactionsAllied(viewerFaction, this.playerFaction) && target.detected) return true;
+    // Allow immediate pre-step / close sensor visibility checks in unit scenarios before step() runs
+    if (this.elapsed < 0.05) {
+      const def = UNITS[target.unitId];
+      if (!def?.cloaked) {
+        for (let i = 0; i < this.ships.length; i++) {
+          const obs = this.ships[i];
+          if (obs.dyingTimer > 0 || !this.areFactionsAllied(obs.faction, viewerFaction)) continue;
+          const range = Math.max(1850, (UNITS[obs.unitId]?.sensorRange ?? 900) * 1.65);
+          if ((obs.x - target.x) ** 2 + (obs.y - target.y) ** 2 <= range * range) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  public getParticipatingFactions(): FactionId[] {
+    const out: FactionId[] = [this.playerFaction, this.enemyFaction];
+    if (this.thirdFaction && !out.includes(this.thirdFaction)) out.push(this.thirdFaction);
+    if (this.fourthFaction && !out.includes(this.fourthFaction)) out.push(this.fourthFaction);
+    return out;
+  }
 
   private rebuildShipIndex(): void {
     this.shipById.clear();
@@ -512,7 +561,9 @@ export class BattleSimulation {
     playerFaction: FactionId;
     enemyFaction?: FactionId;
     thirdFaction?: FactionId | null;
+    fourthFaction?: FactionId | null;
     isThreeWay?: boolean;
+    isFourWay?: boolean;
     worldW?: number;
     worldH?: number;
     difficulty: Difficulty;
@@ -543,9 +594,17 @@ export class BattleSimulation {
       options.thirdFaction !== this.enemyFaction
         ? options.thirdFaction
         : null;
-    this.isThreeWay = Boolean(options.isThreeWay && this.thirdFaction);
-    this.worldW = options.worldW ?? (this.isThreeWay ? 6800 : WORLD_W);
-    this.worldH = options.worldH ?? (this.isThreeWay ? 4400 : WORLD_H);
+    this.fourthFaction =
+      options.fourthFaction &&
+      options.fourthFaction !== this.playerFaction &&
+      options.fourthFaction !== this.enemyFaction &&
+      options.fourthFaction !== this.thirdFaction
+        ? options.fourthFaction
+        : null;
+    this.isFourWay = Boolean(options.isFourWay && this.thirdFaction && this.fourthFaction);
+    this.isThreeWay = Boolean(!this.isFourWay && options.isThreeWay && this.thirdFaction);
+    this.worldW = options.worldW ?? (this.isFourWay ? 7600 : this.isThreeWay ? 6800 : WORLD_W);
+    this.worldH = options.worldH ?? (this.isFourWay ? 5200 : this.isThreeWay ? 4400 : WORLD_H);
     this.difficulty = options.difficulty;
     this.sectorId = options.sectorId ?? null;
     this.sectorName = options.sectorName ?? 'Erebus Skirmish Zone';
@@ -804,6 +863,7 @@ export class BattleSimulation {
       isAlliedAi?: boolean;
       slotId?: string;
       admiralId?: string | null;
+      shieldMult?: number;
     } = {}
   ): ShipEntity | null {
     const def = UNITS[unitId];
@@ -815,7 +875,7 @@ export class BattleSimulation {
     const rankTier = admProfile?.rankTier ?? 1;
     const commandStatMult = def.isCommandShip ? 1 + (rankTier - 1) * 0.1 : 1.0;
     const commandTierScale = def.isCommandShip ? 1 + (rankTier - 1) * 0.15 : 1.0;
-    const maxShield = Math.round(def.maxShield * (1 + res.shieldBonus) * poolMult * commandStatMult);
+    const maxShield = Math.round(def.maxShield * (1 + res.shieldBonus) * poolMult * commandStatMult * (opts.shieldMult ?? 1));
     const maxArmor = Math.round(def.maxArmor * (1 + res.armorBonus) * poolMult * commandStatMult);
     const maxHull = Math.round(def.maxHull * poolMult * commandStatMult);
 
@@ -949,8 +1009,14 @@ export class BattleSimulation {
           spawnWings: false,
         });
         if (wing) {
-          wing.order = 'escort';
-          wing.orderTargetId = carrier.id;
+          wing.reconMode = Boolean(carrier.reconMode);
+          if (wing.reconMode) {
+            wing.order = 'move';
+            wing.orderTargetId = null;
+          } else {
+            wing.order = 'escort';
+            wing.orderTargetId = carrier.id;
+          }
           wing.targetPriority = carrier.targetPriority;
           h.activeIds.push(wing.id);
         }
@@ -995,6 +1061,9 @@ export class BattleSimulation {
     this.casualtiesMap.clear();
     this.fallenMvpCandidates = [];
     this.credits = makeFactionRecord(() => 650);
+    this.reconReportedIds.clear();
+    this.reconContactCount = 0;
+    this.factionDetectedShipIds = makeFactionRecord(() => new Set<number>());
     this.generateTerrain(this.sectorId ?? 'skirmish');
 
     const leftFaction: FactionId = this.playerFaction;
@@ -1090,33 +1159,76 @@ export class BattleSimulation {
     this.casualtiesMap.clear();
     this.fallenMvpCandidates = [];
     this.credits = makeFactionRecord(() => config.startingCredits ?? DEFAULT_SKIRMISH_CREDITS);
+    this.reconReportedIds.clear();
+    this.reconContactCount = 0;
+    this.factionDetectedShipIds = makeFactionRecord(() => new Set<number>());
     this.isSkirmishLoadoutBattle = true;
     this.skirmishReinforceCooldown = makeFactionRecord(() => 0);
 
-    const thirdSlot = config.isThreeWay ? config.thirdFactionSlot : undefined;
+    const mode = resolveSkirmishMode(config);
+    const thirdSlot = (mode === '1v1v1' || mode === '1v1v1v1') ? config.thirdFactionSlot : undefined;
+    const fourthSlot = mode === '1v1v1v1' ? config.fourthFactionSlot : undefined;
+    const isFourWay = Boolean(
+      mode === '1v1v1v1' &&
+      thirdSlot &&
+      fourthSlot &&
+      new Set([this.playerFaction, this.enemyFaction, thirdSlot.faction, fourthSlot.faction]).size === 4,
+    );
     const isThreeWay = Boolean(
-      config.isThreeWay &&
+      !isFourWay &&
+      mode === '1v1v1' &&
       thirdSlot &&
       thirdSlot.faction !== this.playerFaction &&
       thirdSlot.faction !== this.enemyFaction,
     );
-    if (isThreeWay && thirdSlot) {
+
+    this.teamByFaction = {};
+    this.isTwoVTwoAlliance = false;
+    if (isFourWay && thirdSlot && fourthSlot) {
       this.thirdFaction = thirdSlot.faction;
+      this.fourthFaction = fourthSlot.faction;
+      this.isFourWay = true;
+      this.isThreeWay = false;
+      this.teamByFaction = {
+        [this.playerFaction]: 0,
+        [this.enemyFaction]: 1,
+        [thirdSlot.faction]: 2,
+        [fourthSlot.faction]: 3,
+      };
+      this.worldW = 7600;
+      this.worldH = 5200;
+    } else if (isThreeWay && thirdSlot) {
+      this.thirdFaction = thirdSlot.faction;
+      this.fourthFaction = null;
       this.isThreeWay = true;
+      this.isFourWay = false;
+      this.teamByFaction = {
+        [this.playerFaction]: 0,
+        [this.enemyFaction]: 1,
+        [thirdSlot.faction]: 2,
+      };
       this.worldW = 6800;
       this.worldH = 4400;
     } else {
       this.thirdFaction = null;
+      this.fourthFaction = null;
       this.isThreeWay = false;
+      this.isFourWay = false;
+      this.teamByFaction = {
+        [this.playerFaction]: 0,
+        [this.enemyFaction]: 1,
+      };
       this.worldW = WORLD_W;
       this.worldH = WORLD_H;
     }
 
-    this.battleKind = isThreeWay || config.teamSize >= 2 ? 'fleet' : 'skirmish';
+    this.battleKind = isFourWay || isThreeWay || config.teamSize >= 2 ? 'fleet' : 'skirmish';
     this.loggedBattle = false;
     this.reinforcementTimer = BATTLE_CONFIG.reinforcements.waveIntervalSec;
     this.reinforcementWaveCount = makeFactionRecord(() => 0);
-    this.generateTerrain(this.sectorId ?? (isThreeWay ? 'multi_1v1v1' : `multi_${config.teamSize}`));
+    this.generateTerrain(
+      this.sectorId ?? (isFourWay ? 'multi_1v1v1v1' : isThreeWay ? 'multi_1v1v1' : `multi_${config.teamSize}`),
+    );
 
     const leftFaction = this.playerFaction;
     const rightFaction = this.enemyFaction;
@@ -1132,8 +1244,173 @@ export class BattleSimulation {
     };
     this.skirmishLoadouts[leftFaction] = collectLoadout(config.allies, leftFaction);
     this.skirmishLoadouts[rightFaction] = collectLoadout(config.enemies, rightFaction);
-    if (isThreeWay && thirdSlot) {
+    if (thirdSlot) {
       this.skirmishLoadouts[thirdSlot.faction] = collectLoadout([thirdSlot], thirdSlot.faction);
+    }
+    if (fourthSlot) {
+      this.skirmishLoadouts[fourthSlot.faction] = collectLoadout([fourthSlot], fourthSlot.faction);
+    }
+
+    const spawnCornerSide = (
+      slotCfg: MultiSkirmishConfig['allies'][number],
+      faction: FactionId,
+      baseX: number,
+      baseY: number,
+      isPlayerSide: boolean,
+      centerX: number,
+      centerY: number,
+      isAlliedAiFlag = false,
+    ) => {
+      const heading = Math.atan2(centerY - baseY, centerX - baseX);
+      this.spawnShip(FACTIONS[faction].baseUnitId, faction, baseX, baseY, heading, {
+        isAlliedAi: isAlliedAiFlag,
+        slotId: slotCfg.id,
+      });
+
+      const unitsToPlace: Array<{ id: string; unitId: string; shipClass: string; radius: number }> = [];
+      let uidIdx = 0;
+      const rawList = slotCfg.fleet.length > 0 ? slotCfg.fleet : FACTIONS[faction].skirmishFleet;
+      for (const entry of rawList) {
+        const def = UNITS[entry.unitId];
+        const count = Math.max(0, Math.min(10, Math.floor(entry.count)));
+        if (!def || def.faction !== faction || def.shipClass === 'base' || def.shipClass === 'structure') continue;
+        for (let c = 0; c < count; c++) {
+          unitsToPlace.push({
+            id: `${slotCfg.id}_${uidIdx++}`,
+            unitId: entry.unitId,
+            shipClass: def.shipClass,
+            radius: def.radius,
+          });
+        }
+      }
+      const fleetCx = baseX + Math.cos(heading) * 720;
+      const fleetCy = baseY + Math.sin(heading) * 720;
+      const positions = computeFormationSlots(
+        unitsToPlace,
+        fleetCx,
+        fleetCy,
+        heading,
+        isPlayerSide ? this.activeFormation : this.enemyFormation,
+        isPlayerSide ? this.activeFormationParams : 1.15,
+      );
+      unitsToPlace.forEach((u, i) => {
+        const pt = positions[i] ?? { x: fleetCx, y: fleetCy + (i - 2) * 180, heading };
+        const ent = this.spawnShip(u.unitId, faction, pt.x, pt.y, pt.heading, {
+          isAlliedAi: isAlliedAiFlag,
+          slotId: slotCfg.id,
+        });
+        if (ent && (isAlliedAiFlag || !isPlayerSide || this.isDemo)) {
+          ent.order = 'attack';
+          ent.orderX = centerX;
+          ent.orderY = centerY;
+        }
+      });
+
+      const cmdUnitId = getCommandShipUnitId(faction);
+      const admIds = getSlotAdmiralIds(slotCfg, 0);
+      if (isPlayerSide && !isAlliedAiFlag) {
+        this.playerAdmiralIds = [...admIds];
+        this.playerAdmiralId = this.playerAdmiralIds[0] ?? null;
+      } else if (faction === rightFaction) {
+        this.enemyAdmiralIds = [...admIds];
+        this.enemyAdmiralId = this.enemyAdmiralIds[0] ?? null;
+      }
+      const perpX = -Math.sin(heading);
+      const perpY = Math.cos(heading);
+      const admCount = admIds.length;
+      const spread = Math.min(1650, Math.max(520, (admCount - 1) * 400));
+      admIds.forEach((admId, idx) => {
+        const frac = admCount === 1 ? 0 : idx / (admCount - 1) - 0.5;
+        const backDist = 440 - Math.abs(frac) * 140;
+        const sx = Math.max(240, Math.min(this.worldW - 240, baseX + Math.cos(heading) * backDist + perpX * frac * spread));
+        const sy = Math.max(240, Math.min(this.worldH - 240, baseY + Math.sin(heading) * backDist + perpY * frac * spread));
+        const ent = this.spawnShip(cmdUnitId, faction, sx, sy, heading, {
+          isAlliedAi: isAlliedAiFlag,
+          slotId: slotCfg.id,
+          admiralId: admId,
+        });
+        if (ent && (isAlliedAiFlag || !isPlayerSide || this.isDemo)) {
+          ent.order = 'attack';
+          ent.orderX = centerX;
+          ent.orderY = centerY;
+        }
+      });
+    };
+
+    if (isFourWay && thirdSlot && fourthSlot) {
+      const w = this.worldW;
+      const h = this.worldH;
+      const cx = w / 2;
+      const cy = h / 2;
+      if (config.captureZonesEnabled ?? true) {
+        this.captureZones = [
+          { id: 'alpha', label: 'ALPHA', x: Math.round(cx), y: Math.round(cy - 680), radius: 460, owner: null, progress: 0, contested: false },
+          { id: 'beta', label: 'BETA', x: Math.round(cx - 760), y: Math.round(cy), radius: 460, owner: null, progress: 0, contested: false },
+          { id: 'gamma', label: 'GAMMA', x: Math.round(cx + 760), y: Math.round(cy), radius: 460, owner: null, progress: 0, contested: false },
+          { id: 'delta', label: 'DELTA', x: Math.round(cx), y: Math.round(cy + 680), radius: 460, owner: null, progress: 0, contested: false },
+        ];
+      } else {
+        this.captureZones = [];
+      }
+      const pSlot = config.allies[0];
+      const eSlot = config.enemies[0];
+      if (pSlot) spawnCornerSide(pSlot, leftFaction, 960, h - 820, true, cx, cy);
+      if (eSlot) spawnCornerSide(eSlot, rightFaction, w - 960, h - 820, false, cx, cy);
+      spawnCornerSide(thirdSlot, thirdSlot.faction, 960, 820, false, cx, cy);
+      spawnCornerSide(fourthSlot, fourthSlot.faction, w - 960, 820, false, cx, cy);
+
+      const cap =
+        this.ships.find((s) => s.faction === this.playerFaction && !s.isAlliedAi && UNITS[s.unitId].shipClass === 'capital') ??
+        this.ships.find((s) => s.faction === this.playerFaction && !s.isAlliedAi && UNITS[s.unitId].shipClass !== 'base');
+      if (cap) cap.selected = true;
+      return;
+    }
+
+    if (mode === '2v2' && config.allies.length >= 2 && config.enemies.length >= 2) {
+      const ally2 = config.allies[1];
+      const enemy2 = config.enemies[1];
+      const distinctAllies = ally2.faction !== leftFaction;
+      const distinctEnemies = enemy2.faction !== rightFaction;
+      if (distinctAllies || distinctEnemies) {
+        this.isTwoVTwoAlliance = true;
+        this.thirdFaction = ally2.faction !== leftFaction && ally2.faction !== rightFaction ? ally2.faction : null;
+        this.fourthFaction =
+          enemy2.faction !== leftFaction && enemy2.faction !== rightFaction && enemy2.faction !== this.thirdFaction
+            ? enemy2.faction
+            : null;
+        this.teamByFaction = {
+          [leftFaction]: 0,
+          [ally2.faction]: 0,
+          [rightFaction]: 1,
+          [enemy2.faction]: 1,
+        };
+        this.skirmishLoadouts[ally2.faction] = collectLoadout([ally2], ally2.faction);
+        this.skirmishLoadouts[enemy2.faction] = collectLoadout([enemy2], enemy2.faction);
+        this.morale[ally2.faction] = 95;
+        this.morale[enemy2.faction] = 95;
+
+        if (config.captureZonesEnabled ?? true) {
+          this.captureZones = [
+            { id: 'alpha', label: 'ALPHA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.24), radius: 460, owner: null, progress: 0, contested: false },
+            { id: 'beta', label: 'BETA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.5), radius: 480, owner: null, progress: 0, contested: false },
+            { id: 'gamma', label: 'GAMMA', x: WORLD_W / 2, y: Math.round(WORLD_H * 0.76), radius: 460, owner: null, progress: 0, contested: false },
+          ];
+        } else {
+          this.captureZones = [];
+        }
+        const cx = WORLD_W / 2;
+        const cy = WORLD_H / 2;
+        spawnCornerSide(config.allies[0], leftFaction, 680, Math.round(WORLD_H * 0.32), true, cx, cy, false);
+        spawnCornerSide(ally2, ally2.faction, 680, Math.round(WORLD_H * 0.68), true, cx, cy, true);
+        spawnCornerSide(config.enemies[0], rightFaction, WORLD_W - 680, Math.round(WORLD_H * 0.32), false, cx, cy, false);
+        spawnCornerSide(enemy2, enemy2.faction, WORLD_W - 680, Math.round(WORLD_H * 0.68), false, cx, cy, false);
+
+        const cap =
+          this.ships.find((s) => s.faction === this.playerFaction && !s.isAlliedAi && UNITS[s.unitId].shipClass === 'capital') ??
+          this.ships.find((s) => s.faction === this.playerFaction && !s.isAlliedAi && UNITS[s.unitId].shipClass !== 'base');
+        if (cap) cap.selected = true;
+        return;
+      }
     }
 
     if (isThreeWay && thirdSlot) {
@@ -2027,8 +2304,8 @@ export class BattleSimulation {
         const dy = s.y - z.y;
         if (dx * dx + dy * dy <= z.radius * z.radius) {
           const w = def.shipClass === 'capital' ? 3 : def.shipClass === 'cruiser' ? 2 : 1;
-          if (s.faction === this.playerFaction) playerWeight += w;
-          else if (s.faction === this.enemyFaction) enemyWeight += w;
+          if (this.areFactionsAllied(s.faction, this.playerFaction)) playerWeight += w;
+          else enemyWeight += w;
         }
       }
       z.contested = playerWeight > 0 && enemyWeight > 0;
@@ -2056,7 +2333,7 @@ export class BattleSimulation {
   }
 
   private updateMorale(dt: number): void {
-    for (const fac of [this.playerFaction, this.enemyFaction] as FactionId[]) {
+    for (const fac of this.getParticipatingFactions()) {
       let aliveCount = 0;
       let moraleAura = 0;
       for (let i = 0; i < this.ships.length; i++) {
@@ -2081,44 +2358,92 @@ export class BattleSimulation {
 
   private updateSensorDetection(): void {
     const bonusPlayer = this.research[this.playerFaction].sensorBonus;
-    const playerObservers: ShipEntity[] = [];
+    const observersByFaction: Record<FactionId, ShipEntity[]> = {
+      thanaric: [],
+      vanati: [],
+      xyntaria: [],
+      dronos: [],
+    };
+    for (const fac of FACTION_IDS) {
+      this.factionDetectedShipIds[fac].clear();
+    }
+
     for (let i = 0; i < this.ships.length; i++) {
       const obs = this.ships[i];
-      if (obs.faction === this.playerFaction && obs.dyingTimer <= 0) {
-        const tObs = this.getTerrainAt(obs.x, obs.y);
-        obs.inNebula = tObs.inNebula;
-        obs.inAsteroidBelt = tObs.inAsteroidBelt;
-        playerObservers.push(obs);
+      if (obs.dyingTimer > 0) continue;
+      const tObs = this.getTerrainAt(obs.x, obs.y);
+      obs.inNebula = tObs.inNebula;
+      obs.inAsteroidBelt = tObs.inAsteroidBelt;
+      observersByFaction[obs.faction].push(obs);
+    }
+
+    const playerTeamObservers: ShipEntity[] = [];
+    for (const fac of FACTION_IDS) {
+      if (this.areFactionsAllied(fac, this.playerFaction)) {
+        playerTeamObservers.push(...observersByFaction[fac]);
       }
     }
 
     for (let i = 0; i < this.ships.length; i++) {
       const s = this.ships[i];
       if (s.dyingTimer > 0) continue;
-      if (s.faction === this.playerFaction || this.revealAll) {
-        s.detected = true;
-        s.identified = true;
-        continue;
-      }
       const def = UNITS[s.unitId];
 
       // Two-stage naval sensors with tactical nebula concealment:
       // - Sensor-Masking Nebulae slash external sensor reach to 0.45x
       // - Ion Storms interfere with long-range lock (0.72x range)
+      // - Starfighters in Recon Mode sweep at 1.45x sensor reach
       const tgtTerrain = this.getTerrainAt(s.x, s.y);
       s.inNebula = tgtTerrain.inNebula;
       s.inAsteroidBelt = tgtTerrain.inAsteroidBelt;
       const inSensorCloud = tgtTerrain.inNebula === 'sensor_cloud';
       const inIonStorm = tgtTerrain.inNebula === 'ion_storm';
 
+      // Per-faction detection for AI fair fog-of-war + recon reporting
+      for (const viewerFac of FACTION_IDS) {
+        if (!this.areFactionsHostile(s.faction, viewerFac)) continue;
+        const viewerBonus = this.research[viewerFac]?.sensorBonus ?? 0;
+        const viewerObs = observersByFaction[viewerFac];
+        for (let j = 0; j < viewerObs.length; j++) {
+          const obs = viewerObs[j];
+          const obsDef = UNITS[obs.unitId];
+          const obsInSameCloud =
+            inSensorCloud &&
+            obs.inNebula === 'sensor_cloud' &&
+            (obs.x - s.x) ** 2 + (obs.y - s.y) ** 2 < 520 * 520;
+          const terrainSensorMult = inSensorCloud && !obsInSameCloud ? 0.45 : inIonStorm ? 0.72 : 1.0;
+          const reconMult = obsDef.isStarfighter && obs.reconMode ? 1.6 : 1.0;
+          const effRange = obsDef.sensorRange * terrainSensorMult * reconMult;
+          const seen =
+            isDetectedBySensor(obs.x, obs.y, effRange, s.x, s.y, def.cloaked, def.stealthFactor, viewerBonus) ||
+            (!def.cloaked &&
+              isDetectedBySensor(obs.x, obs.y, effRange * 1.65, s.x, s.y, false, 1, viewerBonus));
+          if (seen) {
+            this.factionDetectedShipIds[viewerFac].add(s.id);
+            break;
+          }
+        }
+      }
+
+      if (this.areFactionsAllied(s.faction, this.playerFaction) || this.revealAll) {
+        s.detected = true;
+        s.identified = true;
+        continue;
+      }
+
       let identified = false;
       let contact = false;
-      for (let j = 0; j < playerObservers.length; j++) {
-        const obs = playerObservers[j];
+      let spottedByRecon: ShipEntity | null = null;
+      for (let j = 0; j < playerTeamObservers.length; j++) {
+        const obs = playerTeamObservers[j];
         const obsDef = UNITS[obs.unitId];
-        const obsInSameCloud = inSensorCloud && obs.inNebula === 'sensor_cloud' && (obs.x - s.x) ** 2 + (obs.y - s.y) ** 2 < 520 * 520;
+        const obsInSameCloud =
+          inSensorCloud &&
+          obs.inNebula === 'sensor_cloud' &&
+          (obs.x - s.x) ** 2 + (obs.y - s.y) ** 2 < 520 * 520;
         const terrainSensorMult = inSensorCloud && !obsInSameCloud ? 0.45 : inIonStorm ? 0.72 : 1.0;
-        const effRange = obsDef.sensorRange * terrainSensorMult;
+        const reconMult = obsDef.isStarfighter && obs.reconMode ? 1.6 : 1.0;
+        const effRange = obsDef.sensorRange * terrainSensorMult * reconMult;
         if (
           isDetectedBySensor(
             obs.x,
@@ -2128,11 +2453,12 @@ export class BattleSimulation {
             s.y,
             def.cloaked,
             def.stealthFactor,
-            bonusPlayer
+            bonusPlayer,
           )
         ) {
           identified = true;
           contact = true;
+          if (obsDef.isStarfighter && obs.reconMode) spottedByRecon = obs;
           break;
         }
         if (
@@ -2145,14 +2471,20 @@ export class BattleSimulation {
             s.y,
             false,
             1,
-            bonusPlayer
+            bonusPlayer,
           )
         ) {
           contact = true;
+          if (obsDef.isStarfighter && obs.reconMode && !spottedByRecon) spottedByRecon = obs;
         }
       }
       s.identified = identified;
       s.detected = contact;
+      if (contact && spottedByRecon && !this.reconReportedIds.has(s.id)) {
+        this.reconReportedIds.add(s.id);
+        this.reconContactCount++;
+        this.onReconReport?.(spottedByRecon.faction, s);
+      }
     }
   }
 
@@ -2680,8 +3012,15 @@ export class BattleSimulation {
           if (dx * dx + dy * dy <= r * r) {
             s.ordnance = s.maxOrdnance;
             s.rearming = false;
-            s.order = 'escort';
-            s.orderTargetId = c.id;
+            if (s.reconMode || c.reconMode) {
+              s.reconMode = true;
+              s.order = 'move';
+              s.orderTargetId = null;
+              s.targetId = null;
+            } else {
+              s.order = 'escort';
+              s.orderTargetId = c.id;
+            }
             audio.playFighterDock();
           }
         }
@@ -2866,6 +3205,54 @@ export class BattleSimulation {
       }
     }
 
+    // Precompute separated backline slots per faction for idle Admiral Command Ships so they never stack
+    const idleCmdSlots = new Map<number, { x: number; y: number; desiredHeading: number }>();
+    if (anyIdleCmd) {
+      for (const fac of FACTION_IDS) {
+        const facList = nonFighterCombatByFaction[fac];
+        const cmds = facList.filter((c) => UNITS[c.unitId].isCommandShip && c.order === 'idle');
+        if (cmds.length === 0) continue;
+        const base = baseByFaction[fac];
+        const combat = facList.filter(
+          (c) => !UNITS[c.unitId].isCommandShip && UNITS[c.unitId].shipClass !== 'base' && UNITS[c.unitId].shipClass !== 'structure',
+        );
+        const combatCx = combat.length > 0 ? combat.reduce((a, c) => a + c.x, 0) / combat.length : (base?.x ?? cmds[0].x);
+        const combatCy = combat.length > 0 ? combat.reduce((a, c) => a + c.y, 0) / combat.length : (base?.y ?? cmds[0].y);
+        const hostiles: ShipEntity[] = [];
+        for (const otherFac of FACTION_IDS) {
+          if (!this.areFactionsHostile(fac, otherFac)) continue;
+          hostiles.push(...nonFighterCombatByFaction[otherFac]);
+        }
+        if (hostiles.length === 0) continue;
+        const threatCx = hostiles.reduce((a, e) => a + e.x, 0) / hostiles.length;
+        const threatCy = hostiles.reduce((a, e) => a + e.y, 0) / hostiles.length;
+        const avoidObstacles: Array<{ x: number; y: number; minDist?: number }> = [];
+        if (base) avoidObstacles.push({ x: base.x, y: base.y, minDist: 320 });
+        for (const otherFac of FACTION_IDS) {
+          if (otherFac === fac || !this.areFactionsAllied(fac, otherFac)) continue;
+          for (const oc of nonFighterCombatByFaction[otherFac]) {
+            if (UNITS[oc.unitId].isCommandShip || UNITS[oc.unitId].shipClass === 'base') {
+              avoidObstacles.push({ x: oc.x, y: oc.y, minDist: 380 });
+            }
+          }
+        }
+        const slots = computeCommandShipBacklineSlots({
+          commandShips: cmds.map((c) => ({ id: c.id, x: c.x, y: c.y })),
+          anchorX: base ? base.x : combatCx,
+          anchorY: base ? base.y : combatCy,
+          combatCenterX: combatCx,
+          combatCenterY: combatCy,
+          threatX: threatCx,
+          threatY: threatCy,
+          hostiles: hostiles.map((h) => ({ x: h.x, y: h.y })),
+          avoidObstacles,
+          worldW: this.worldW,
+          worldH: this.worldH,
+        });
+        slots.forEach((v, k) => idleCmdSlots.set(k, v));
+      }
+    }
+
     const bodies: MovementBody[] = new Array(mobile.length);
     const warshipAndStaticBodies: MovementBody[] = [];
     for (let i = 0; i < mobile.length; i++) {
@@ -2914,52 +3301,96 @@ export class BattleSimulation {
         def.id === 'striker';
       const standoff = isCarrierOrArtillery ? maxRange * 0.96 : def.shipClass === 'capital' || def.shipClass === 'cruiser' ? maxRange * 0.78 : maxRange * 0.68;
 
-      // Starfighter 'move' order transitions smoothly into active combat patrols once near destination
-      if (def.isStarfighter && s.order === 'move') {
+      // Starfighters automatically return to mother-ship patrol unless given an explicit order or recon sweep
+      if (def.isStarfighter && !s.reconMode && !s.rearming && s.order === 'idle' && s.carrierId !== null) {
+        const c = this.getShip(s.carrierId);
+        if (c && c.dyingTimer <= 0) {
+          s.order = 'escort';
+          s.orderTargetId = c.id;
+        }
+      }
+
+      // Starfighter 'move' order transitions into patrol (or remains active sweep when in reconMode)
+      if (def.isStarfighter && s.order === 'move' && !s.reconMode) {
         if ((s.orderX - s.x) ** 2 + (s.orderY - s.y) ** 2 <= 95 * 95) {
-          s.order = 'idle';
+          if (s.carrierId !== null) {
+            const c = this.getShip(s.carrierId);
+            if (c && c.dyingTimer <= 0) {
+              s.order = 'escort';
+              s.orderTargetId = c.id;
+            } else {
+              s.order = 'idle';
+            }
+          } else {
+            s.order = 'idle';
+          }
           s.strafePhase = 'inbound';
           s.strafeTimer = 0;
         }
       }
 
       if (def.isStarfighter && s.reconMode && !s.rearming && s.order !== 'retreat') {
-        // Recon doctrine: roam ahead/flanks to reveal fog of war while actively keeping safe standoff from enemies
+        // Recon doctrine (no attack): sweep toward undetected contacts/sectors, keep safe standoff (~580px), detect & report
         const homeX = s.spawnX ?? this.worldW / 2;
-        const safeKeepDist = 600;
-        let nearest: ShipEntity | null = null;
-        let nearestDistSq = safeKeepDist * safeKeepDist;
+        const safeKeepDist = 580;
+        let nearestThreat: ShipEntity | null = null;
+        let nearestThreatDistSq = safeKeepDist * safeKeepDist;
+        let nearestScoutTarget: ShipEntity | null = null;
+        let nearestScoutDistSq = Infinity;
+
         for (const fac of FACTION_IDS) {
-          if (fac === s.faction) continue;
+          if (!this.areFactionsHostile(fac, s.faction)) continue;
           const facList = allAliveByFaction[fac];
           for (let ei = 0; ei < facList.length; ei++) {
             const e = facList[ei];
             const dx = e.x - s.x;
             const dy = e.y - s.y;
             const dSq = dx * dx + dy * dy;
-            if (dSq < nearestDistSq) {
-              nearestDistSq = dSq;
-              nearest = e;
+            if (dSq < nearestThreatDistSq) {
+              nearestThreatDistSq = dSq;
+              nearestThreat = e;
+            }
+            const alreadySeen =
+              s.faction === this.playerFaction ? e.identified : this.factionDetectedShipIds[s.faction]?.has(e.id);
+            if (!alreadySeen && !UNITS[e.unitId].cloaked && dSq < nearestScoutDistSq) {
+              nearestScoutDistSq = dSq;
+              nearestScoutTarget = e;
             }
           }
         }
-        if (nearest) {
-          const awayA = Math.atan2(s.y - nearest.y, s.x - nearest.x);
-          targetX = Math.max(180, Math.min(this.worldW - 180, s.x + Math.cos(awayA) * 420));
-          targetY = Math.max(180, Math.min(this.worldH - 180, s.y + Math.sin(awayA) * 420));
+
+        if (nearestThreat) {
+          const awayA = Math.atan2(s.y - nearestThreat.y, s.x - nearestThreat.x) + (s.id % 2 === 0 ? 0.35 : -0.35);
+          targetX = Math.max(180, Math.min(this.worldW - 180, s.x + Math.cos(awayA) * 460));
+          targetY = Math.max(180, Math.min(this.worldH - 180, s.y + Math.sin(awayA) * 460));
+        } else if (nearestScoutTarget) {
+          // Orbit comfortably inside recon sensor reach (~720px) without entering close AA
+          const approachA = Math.atan2(s.y - nearestScoutTarget.y, s.x - nearestScoutTarget.x) + (s.id % 2 === 0 ? 0.45 : -0.45);
+          const reconOrbitR = Math.min(820, Math.max(660, def.sensorRange * 1.1));
+          targetX = Math.max(200, Math.min(this.worldW - 200, nearestScoutTarget.x + Math.cos(approachA) * reconOrbitR));
+          targetY = Math.max(200, Math.min(this.worldH - 200, nearestScoutTarget.y + Math.sin(approachA) * reconOrbitR));
         } else {
-          // Wide scouting sweep across the forward/flank sectors
+          // Wide scouting sweep across forward sectors & contested zones
           const dirSign = homeX < this.worldW / 2 ? 1 : -1;
-          const phase = this.elapsed * 0.28 + s.id * 1.1;
-          const patrolX = this.worldW / 2 + dirSign * (Math.sin(phase) * 720);
-          const patrolY = 480 + ((Math.cos(phase * 0.7 + s.id) * 0.5 + 0.5) * (this.worldH - 960));
+          const phase = this.elapsed * 0.32 + s.id * 1.15;
+          const patrolX = this.worldW / 2 + dirSign * (520 + Math.sin(phase) * 1150);
+          const patrolY = 420 + ((Math.cos(phase * 0.72 + s.id) * 0.5 + 0.5) * (this.worldH - 840));
           targetX = Math.max(220, Math.min(this.worldW - 220, patrolX));
           targetY = Math.max(220, Math.min(this.worldH - 220, patrolY));
         }
+        desiredHeading = undefined;
       } else if (s.order === 'escort' && s.orderTargetId !== null) {
         const vip = this.getShip(s.orderTargetId);
         if (vip && vip.dyingTimer <= 0) {
-          if (def.isStarfighter && !s.rearming && target && target.dyingTimer <= 0 && (target.x - vip.x) ** 2 + (target.y - vip.y) ** 2 < 5760000) {
+          // Carrier-patrol starfighters guard within 1050px of their mother ship; non-fighter escorts stay closer
+          const patrolLeashSq = 1050 * 1050;
+          if (
+            def.isStarfighter &&
+            !s.rearming &&
+            target &&
+            target.dyingTimer <= 0 &&
+            (target.x - vip.x) ** 2 + (target.y - vip.y) ** 2 <= patrolLeashSq
+          ) {
             if (s.strafeTargetId !== target.id) {
               s.strafeTargetId = target.id;
               s.strafePhase = 'inbound';
@@ -2998,8 +3429,8 @@ export class BattleSimulation {
             s.strafeBreakAngle = sg.breakAngle;
             desiredHeading = undefined;
           } else {
-            const orbitAngle = this.elapsed * (def.isStarfighter ? 0.65 : 0.14) + (s.id % 12) * 0.52;
-            const orbitR = UNITS[vip.unitId].radius + (def.isStarfighter ? 175 : 165);
+            const orbitAngle = this.elapsed * (def.isStarfighter ? 0.72 : 0.14) + (s.id % 12) * 0.52;
+            const orbitR = UNITS[vip.unitId].radius + (def.isStarfighter ? 205 : 165);
             targetX = vip.x + Math.cos(orbitAngle) * orbitR;
             targetY = vip.y + Math.sin(orbitAngle) * orbitR;
           }
@@ -3025,53 +3456,11 @@ export class BattleSimulation {
           }
         }
       } else if (def.isCommandShip && s.order === 'idle') {
-        // Total War General default: hold backline behind allied combat ships away from nearest threat
-        let allySumX = 0;
-        let allySumY = 0;
-        let allyCount = 0;
-        const ownList = nonFighterCombatByFaction[s.faction];
-        for (let ai = 0; ai < ownList.length; ai++) {
-          const a = ownList[ai];
-          if (a.id === s.id) continue;
-          const aDef = UNITS[a.unitId];
-          if (aDef.isCommandShip || aDef.shipClass === 'base' || aDef.shipClass === 'structure') continue;
-          allySumX += a.x;
-          allySumY += a.y;
-          allyCount++;
-        }
-        let enemySumX = 0;
-        let enemySumY = 0;
-        let enemyCount = 0;
-        let nearestEnemyDistSq = Infinity;
-        for (const fac of FACTION_IDS) {
-          if (fac === s.faction) continue;
-          const eList = nonFighterCombatByFaction[fac];
-          for (let ei = 0; ei < eList.length; ei++) {
-            const e = eList[ei];
-            enemySumX += e.x;
-            enemySumY += e.y;
-            enemyCount++;
-            const dx = e.x - s.x;
-            const dy = e.y - s.y;
-            const dSq = dx * dx + dy * dy;
-            if (dSq < nearestEnemyDistSq) nearestEnemyDistSq = dSq;
-          }
-        }
-        if (allyCount > 0 && enemyCount > 0) {
-          const ax = allySumX / allyCount;
-          const ay = allySumY / allyCount;
-          const ex = enemySumX / enemyCount;
-          const ey = enemySumY / enemyCount;
-          const awayAngle = Math.atan2(ay - ey, ax - ex);
-          const holdDist = 520;
-          targetX = Math.max(260, Math.min(WORLD_W - 260, ax + Math.cos(awayAngle) * holdDist));
-          targetY = Math.max(260, Math.min(WORLD_H - 260, ay + Math.sin(awayAngle) * holdDist));
-          desiredHeading = awayAngle + Math.PI;
-          // Actively pull back if an enemy closes in too tightly
-          if (nearestEnemyDistSq < 620 * 620) {
-            targetX = Math.max(240, Math.min(WORLD_W - 240, s.x + Math.cos(awayAngle) * 380));
-            targetY = Math.max(240, Math.min(WORLD_H - 240, s.y + Math.sin(awayAngle) * 380));
-          }
+        const slot = idleCmdSlots.get(s.id);
+        if (slot) {
+          targetX = slot.x;
+          targetY = slot.y;
+          desiredHeading = slot.desiredHeading;
         }
       } else if ((s.order === 'attack' || s.order === 'idle' || s.order === 'defend') && target && target.dyingTimer <= 0) {
         const d = Math.hypot(target.x - s.x, target.y - s.y);
@@ -3214,19 +3603,31 @@ export class BattleSimulation {
   }
 
   private updateTargeting(s: ShipEntity, def: UnitDef): void {
+    // Recon Doctrine: fighters in recon mode detect & report only — never acquire attack targets
+    if (def.isStarfighter && s.reconMode) {
+      s.targetId = null;
+      return;
+    }
+
     const primaryWeapon = WEAPONS[def.hardpoints[0].weaponId];
     const current = this.getShip(s.targetId);
     const keepRange = Math.max(primaryWeapon.range * 1.4, def.sensorRange * 1.1);
+    const escortVip =
+      def.isStarfighter && s.order === 'escort' && s.orderTargetId !== null
+        ? this.getShip(s.orderTargetId)
+        : undefined;
+    const escortLeashSq = 1050 * 1050;
     const keepCurrent =
       current &&
       current.dyingTimer <= 0 &&
-      current.faction !== s.faction &&
+      this.areFactionsHostile(current.faction, s.faction) &&
       (current.detected || this.revealAll) &&
-      (current.x - s.x) ** 2 + (current.y - s.y) ** 2 <= keepRange * keepRange;
+      (current.x - s.x) ** 2 + (current.y - s.y) ** 2 <= keepRange * keepRange &&
+      (!escortVip || escortVip.dyingTimer > 0 || (current.x - escortVip.x) ** 2 + (current.y - escortVip.y) ** 2 <= escortLeashSq);
 
     if (s.order === 'attack' && s.orderTargetId !== null) {
       const ordTarget = this.getShip(s.orderTargetId);
-      if (ordTarget && ordTarget.dyingTimer <= 0 && ordTarget.faction !== s.faction) {
+      if (ordTarget && ordTarget.dyingTimer <= 0 && this.areFactionsHostile(ordTarget.faction, s.faction)) {
         s.targetId = ordTarget.id;
         return;
       }
@@ -3241,8 +3642,11 @@ export class BattleSimulation {
 
     for (let i = 0; i < this.ships.length; i++) {
       const e = this.ships[i];
-      if (e.faction === s.faction || e.dyingTimer > 0) continue;
-      if (e.faction !== this.playerFaction && !e.detected && !this.revealAll) continue;
+      if (this.areFactionsAllied(e.faction, s.faction) || e.dyingTimer > 0) continue;
+      if (this.areFactionsHostile(e.faction, this.playerFaction) && !e.detected && !this.revealAll) continue;
+      if (escortVip && escortVip.dyingTimer <= 0) {
+        if ((e.x - escortVip.x) ** 2 + (e.y - escortVip.y) ** 2 > escortLeashSq) continue;
+      }
       const dx = e.x - s.x;
       const dy = e.y - s.y;
       const dSq = dx * dx + dy * dy;
@@ -3269,6 +3673,17 @@ export class BattleSimulation {
     fightersTargetingCount: Map<number, number>,
     interceptableProjectiles: Projectile[],
   ): void {
+    // Recon Doctrine: fighters in recon mode hold fire completely and only scout & report contacts
+    if (def.isStarfighter && s.reconMode) {
+      for (let ti = 0; ti < s.turrets.length; ti++) {
+        const t = s.turrets[ti];
+        t.chargeTimer = 0;
+        t.chargeTargetId = null;
+        t.burstRemaining = 0;
+        if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 16);
+      }
+      return;
+    }
     const moraleVal = this.morale[s.faction] ?? 100;
     const moraleDmgMult =
       moraleVal >= 90 && hasAliveCmd ? 1.08 : moraleVal >= 75 ? 1.0 : moraleVal >= 45 ? 0.9 : 0.8;
@@ -3342,7 +3757,7 @@ export class BattleSimulation {
         let missile: Projectile | undefined;
         for (let pi = 0; pi < interceptableProjectiles.length; pi++) {
           const p = interceptableProjectiles[pi];
-          if (p.hp <= 0 || p.faction === s.faction) continue;
+          if (p.hp <= 0 || this.areFactionsAllied(p.faction, s.faction)) continue;
           const dx = p.x - wx;
           const dy = p.y - wy;
           if (dx * dx + dy * dy <= rangeSq) {
@@ -3382,16 +3797,16 @@ export class BattleSimulation {
       if (
         !target ||
         target.dyingTimer > 0 ||
-        target.faction === s.faction ||
-        (!target.identified && !this.revealAll && target.faction !== this.playerFaction) ||
+        this.areFactionsAllied(target.faction, s.faction) ||
+        (!target.identified && !this.revealAll && this.areFactionsHostile(target.faction, this.playerFaction)) ||
         (target.x - wx) ** 2 + (target.y - wy) ** 2 > weaponRangeSq
       ) {
         let bestDSq = weaponRangeSq;
         target = undefined;
         for (let ei = 0; ei < this.ships.length; ei++) {
           const e = this.ships[ei];
-          if (e.faction === s.faction || e.dyingTimer > 0) continue;
-          if (e.faction !== this.playerFaction && !e.identified && !this.revealAll) continue;
+          if (this.areFactionsAllied(e.faction, s.faction) || e.dyingTimer > 0) continue;
+          if (this.areFactionsHostile(e.faction, this.playerFaction) && !e.identified && !this.revealAll) continue;
           const dx = e.x - wx;
           const dy = e.y - wy;
           const dSq = dx * dx + dy * dy;
@@ -3756,7 +4171,7 @@ export class BattleSimulation {
         if (bucket) {
           for (let si = 0; si < bucket.length; si++) {
             const s = bucket[si];
-            if (s.faction === p.faction || s.dyingTimer > 0) continue;
+            if (this.areFactionsAllied(s.faction, p.faction) || s.dyingTimer > 0) continue;
             const r = UNITS[s.unitId].radius + 5;
             const dx = s.x - p.x;
             const dy = s.y - p.y;
@@ -3816,7 +4231,7 @@ export class BattleSimulation {
     const r = weapon.splashRadius;
     for (let i = 0; i < this.ships.length; i++) {
       const s = this.ships[i];
-      if (s.faction === sourceFaction || s.dyingTimer > 0) continue;
+      if (this.areFactionsAllied(s.faction, sourceFaction) || s.dyingTimer > 0) continue;
       const maxD = r + UNITS[s.unitId].radius;
       const dx = s.x - x;
       const dy = s.y - y;
@@ -4424,9 +4839,7 @@ export class BattleSimulation {
     // - Trickle up to 4 replacements every 8s when casualties open slots below 20
     // - Launch a full wave (filling up to 20) every 90s (1.5 min)
     const simDt = realDt * this.speed;
-    const allFacs: FactionId[] = this.isThreeWay && this.thirdFaction
-      ? [this.playerFaction, this.enemyFaction, this.thirdFaction]
-      : [this.playerFaction, this.enemyFaction];
+    const allFacs: FactionId[] = this.getParticipatingFactions();
     const anyReserves = allFacs.some((fac) => this.reinforcementReserves[fac].length > 0);
     if (anyReserves) {
       for (const fac of allFacs) {
@@ -4459,19 +4872,36 @@ export class BattleSimulation {
     const eBase = eShips.find((s) => UNITS[s.unitId].shipClass === 'base');
 
     let nextWinner: FactionId | null = null;
-    if (this.isThreeWay && this.thirdFaction) {
-      const activeFactions = [this.playerFaction, this.enemyFaction, this.thirdFaction].filter(
+    if (this.isFourWay || (this.isThreeWay && this.thirdFaction)) {
+      const activeFactions = allFacs.filter(
         (fac) =>
           this.reinforcementReserves[fac].length > 0 ||
           this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
       );
       if (activeFactions.length === 1) nextWinner = activeFactions[0];
       else if (activeFactions.length === 0) {
-        const anyAlive = [this.playerFaction, this.enemyFaction, this.thirdFaction].find((fac) =>
+        const anyAlive = allFacs.find((fac) =>
           this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0)
         );
         nextWinner = anyAlive ?? this.playerFaction;
       }
+    } else if (this.isTwoVTwoAlliance) {
+      const team0Alive = allFacs
+        .filter((fac) => this.teamByFaction[fac] === 0)
+        .some(
+          (fac) =>
+            this.reinforcementReserves[fac].length > 0 ||
+            this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
+        );
+      const team1Alive = allFacs
+        .filter((fac) => this.teamByFaction[fac] === 1)
+        .some(
+          (fac) =>
+            this.reinforcementReserves[fac].length > 0 ||
+            this.ships.some((s) => s.faction === fac && s.dyingTimer <= 0 && !UNITS[s.unitId].isStarfighter)
+        );
+      if (!team1Alive) nextWinner = this.playerFaction;
+      else if (!team0Alive) nextWinner = this.enemyFaction;
     } else if (this.sectorId) {
       // Campaign battle ends when all enemy/player combat ships (including rear reserves) are gone
       const pHasCombat =

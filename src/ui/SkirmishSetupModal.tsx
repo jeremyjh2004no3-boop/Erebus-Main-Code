@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, ListPlus, Minus, Plus, RotateCcw, Search, Swords, Trash2, UserCheck, X } from 'lucide-react';
+import { ArrowLeft, RotateCcw, Scale, Shuffle, Swords } from 'lucide-react';
 import type { Difficulty, FactionId, ShipClass, UnitDef } from '../data/types';
 import { FACTIONS } from '../data/factions';
-import { PORTRAITS, ROLE_LABELS, type PortraitEntry, type PortraitRole } from '../data/portraits';
+import { PORTRAITS, type PortraitEntry } from '../data/portraits';
 import {
   buildSkirmishPreset,
   clampFleetCount,
@@ -12,20 +12,24 @@ import {
   fleetEntriesToMap,
   getDefaultOpponentFaction,
   getDefaultTierAdmirals,
+  getFourthFaction,
+  getRemainingFactions,
   getSkirmishRoster,
   getThirdFaction,
   mapToFleetEntries,
   MAX_COUNT_PER_UNIT,
   MAX_LOADOUT_TYPES,
   resizeMultiSkirmishConfig,
-  SKIRMISH_ADMIRAL_TIERS,
+  resolveSkirmishMode,
   SKIRMISH_CREDIT_OPTIONS,
   type MultiSkirmishConfig,
+  type SkirmishMode,
   type SkirmishPresetId,
   type SkirmishSlotConfig,
 } from '../data/skirmishPresets';
-import { WEAPONS, getWeaponTag } from '../data/weapons';
+import { WEAPONS } from '../data/weapons';
 import { getCachedShipThumbnail, requestShipThumbnail } from '../render3d/shipThumbnailCache';
+import { ShipClassDecal } from './ShipClassDecal';
 import { audio } from '../engine/audio';
 
 interface SkirmishSetupProps {
@@ -39,15 +43,32 @@ interface SkirmishSetupProps {
   onBack: () => void;
 }
 
-const ROLE_TABS: Array<{ id: 'all' | PortraitRole; label: string }> = [
-  { id: 'all', label: 'All (50)' },
-  { id: 'command', label: 'Command' },
-  { id: 'gov', label: 'Council' },
-  { id: 'admin', label: 'Admin' },
-  { id: 'pilot', label: 'Pilots' },
-  { id: 'soldier', label: 'Infantry' },
+type SlotKey = 'ally0' | 'ally1' | 'enemy0' | 'enemy1' | 'third' | 'fourth';
+
+const ALL_FACTIONS: FactionId[] = ['thanaric', 'vanati', 'xyntaria', 'dronos'];
+
+const PRESET_OPTIONS: Array<{ id: SkirmishPresetId; label: string }> = [
+  { id: 'balanced', label: 'Balanced Fleet' },
+  { id: 'capital_duel', label: 'Heavy Capitals' },
+  { id: 'swarm', label: 'Swarm' },
+  { id: 'artillery', label: 'Long-Range Siege' },
+  { id: 'spec_ops', label: 'Stealth Ops' },
+  { id: 'clear', label: 'Empty (Build Manually)' },
 ];
 
+const RANDOM_PRESETS: SkirmishPresetId[] = ['balanced', 'capital_duel', 'swarm', 'artillery', 'spec_ops'];
+
+const CLASS_NAMES: Record<ShipClass, string> = {
+  capital: 'Capital',
+  cruiser: 'Cruiser',
+  frigate: 'Frigate',
+  corvette: 'Corvette',
+  fighter: 'Fighter',
+  interceptor: 'Interceptor',
+  bomber: 'Bomber',
+  base: 'Base',
+  structure: 'Structure',
+};
 
 function findPortrait(faction: FactionId, id: string): PortraitEntry {
   return (
@@ -57,9 +78,16 @@ function findPortrait(faction: FactionId, id: string): PortraitEntry {
   );
 }
 
-/**
- * 3D isometric ship thumbnail rendered lazily via the shared offscreen WebGLRenderer cache.
- */
+function computeUnitDps(unit: UnitDef): number {
+  let sum = 0;
+  for (const hp of unit.hardpoints) {
+    const w = WEAPONS[hp.weaponId];
+    if (!w) continue;
+    sum += (w.damage * (w.burstCount || 1)) / Math.max(0.1, w.cooldown);
+  }
+  return Math.round(sum);
+}
+
 function Ship3DThumbnail({ unit }: { unit: UnitDef }) {
   const [url, setUrl] = useState<string | null>(() => getCachedShipThumbnail(unit.id, unit.faction));
 
@@ -82,8 +110,8 @@ function Ship3DThumbnail({ unit }: { unit: UnitDef }) {
     return (
       <img
         src={url}
-        alt={`${unit.name} 3D model`}
-        className="w-[84px] h-[48px] object-contain block shrink-0"
+        alt={`${unit.name} preview`}
+        className="w-[62px] h-[36px] object-contain block shrink-0"
         draggable={false}
       />
     );
@@ -91,55 +119,24 @@ function Ship3DThumbnail({ unit }: { unit: UnitDef }) {
 
   return (
     <div
-      className="w-[84px] h-[48px] flex items-center justify-center shrink-0 text-[9px] font-mono-hud uppercase text-slate-600"
-      aria-label={`Loading ${unit.name} 3D preview`}
+      className="w-[62px] h-[36px] flex items-center justify-center shrink-0 text-[9px] font-mono-hud uppercase text-slate-600"
+      aria-label={`Loading ${unit.name} preview`}
     >
-      3D...
+      {CLASS_NAMES[unit.shipClass].slice(0, 3)}
     </div>
   );
 }
-
-function computeUnitDps(unit: UnitDef): number {
-  let sum = 0;
-  for (const hp of unit.hardpoints) {
-    const w = WEAPONS[hp.weaponId];
-    if (!w) continue;
-    sum += (w.damage * (w.burstCount || 1)) / Math.max(0.1, w.cooldown);
-  }
-  return Math.round(sum);
-}
-
-const CLASS_LABEL: Record<ShipClass, string> = {
-  capital: 'CAP',
-  cruiser: 'CRU',
-  frigate: 'FRG',
-  corvette: 'COR',
-  fighter: 'FTR',
-  interceptor: 'INT',
-  bomber: 'BMB',
-  base: 'BAS',
-  structure: 'STR',
-};
 
 function getFactionTheme(f: FactionId) {
   if (f === 'thanaric') {
     return {
       borderTone: 'border-amber-500/45',
-      modalBorder: 'border-amber-500/60',
-      topRim: 'bg-gradient-to-r from-transparent via-amber-400/70 to-transparent',
+      topRim: 'bg-gradient-to-r from-transparent via-amber-400/75 to-transparent',
       accentText: 'text-amber-300',
-      badgeBg: 'bg-red-950/75 border-amber-400/50 text-amber-200',
-      activeTab: 'bg-red-950/80 border-amber-400 text-amber-100 font-bold',
-      activeBtn: 'bg-red-950/85 border-amber-400 text-amber-100',
-      doneBtn: 'border-amber-500/50 text-amber-200 hover:bg-red-950/60',
-      headerBg: 'bg-gradient-to-r from-[#2c1110]/90 via-[#150c12]/80 to-transparent',
+      badgeBg: 'bg-red-950/80 border-amber-400/50 text-amber-200',
+      headerBg: 'bg-gradient-to-r from-[#2c1110]/95 via-[#150c12]/85 to-transparent',
       rowBg: 'bg-[#211011]/55',
-      plusBtn: 'border-amber-500/50 bg-red-950/70 text-amber-100 hover:border-amber-300',
-      pickRowActive: 'border-amber-400/60 bg-[#241011]/80',
-      avatarSelected: 'border-amber-400 bg-red-950/50',
-      emptyBtn: 'bg-red-950/75 border-amber-400/70 text-amber-100 hover:bg-red-900/70',
-      barFrom: 'from-red-600 to-amber-400',
-      barTo: 'from-red-600 to-amber-400',
+      barFill: 'bg-gradient-to-r from-red-600 to-amber-400',
       primaryCta: 'hud-btn-primary-thanaric',
       radialRgb: 'rgba(185,28,28,0.16)',
       toneHz: 520,
@@ -148,21 +145,12 @@ function getFactionTheme(f: FactionId) {
   if (f === 'xyntaria') {
     return {
       borderTone: 'border-emerald-400/45',
-      modalBorder: 'border-emerald-400/60',
-      topRim: 'bg-gradient-to-r from-transparent via-emerald-400/70 to-transparent',
+      topRim: 'bg-gradient-to-r from-transparent via-emerald-400/75 to-transparent',
       accentText: 'text-emerald-300',
       badgeBg: 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200',
-      activeTab: 'bg-emerald-950/85 border-emerald-400 text-emerald-100 font-bold',
-      activeBtn: 'bg-emerald-950/85 border-emerald-400 text-emerald-100',
-      doneBtn: 'border-emerald-400/50 text-emerald-200 hover:bg-emerald-950/60',
-      headerBg: 'bg-gradient-to-r from-[#0e3220]/90 via-[#091912]/80 to-transparent',
+      headerBg: 'bg-gradient-to-r from-[#0e3220]/95 via-[#091912]/85 to-transparent',
       rowBg: 'bg-[#0a2316]/60',
-      plusBtn: 'border-emerald-400/50 bg-emerald-950/75 text-emerald-100 hover:border-emerald-200',
-      pickRowActive: 'border-emerald-400/60 bg-[#0b2718]/80',
-      avatarSelected: 'border-emerald-400 bg-emerald-950/50',
-      emptyBtn: 'bg-emerald-950/80 border-emerald-400/70 text-emerald-100 hover:bg-emerald-900/70',
-      barFrom: 'from-emerald-700 to-emerald-400',
-      barTo: 'from-emerald-700 to-emerald-400',
+      barFill: 'bg-gradient-to-r from-emerald-700 to-emerald-400',
       primaryCta: 'hud-btn-primary-xyntaria',
       radialRgb: 'rgba(22,163,74,0.18)',
       toneHz: 600,
@@ -171,21 +159,12 @@ function getFactionTheme(f: FactionId) {
   if (f === 'dronos') {
     return {
       borderTone: 'border-orange-400/45',
-      modalBorder: 'border-orange-400/60',
-      topRim: 'bg-gradient-to-r from-transparent via-orange-400/70 to-transparent',
+      topRim: 'bg-gradient-to-r from-transparent via-orange-400/75 to-transparent',
       accentText: 'text-orange-300',
       badgeBg: 'bg-orange-950/80 border-orange-400/50 text-orange-200',
-      activeTab: 'bg-orange-950/85 border-orange-400 text-orange-100 font-bold',
-      activeBtn: 'bg-orange-950/85 border-orange-400 text-orange-100',
-      doneBtn: 'border-orange-400/50 text-orange-200 hover:bg-orange-950/60',
-      headerBg: 'bg-gradient-to-r from-[#3a1a0d]/90 via-[#1a0f0a]/80 to-transparent',
+      headerBg: 'bg-gradient-to-r from-[#3a1a0d]/95 via-[#1a0f0a]/85 to-transparent',
       rowBg: 'bg-[#2a150b]/60',
-      plusBtn: 'border-orange-400/50 bg-orange-950/75 text-orange-100 hover:border-orange-200',
-      pickRowActive: 'border-orange-400/60 bg-[#32190d]/80',
-      avatarSelected: 'border-orange-400 bg-orange-950/50',
-      emptyBtn: 'bg-orange-950/80 border-orange-400/70 text-orange-100 hover:bg-orange-900/70',
-      barFrom: 'from-orange-700 to-orange-400',
-      barTo: 'from-orange-700 to-orange-400',
+      barFill: 'bg-gradient-to-r from-orange-700 to-orange-400',
       primaryCta: 'hud-btn-primary-dronos',
       radialRgb: 'rgba(234,108,36,0.20)',
       toneHz: 460,
@@ -193,27 +172,23 @@ function getFactionTheme(f: FactionId) {
   }
   return {
     borderTone: 'border-sky-400/45',
-    modalBorder: 'border-sky-400/60',
-    topRim: 'bg-gradient-to-r from-transparent via-sky-400/70 to-transparent',
+    topRim: 'bg-gradient-to-r from-transparent via-sky-400/75 to-transparent',
     accentText: 'text-sky-300',
-    badgeBg: 'bg-sky-950/75 border-sky-400/50 text-sky-200',
-    activeTab: 'bg-sky-950/80 border-sky-400 text-sky-100 font-bold',
-    activeBtn: 'bg-sky-950/85 border-sky-400 text-sky-100',
-    doneBtn: 'border-sky-400/50 text-sky-200 hover:bg-sky-950/60',
-    headerBg: 'bg-gradient-to-r from-[#0c2338]/90 via-[#0a1322]/80 to-transparent',
+    badgeBg: 'bg-sky-950/80 border-sky-400/50 text-sky-200',
+    headerBg: 'bg-gradient-to-r from-[#0c2338]/95 via-[#0a1322]/85 to-transparent',
     rowBg: 'bg-[#0c1e30]/55',
-    plusBtn: 'border-sky-400/50 bg-sky-950/70 text-sky-100 hover:border-sky-200',
-    pickRowActive: 'border-sky-400/60 bg-[#0c1f33]/80',
-    avatarSelected: 'border-sky-400 bg-sky-950/50',
-    emptyBtn: 'bg-sky-950/75 border-sky-400/70 text-sky-100 hover:bg-sky-900/70',
-    barFrom: 'from-sky-600 to-cyan-300',
-    barTo: 'from-sky-600 to-cyan-300',
+    barFill: 'bg-gradient-to-r from-sky-600 to-cyan-300',
     primaryCta: 'hud-btn-primary-vanati',
     radialRgb: 'rgba(14,165,233,0.16)',
     toneHz: 680,
   };
 }
 
+/**
+ * Rebuilt Skirmish Mode setup screen.
+ * Supports 1v1, 2v2 Alliance (all 4 distinct factions), 1v1v1, and 1v1v1v1 (all 4 distinct factions).
+ * Hard constraint: EXACTLY 5 <button> elements total (Back, Balance, Randomize, Reset, Launch Battle).
+ */
 export function SkirmishSetupView({
   playerFaction,
   difficulty,
@@ -224,159 +199,168 @@ export function SkirmishSetupView({
   onLaunch,
   onBack,
 }: SkirmishSetupProps) {
-  const [allySlotIdx, setAllySlotIdx] = useState(0);
-  const [enemySlotIdx, setEnemySlotIdx] = useState(0);
-  type ColumnSide = 'allies' | 'enemies' | 'third';
-  const [columnTab, setColumnTab] = useState<Record<ColumnSide, 'roster' | 'pick'>>({
-    allies: 'roster',
-    enemies: 'roster',
-    third: 'roster',
-  });
-  const [shipSearch, setShipSearch] = useState<Record<ColumnSide, string>>({
-    allies: '',
-    enemies: '',
-    third: '',
-  });
-  const [classFilter, setClassFilter] = useState<Record<ColumnSide, 'all' | ShipClass>>({
-    allies: 'all',
-    enemies: 'all',
+  const [classFilter, setClassFilter] = useState<Record<SlotKey, 'all' | ShipClass>>({
+    ally0: 'all',
+    ally1: 'all',
+    enemy0: 'all',
+    enemy1: 'all',
     third: 'all',
+    fourth: 'all',
   });
-  const [pickerTarget, setPickerTarget] = useState<{
-    side: ColumnSide;
-    index: number;
-    faction: FactionId;
-    tierRole?: PortraitRole;
-  } | null>(null);
-  const [pickerRole, setPickerRole] = useState<'all' | PortraitRole>('all');
+  const [searchQuery, setSearchQuery] = useState<Record<SlotKey, string>>({
+    ally0: '',
+    ally1: '',
+    enemy0: '',
+    enemy1: '',
+    third: '',
+    fourth: '',
+  });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (pickerTarget) {
-        e.preventDefault();
-        e.stopPropagation();
-        setPickerTarget(null);
-      } else {
-        e.preventDefault();
-        e.stopPropagation();
-        audio.playUiClick();
-        onBack();
-      }
+      e.preventDefault();
+      e.stopPropagation();
+      audio.playUiClick();
+      onBack();
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [pickerTarget, onBack]);
+  }, [onBack]);
 
-  const isThreeWay = Boolean(config.isThreeWay && config.thirdFactionSlot);
-  const enemyFaction: FactionId =
+  const mode = resolveSkirmishMode(config);
+  const isTwoVTwo = mode === '2v2';
+  const isThreeWay = mode === '1v1v1';
+  const isFourWay = mode === '1v1v1v1';
+
+  const enemy0Faction: FactionId =
     config.enemies[0]?.faction && config.enemies[0].faction !== playerFaction
       ? config.enemies[0].faction
       : getDefaultOpponentFaction(playerFaction);
+  const ally1Faction: FactionId =
+    isTwoVTwo && config.allies[1]?.faction
+      ? config.allies[1].faction
+      : getRemainingFactions([playerFaction, enemy0Faction])[0] ?? 'xyntaria';
+  const enemy1Faction: FactionId =
+    isTwoVTwo && config.enemies[1]?.faction
+      ? config.enemies[1].faction
+      : getRemainingFactions([playerFaction, enemy0Faction, ally1Faction])[0] ?? 'dronos';
   const thirdFaction: FactionId =
-    config.thirdFactionSlot?.faction ?? getThirdFaction(playerFaction, enemyFaction);
-  const playerTheme = getFactionTheme(playerFaction);
-  const enemyTheme = getFactionTheme(enemyFaction);
-  const thirdTheme = getFactionTheme(thirdFaction);
+    config.thirdFactionSlot?.faction ?? getThirdFaction(playerFaction, enemy0Faction);
+  const fourthFaction: FactionId =
+    config.fourthFactionSlot?.faction ?? getFourthFaction(playerFaction, enemy0Faction, thirdFaction);
 
-  const safeAllyIdx = Math.min(allySlotIdx, Math.max(0, config.allies.length - 1));
-  const safeEnemyIdx = Math.min(enemySlotIdx, Math.max(0, config.enemies.length - 1));
-
-  const allyCombinedTotals = useMemo(() => {
-    return config.allies.reduce(
-      (acc, sl) => {
-        const t = computeSkirmishFleetTotals(sl.fleet);
-        return {
-          totalShips: acc.totalShips + t.totalShips,
-          capitalShips: acc.capitalShips + t.capitalShips,
-          totalSupply: acc.totalSupply + t.totalSupply,
-          totalCost: acc.totalCost + t.totalCost,
-          threatScore: acc.threatScore + t.threatScore,
-        };
-      },
-      { totalShips: 0, capitalShips: 0, totalSupply: 0, totalCost: 0, threatScore: 0 },
-    );
-  }, [config.allies]);
-
-  const enemyCombinedTotals = useMemo(() => {
-    return config.enemies.reduce(
-      (acc, sl) => {
-        const t = computeSkirmishFleetTotals(sl.fleet);
-        return {
-          totalShips: acc.totalShips + t.totalShips,
-          capitalShips: acc.capitalShips + t.capitalShips,
-          totalSupply: acc.totalSupply + t.totalSupply,
-          totalCost: acc.totalCost + t.totalCost,
-          threatScore: acc.threatScore + t.threatScore,
-        };
-      },
-      { totalShips: 0, capitalShips: 0, totalSupply: 0, totalCost: 0, threatScore: 0 },
-    );
-  }, [config.enemies]);
-
-  const thirdTotals = useMemo(() => {
-    if (!isThreeWay || !config.thirdFactionSlot) {
-      return { totalShips: 0, capitalShips: 0, totalSupply: 0, totalCost: 0, threatScore: 0 };
+  const activeSlots: Array<{ key: SlotKey; title: string; faction: FactionId; teamTag?: string }> = useMemo(() => {
+    if (isTwoVTwo) {
+      return [
+        { key: 'ally0', title: 'Your Fleet', faction: playerFaction, teamTag: 'Alliance A' },
+        { key: 'ally1', title: 'Allied Fleet', faction: ally1Faction, teamTag: 'Alliance A' },
+        { key: 'enemy0', title: 'Enemy Fleet 1', faction: enemy0Faction, teamTag: 'Alliance B' },
+        { key: 'enemy1', title: 'Enemy Fleet 2', faction: enemy1Faction, teamTag: 'Alliance B' },
+      ];
     }
-    return computeSkirmishFleetTotals(config.thirdFactionSlot.fleet);
-  }, [isThreeWay, config.thirdFactionSlot]);
+    if (isFourWay) {
+      return [
+        { key: 'ally0', title: 'Your Fleet', faction: playerFaction },
+        { key: 'enemy0', title: 'Rival 1', faction: enemy0Faction },
+        { key: 'third', title: 'Rival 2', faction: thirdFaction },
+        { key: 'fourth', title: 'Rival 3', faction: fourthFaction },
+      ];
+    }
+    if (isThreeWay) {
+      return [
+        { key: 'ally0', title: 'Your Fleet', faction: playerFaction },
+        { key: 'enemy0', title: 'Rival 1', faction: enemy0Faction },
+        { key: 'third', title: 'Rival 2', faction: thirdFaction },
+      ];
+    }
+    return [
+      { key: 'ally0', title: 'Your Fleet', faction: playerFaction },
+      { key: 'enemy0', title: 'Enemy Fleet', faction: enemy0Faction },
+    ];
+  }, [isTwoVTwo, isFourWay, isThreeWay, playerFaction, ally1Faction, enemy0Faction, enemy1Faction, thirdFaction, fourthFaction]);
 
-  const totalPower = Math.max(
-    1,
-    allyCombinedTotals.threatScore + enemyCombinedTotals.threatScore + (isThreeWay ? thirdTotals.threatScore : 0),
-  );
-  const playerSharePct = Math.round((allyCombinedTotals.threatScore / totalPower) * 100);
-  const enemySharePct = isThreeWay
-    ? Math.round((enemyCombinedTotals.threatScore / totalPower) * 100)
-    : 100 - playerSharePct;
-  const thirdSharePct = isThreeWay ? Math.max(0, 100 - playerSharePct - enemySharePct) : 0;
-  const canLaunch =
-    allyCombinedTotals.totalShips > 0 &&
-    enemyCombinedTotals.totalShips > 0 &&
-    (!isThreeWay || thirdTotals.totalShips > 0);
-
-  const pickerPortraits = useMemo(() => {
-    if (!pickerTarget) return [];
-    return PORTRAITS.filter(
-      (p) => p.faction === pickerTarget.faction && (pickerRole === 'all' || p.role === pickerRole),
-    );
-  }, [pickerTarget, pickerRole]);
-
-  const getSideSlot = (side: ColumnSide, index: number): SkirmishSlotConfig | undefined => {
-    if (side === 'third') return config.thirdFactionSlot;
-    return config[side][index] ?? config[side][0];
+  const getSlot = (key: SlotKey): SkirmishSlotConfig | undefined => {
+    switch (key) {
+      case 'ally0':
+        return config.allies[0];
+      case 'ally1':
+        return config.allies[1];
+      case 'enemy0':
+        return config.enemies[0];
+      case 'enemy1':
+        return config.enemies[1];
+      case 'third':
+        return config.thirdFactionSlot;
+      case 'fourth':
+        return config.fourthFactionSlot;
+    }
   };
 
-  const mutateSlot = (
-    side: ColumnSide,
-    index: number,
-    updater: (slot: SkirmishSlotConfig) => SkirmishSlotConfig,
-  ) => {
-    if (side === 'third') {
+  const mutateSlot = (key: SlotKey, updater: (slot: SkirmishSlotConfig) => SkirmishSlotConfig) => {
+    if (key === 'third') {
       if (!config.thirdFactionSlot) return;
+      onConfigChange({ ...config, thirdFactionSlot: updater(config.thirdFactionSlot) });
+      return;
+    }
+    if (key === 'fourth') {
+      if (!config.fourthFactionSlot) return;
+      onConfigChange({ ...config, fourthFactionSlot: updater(config.fourthFactionSlot) });
+      return;
+    }
+    if (key === 'ally0' || key === 'ally1') {
+      const idx = key === 'ally0' ? 0 : 1;
       onConfigChange({
         ...config,
-        thirdFactionSlot: updater(config.thirdFactionSlot),
+        allies: config.allies.map((sl, i) => (i === idx ? updater(sl) : sl)),
       });
       return;
     }
+    const idx = key === 'enemy0' ? 0 : 1;
     onConfigChange({
       ...config,
-      [side]: config[side].map((sl, i) => (i === index ? updater(sl) : sl)),
+      enemies: config.enemies.map((sl, i) => (i === idx ? updater(sl) : sl)),
     });
   };
 
-  const updateUnitCount = (side: ColumnSide, index: number, unitId: string, delta: number) => {
-    mutateSlot(side, index, (slot) => {
+  const slotTotals = useMemo(() => {
+    const out: Record<SlotKey, { totalShips: number; totalCost: number; threatScore: number }> = {
+      ally0: { totalShips: 0, totalCost: 0, threatScore: 0 },
+      ally1: { totalShips: 0, totalCost: 0, threatScore: 0 },
+      enemy0: { totalShips: 0, totalCost: 0, threatScore: 0 },
+      enemy1: { totalShips: 0, totalCost: 0, threatScore: 0 },
+      third: { totalShips: 0, totalCost: 0, threatScore: 0 },
+      fourth: { totalShips: 0, totalCost: 0, threatScore: 0 },
+    };
+    for (const s of activeSlots) {
+      const slot = getSlot(s.key);
+      if (slot) {
+        const t = computeSkirmishFleetTotals(slot.fleet);
+        out[s.key] = { totalShips: t.totalShips, totalCost: t.totalCost, threatScore: t.threatScore };
+      }
+    }
+    return out;
+  }, [activeSlots, config]);
+
+  const totalPower = Math.max(
+    1,
+    activeSlots.reduce((acc, s) => acc + slotTotals[s.key].threatScore, 0),
+  );
+
+  const canLaunch = activeSlots.every((s) => slotTotals[s.key].totalShips > 0);
+  const allFactionsDistinct = new Set(activeSlots.map((s) => s.faction)).size === activeSlots.length;
+
+  const setUnitCount = (key: SlotKey, unitId: string, nextCountRaw: number) => {
+    mutateSlot(key, (slot) => {
       const map = fleetEntriesToMap(slot.fleet);
-      const currentTypes = Object.keys(map).filter((k) => (map[k] ?? 0) > 0);
-      const alreadyInLoadout = (map[unitId] ?? 0) > 0;
-      if (delta > 0 && !alreadyInLoadout && currentTypes.length >= MAX_LOADOUT_TYPES) {
+      const nextCount = clampFleetCount(nextCountRaw);
+      const activeCount = Object.keys(map).filter((k) => (map[k] ?? 0) > 0).length;
+      const alreadyActive = (map[unitId] ?? 0) > 0;
+      if (nextCount > 0 && !alreadyActive && activeCount >= MAX_LOADOUT_TYPES) {
         return slot;
       }
-      const nextVal = clampFleetCount((map[unitId] ?? 0) + delta);
-      if (nextVal <= 0) delete map[unitId];
-      else map[unitId] = nextVal;
+      if (nextCount <= 0) delete map[unitId];
+      else map[unitId] = nextCount;
       const nextFleet = mapToFleetEntries(map);
       return {
         ...slot,
@@ -386,8 +370,8 @@ export function SkirmishSetupView({
     });
   };
 
-  const applyPreset = (side: ColumnSide, index: number, preset: SkirmishPresetId) => {
-    mutateSlot(side, index, (slot) => {
+  const applyPreset = (key: SlotKey, preset: SkirmishPresetId) => {
+    mutateSlot(key, (slot) => {
       const nextFleet = buildSkirmishPreset(slot.faction, preset);
       return {
         ...slot,
@@ -398,570 +382,459 @@ export function SkirmishSetupView({
     });
   };
 
-  const renderColumn = (side: ColumnSide, slotIdx: number, _setSlotIdx: (n: number) => void) => {
-    const slot = getSideSlot(side, slotIdx);
+  const rebuildSlotWithFaction = (slot: SkirmishSlotConfig, nextFaction: FactionId, tierIdx: number): SkirmishSlotConfig => {
+    const nextFleet = buildSkirmishPreset(nextFaction, slot.preset === 'clear' ? 'balanced' : slot.preset);
+    return {
+      ...slot,
+      faction: nextFaction,
+      avatarId: findPortrait(nextFaction, '').id,
+      preset: slot.preset === 'clear' ? 'balanced' : slot.preset,
+      fleet: nextFleet,
+      loadout: clampLoadout(nextFleet.map((e) => e.unitId), nextFaction),
+      tierAdmirals: getDefaultTierAdmirals(nextFaction, tierIdx),
+    };
+  };
+
+  const handleFactionChange = (key: SlotKey, nextFaction: FactionId) => {
+    audio.playUiClick(getFactionTheme(nextFaction).toneHz);
+    if (key === 'ally0') {
+      onPlayerFactionChange(nextFaction);
+      return;
+    }
+    if (key === 'enemy0') {
+      onConfigChange(resizeMultiSkirmishConfig(config, isTwoVTwo ? 2 : 1, playerFaction, nextFaction, undefined, mode));
+      return;
+    }
+    if (key === 'ally1') {
+      const currentAlly1 = config.allies[1]?.faction;
+      const swapEnemy1 = config.enemies[1]?.faction === nextFaction && currentAlly1 ? currentAlly1 : undefined;
+      onConfigChange({
+        ...config,
+        allies: config.allies.map((sl, i) => (i === 1 ? rebuildSlotWithFaction(sl, nextFaction, 1) : sl)),
+        enemies: swapEnemy1
+          ? config.enemies.map((sl, i) => (i === 1 ? rebuildSlotWithFaction(sl, swapEnemy1, 1) : sl))
+          : config.enemies,
+      });
+      return;
+    }
+    if (key === 'enemy1') {
+      const currentEnemy1 = config.enemies[1]?.faction;
+      const swapAlly1 = config.allies[1]?.faction === nextFaction && currentEnemy1 ? currentEnemy1 : undefined;
+      onConfigChange({
+        ...config,
+        allies: swapAlly1
+          ? config.allies.map((sl, i) => (i === 1 ? rebuildSlotWithFaction(sl, swapAlly1, 1) : sl))
+          : config.allies,
+        enemies: config.enemies.map((sl, i) => (i === 1 ? rebuildSlotWithFaction(sl, nextFaction, 1) : sl)),
+      });
+      return;
+    }
+    if (key === 'third' && config.thirdFactionSlot) {
+      const currentThird = config.thirdFactionSlot.faction;
+      const swapFourth = isFourWay && config.fourthFactionSlot?.faction === nextFaction;
+      onConfigChange({
+        ...config,
+        thirdFactionSlot: rebuildSlotWithFaction(config.thirdFactionSlot, nextFaction, 2),
+        fourthFactionSlot:
+          swapFourth && config.fourthFactionSlot
+            ? rebuildSlotWithFaction(config.fourthFactionSlot, currentThird, 3)
+            : config.fourthFactionSlot,
+      });
+      return;
+    }
+    if (key === 'fourth' && config.fourthFactionSlot) {
+      const currentFourth = config.fourthFactionSlot.faction;
+      const swapThird = config.thirdFactionSlot?.faction === nextFaction;
+      onConfigChange({
+        ...config,
+        thirdFactionSlot:
+          swapThird && config.thirdFactionSlot
+            ? rebuildSlotWithFaction(config.thirdFactionSlot, currentFourth, 2)
+            : config.thirdFactionSlot,
+        fourthFactionSlot: rebuildSlotWithFaction(config.fourthFactionSlot, nextFaction, 3),
+      });
+    }
+  };
+
+  const handleBalance = () => {
+    audio.playUiClick(620);
+    const rebuildBalanced = (slot: SkirmishSlotConfig): SkirmishSlotConfig => {
+      const nextFleet = buildSkirmishPreset(slot.faction, 'balanced');
+      return {
+        ...slot,
+        preset: 'balanced',
+        fleet: nextFleet,
+        loadout: clampLoadout(nextFleet.map((e) => e.unitId), slot.faction),
+      };
+    };
+    onConfigChange({
+      ...config,
+      allies: config.allies.map(rebuildBalanced),
+      enemies: config.enemies.map(rebuildBalanced),
+      thirdFactionSlot: config.thirdFactionSlot ? rebuildBalanced(config.thirdFactionSlot) : undefined,
+      fourthFactionSlot: config.fourthFactionSlot ? rebuildBalanced(config.fourthFactionSlot) : undefined,
+    });
+  };
+
+  const handleRandomize = () => {
+    audio.playUiClick(680);
+    const shuffled = [...ALL_FACTIONS].sort(() => Math.random() - 0.5);
+    const [f0, f1, f2, f3] = shuffled;
+    const pickPreset = () => RANDOM_PRESETS[Math.floor(Math.random() * RANDOM_PRESETS.length)];
+
+    onPlayerFactionChange(f0);
+    const base = resizeMultiSkirmishConfig(
+      { ...config, startingCredits: config.startingCredits ?? DEFAULT_SKIRMISH_CREDITS },
+      isTwoVTwo ? 2 : 1,
+      f0,
+      f1,
+      undefined,
+      mode,
+    );
+    const applyRand = (slot: SkirmishSlotConfig, fac: FactionId, tierIdx: number): SkirmishSlotConfig => {
+      const preset = pickPreset();
+      const fleet = buildSkirmishPreset(fac, preset);
+      return {
+        ...slot,
+        faction: fac,
+        avatarId: findPortrait(fac, '').id,
+        tierAdmirals: getDefaultTierAdmirals(fac, tierIdx),
+        preset,
+        fleet,
+        loadout: clampLoadout(fleet.map((e) => e.unitId), fac),
+      };
+    };
+    onConfigChange({
+      ...base,
+      allies: base.allies.map((sl, i) => applyRand(sl, i === 0 ? f0 : f2, i)),
+      enemies: base.enemies.map((sl, i) => applyRand(sl, i === 0 ? f1 : f3, i)),
+      thirdFactionSlot:
+        (isThreeWay || isFourWay) && base.thirdFactionSlot
+          ? applyRand(base.thirdFactionSlot, f2, 2)
+          : base.thirdFactionSlot,
+      fourthFactionSlot:
+        isFourWay && base.fourthFactionSlot
+          ? applyRand(base.fourthFactionSlot, f3, 3)
+          : base.fourthFactionSlot,
+    });
+  };
+
+  const handleReset = () => {
+    audio.playUiClick(480);
+    const defaultOpp = getDefaultOpponentFaction(playerFaction);
+    onConfigChange(
+      resizeMultiSkirmishConfig(
+        {
+          ...config,
+          allies: [],
+          enemies: [],
+          thirdFactionSlot: undefined,
+          fourthFactionSlot: undefined,
+          startingCredits: DEFAULT_SKIRMISH_CREDITS,
+          captureZonesEnabled: true,
+        },
+        1,
+        playerFaction,
+        defaultOpp,
+        undefined,
+        '1v1',
+      ),
+    );
+  };
+
+  const renderFleetCard = (item: { key: SlotKey; title: string; faction: FactionId; teamTag?: string }) => {
+    const { key, title, teamTag } = item;
+    const slot = getSlot(key);
     if (!slot) return null;
-    const sideFaction = slot.faction;
-    const theme = getFactionTheme(sideFaction);
-    const isAllied = side === 'allies';
-    const isEnemyCol = side === 'enemies';
-    const isThirdCol = side === 'third';
-    const roster = getSkirmishRoster(sideFaction);
+    const fac = slot.faction;
+    const theme = getFactionTheme(fac);
+    const roster = getSkirmishRoster(fac);
     const counts = fleetEntriesToMap(slot.fleet);
-    const selectedRoster = roster.filter((u) => (counts[u.id] ?? 0) > 0);
-    const activeTab = columnTab[side];
-    const searchQuery = shipSearch[side].trim().toLowerCase();
-    const activeClass = classFilter[side];
-    const filteredNames = roster.filter((u) => {
-      if (activeClass !== 'all' && u.shipClass !== activeClass) return false;
-      if (searchQuery && !u.name.toLowerCase().includes(searchQuery)) return false;
+    const activeShips = roster.filter((u) => (counts[u.id] ?? 0) > 0);
+    const q = searchQuery[key].trim().toLowerCase();
+    const clsFilter = classFilter[key];
+    const availableShips = roster.filter((u) => {
+      if ((counts[u.id] ?? 0) > 0) return false;
+      if (clsFilter !== 'all' && u.shipClass !== clsFilter) return false;
+      if (q && !u.name.toLowerCase().includes(q)) return false;
       return true;
     });
     const availableClasses = Array.from(new Set(roster.map((u) => u.shipClass)));
-    const slotTotals = computeSkirmishFleetTotals(slot.fleet);
-    const teamTotals = isAllied ? allyCombinedTotals : isEnemyCol ? enemyCombinedTotals : thirdTotals;
-    const leader = findPortrait(sideFaction, slot.avatarId);
-    const { borderTone, topRim, accentText, badgeBg } = theme;
+    const totals = computeSkirmishFleetTotals(slot.fleet);
+    const leader = findPortrait(fac, slot.avatarId);
+    const loadoutFull = activeShips.length >= MAX_LOADOUT_TYPES;
+
+    const takenByOthers = new Set<FactionId>();
+    for (const other of activeSlots) {
+      if (other.key !== key) takenByOthers.add(other.faction);
+    }
+
+    const testId =
+      key === 'ally0'
+        ? 'skirmish-player-column'
+        : key === 'enemy0'
+          ? 'skirmish-enemy-column'
+          : `skirmish-${key}-column`;
 
     return (
       <section
-        data-testid={isAllied ? 'skirmish-player-column' : isEnemyCol ? 'skirmish-enemy-column' : 'skirmish-third-column'}
-        className={`relative flex flex-col min-h-[380px] lg:min-h-0 bg-[#070c16]/94 border ${borderTone} overflow-hidden`}
+        key={key}
+        data-testid={testId}
+        className={`relative flex flex-col min-h-[380px] lg:min-h-0 bg-[#070c16]/95 border ${theme.borderTone} overflow-hidden`}
       >
-        <div className={`h-[1px] w-full shrink-0 ${topRim}`} />
+        <div className={`h-[1px] w-full shrink-0 ${theme.topRim}`} />
 
-        {/* Column Header with Avatar Picker */}
-        <div className={`flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3.5 py-2 sm:py-2.5 border-b border-slate-800/90 ${theme.headerBg}`}>
-          <button
-            type="button"
-            data-testid={`skirmish-avatar-btn-${isAllied ? 'player' : isEnemyCol ? 'enemy' : 'third'}`}
-            onClick={() => {
-              audio.playUiClick(620);
-              setPickerRole('all');
-              setPickerTarget({ side, index: slotIdx, faction: sideFaction });
-            }}
-            title={`Choose ${slot.label} avatar (cosmetic)`}
-            className={`group relative w-14 h-14 shrink-0 overflow-hidden border ${borderTone} bg-slate-900 cursor-pointer focus:outline-none hover:border-white transition-colors`}
-          >
-            <img
-              src={leader.src}
-              alt={leader.name}
-              className="w-full h-full object-cover object-top"
-              decoding="async"
-              draggable={false}
-            />
-            <div className="absolute inset-x-0 bottom-0 bg-black/75 py-0.5 text-[8px] font-mono-hud uppercase tracking-wider text-slate-200 group-hover:text-white">
-              Avatar
-            </div>
-          </button>
-
+        {/* Clean Header */}
+        <div className={`flex items-center gap-2.5 px-3 py-2 border-b border-slate-800/90 ${theme.headerBg}`}>
+          <img
+            src={leader.src}
+            alt={leader.name}
+            className={`w-10 h-10 object-cover object-top border ${theme.borderTone} bg-slate-900 shrink-0`}
+            decoding="async"
+            draggable={false}
+          />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`text-[9px] font-mono-hud uppercase tracking-[0.16em] px-1.5 py-0.5 border ${badgeBg}`}>
-                {slot.label}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className={`text-[9.5px] font-mono-hud uppercase tracking-wider px-1.5 py-0.5 border ${theme.badgeBg}`}>
+                {title}
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  audio.playUiClick(620);
-                  setPickerRole('all');
-                  setPickerTarget({ side, index: slotIdx, faction: sideFaction });
-                }}
-                className="text-[10px] text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer truncate"
-              >
-                <UserCheck className="w-3 h-3 shrink-0 opacity-75" />
-                <span className="truncate">{leader.name}</span>
-              </button>
-            </div>
-            <div className="text-sm font-bold uppercase tracking-wide text-slate-50 truncate mt-0.5">
-              {FACTIONS[sideFaction].name}
-            </div>
-            <div className="text-[10px] text-slate-400 truncate">
-              {leader.title} · {ROLE_LABELS[leader.role]}
-            </div>
-          </div>
-
-          <div className="text-right font-mono-hud shrink-0">
-            <div className={`text-lg font-bold leading-none ${accentText}`}>{slotTotals.totalShips}</div>
-            <div className="text-[9px] text-slate-400 uppercase mt-0.5">ships</div>
-          </div>
-        </div>
-
-        {/* 5-Tier Command Staff (1 Admiral per hierarchy tier — each spawns their Command Ship!) */}
-        <div
-          data-testid={`skirmish-admirals-${side}-${slotIdx}`}
-          className={`px-2.5 py-1.5 border-b border-slate-800/80 bg-[#050911]/95 shrink-0 ${
-            isThreeWay ? 'grid grid-cols-5 gap-1' : 'flex items-center gap-1.5 overflow-x-auto'
-          }`}
-        >
-          {!isThreeWay && (
-            <span className="text-[8px] font-mono-hud uppercase tracking-[0.14em] text-slate-500 shrink-0 mr-0.5">
-              5 Staff<br />Ships
-            </span>
-          )}
-          {SKIRMISH_ADMIRAL_TIERS.map((tier) => {
-            const tierDefaults = getDefaultTierAdmirals(sideFaction, slotIdx);
-            const pickedId = slot.tierAdmirals?.[tier] ?? tierDefaults[tier];
-            const adm = findPortrait(sideFaction, pickedId);
-            return (
-              <button
-                key={tier}
-                type="button"
-                data-testid={`skirmish-tier-${side}-${slotIdx}-${tier}`}
-                title={`${ROLE_LABELS[tier]}: ${adm.name} — deploys Command Ship`}
-                onClick={() => {
-                  audio.playUiClick(620);
-                  setPickerRole(tier);
-                  setPickerTarget({ side, index: slotIdx, faction: sideFaction, tierRole: tier });
-                }}
-                className={`group flex items-center gap-1 border ${borderTone} bg-[#080e1a] hover:border-white cursor-pointer transition-colors min-w-0 ${
-                  isThreeWay ? 'px-1 py-1 flex-col text-center' : 'px-1.5 py-1 shrink-0'
-                }`}
-              >
-                <img
-                  src={adm.src}
-                  alt={adm.name}
-                  className={`${isThreeWay ? 'w-5 h-5' : 'w-6 h-6'} object-cover object-top border border-slate-700 shrink-0`}
-                  decoding="async"
-                  draggable={false}
-                />
-                <div className={`${isThreeWay ? 'text-center w-full' : 'text-left'} leading-none min-w-0`}>
-                  <div className="text-[7px] font-mono-hud uppercase tracking-wider text-slate-400 truncate">
-                    {tier === 'gov' ? 'Council' : tier === 'soldier' ? 'Infantry' : tier === 'pilot' ? 'Pilot' : tier === 'admin' ? 'Admin' : 'Cmd'}
-                  </div>
-                  <div className={`text-[9px] text-slate-100 font-medium truncate ${isThreeWay ? 'max-w-full' : 'max-w-[66px]'}`}>
-                    {adm.name.split(' ')[0]}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Rival Faction Switcher inside Enemy Column */}
-        {isEnemyCol && (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-slate-800/80 bg-[#050911] flex-wrap">
-            <span className="text-[9px] font-mono-hud uppercase tracking-[0.16em] text-slate-500 mr-1">
-              {isThreeWay ? 'Rival 1' : 'Rival'}
-            </span>
-            {(['thanaric', 'xyntaria', 'vanati', 'dronos'] as FactionId[]).map((fid) => {
-              const ft = getFactionTheme(fid);
-              const isSelectedEnemy = sideFaction === fid;
-              const isPlayerFac = fid === playerFaction;
-              return (
-                <button
-                  key={fid}
-                  type="button"
-                  disabled={isPlayerFac}
-                  data-testid={`skirmish-enemy-faction-${fid}`}
-                  onClick={() => {
-                    audio.playUiClick(ft.toneHz);
-                    onConfigChange(resizeMultiSkirmishConfig(config, 1, playerFaction, fid, isThreeWay));
-                  }}
-                  className={`px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider border cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${
-                    isSelectedEnemy ? ft.activeBtn : 'hud-btn text-slate-400'
+              {teamTag && (
+                <span
+                  className={`text-[9px] font-mono-hud uppercase tracking-wider px-1.5 py-0.5 border ${
+                    teamTag === 'Alliance A'
+                      ? 'bg-sky-950/70 border-sky-400/50 text-sky-200'
+                      : 'bg-rose-950/70 border-rose-400/50 text-rose-200'
                   }`}
                 >
-                  {FACTIONS[fid].shortName}
-                </button>
-              );
-            })}
+                  {teamTag}
+                </span>
+              )}
+            </div>
+            <div className="text-[13px] font-bold text-slate-50 truncate mt-0.5">
+              {FACTIONS[fac].name}
+            </div>
           </div>
-        )}
-
-        {/* Third Faction indicator in 1v1v1 mode */}
-        {isThirdCol && (
-          <div className="flex items-center justify-between gap-1.5 px-3 py-1.5 border-b border-slate-800/80 bg-[#050911]">
-            <span className="text-[9px] font-mono-hud uppercase tracking-[0.16em] text-slate-400">
-              Rival 2 · Tri-Power Free-For-All
-            </span>
-            <span className={`px-2 py-0.5 text-[9px] font-mono-hud uppercase tracking-wider border ${theme.badgeBg}`}>
-              Hostile to All
-            </span>
+          <div className="text-right font-mono-hud shrink-0">
+            <div className={`text-base font-bold leading-none ${theme.accentText}`}>{totals.totalShips}</div>
+            <div className="text-[9.5px] text-slate-400 mt-0.5">{totals.totalCost.toLocaleString()} cr</div>
           </div>
-        )}
+        </div>
 
-        {/* Presets Bar */}
-        <div className="flex items-center gap-1.5 px-3 py-2 border-b border-slate-800/80 bg-[#060a12]/90 flex-wrap">
-          <span className="text-[9px] font-mono-hud uppercase tracking-[0.16em] text-slate-500 mr-1">
-            Preset
-          </span>
-          {(
-            [
-              ['balanced', 'Balanced'],
-              ['capital_duel', 'Capitals'],
-              ['swarm', 'Swarm'],
-              ['artillery', 'Siege'],
-              ['spec_ops', 'Spec-Ops'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
+        {/* Two Plain-English Dropdowns: Faction & Fleet Style */}
+        <div className="grid grid-cols-2 gap-2 px-3 py-2 border-b border-slate-800/80 bg-[#050911]">
+          <label className="flex flex-col gap-1">
+            <span className="text-[9.5px] uppercase tracking-wider text-slate-400 font-semibold leading-none">
+              Faction
+            </span>
+            <select
+              aria-label={`${title} faction`}
+              data-testid={`skirmish-faction-select-${key}`}
+              value={fac}
+              onChange={(e) => handleFactionChange(key, e.target.value as FactionId)}
+              className="w-full px-1.5 py-1 text-[11.5px] bg-[#080f1d] border border-slate-700 text-slate-100 focus:outline-none focus:border-sky-400 cursor-pointer"
+            >
+              {ALL_FACTIONS.map((fid) => (
+                <option key={fid} value={fid} disabled={takenByOthers.has(fid)}>
+                  {FACTIONS[fid].name}{takenByOthers.has(fid) ? ' (In Use)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[9.5px] uppercase tracking-wider text-slate-400 font-semibold leading-none">
+              Fleet Style
+            </span>
+            <select
+              aria-label={`${title} fleet style`}
+              data-testid={`skirmish-preset-select-${key}`}
+              value={slot.preset}
+              onChange={(e) => {
                 audio.playUiClick();
-                applyPreset(side, slotIdx, id);
+                applyPreset(key, e.target.value as SkirmishPresetId);
               }}
-              className={`px-2 py-1 text-[10px] uppercase tracking-wider border cursor-pointer ${
-                slot.preset === id
-                  ? 'border-sky-400/70 bg-sky-950/50 text-sky-100'
-                  : 'hud-btn'
-              }`}
+              className="w-full px-1.5 py-1 text-[11.5px] bg-[#080f1d] border border-slate-700 text-slate-100 focus:outline-none focus:border-sky-400 cursor-pointer"
             >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => {
-              audio.playUiClick(360);
-              applyPreset(side, slotIdx, 'clear');
-            }}
-            className="ml-auto px-2 py-1 text-[10px] uppercase tracking-wider flex items-center gap-1 border border-slate-700/70 text-slate-400 hover:text-red-300 hover:border-red-500/60 cursor-pointer"
-          >
-            <Trash2 className="w-3 h-3" />
-            Clear
-          </button>
+              {PRESET_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
-        {/* Roster vs Text-Only Name Picker Tabs */}
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800/90 bg-[#050911]">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              data-testid={`skirmish-tab-roster-${side}`}
-              onClick={() => {
-                audio.playUiClick(580);
-                setColumnTab((prev) => ({ ...prev, [side]: 'roster' }));
-              }}
-              className={`px-2.5 py-1 text-[10px] font-mono-hud uppercase tracking-wider border cursor-pointer transition-colors ${
-                activeTab === 'roster'
-                  ? theme.activeTab
-                  : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Loadout ({selectedRoster.length}/{MAX_LOADOUT_TYPES})
-            </button>
-            <button
-              type="button"
-              data-testid={`skirmish-tab-pick-${side}`}
-              onClick={() => {
-                audio.playUiClick(640);
-                setColumnTab((prev) => ({ ...prev, [side]: 'pick' }));
-              }}
-              className={`flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono-hud uppercase tracking-wider border cursor-pointer transition-colors ${
-                activeTab === 'pick'
-                  ? theme.activeTab
-                  : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <ListPlus className="w-3 h-3" />
-              Add Ships ({roster.length})
-            </button>
+        {/* Scrollable Ship List */}
+        <div className="flex-1 min-h-0 overflow-y-auto hud-scroll">
+          <div className="px-3 py-1.5 border-b border-slate-800/70 flex items-center justify-between bg-[#060b14]/90 sticky top-0 z-10">
+            <span className="text-[9.5px] uppercase tracking-wider font-semibold text-slate-200">
+              In Fleet ({activeShips.length}/{MAX_LOADOUT_TYPES})
+            </span>
+            <span className="text-[9.5px] text-slate-500">0 removes</span>
           </div>
-          {activeTab === 'pick' && (
-            <button
-              type="button"
-              onClick={() => {
-                audio.playUiClick(620);
-                setColumnTab((prev) => ({ ...prev, [side]: 'roster' }));
-              }}
-              className={`text-[10px] font-mono-hud uppercase tracking-wider px-2 py-0.5 border cursor-pointer ${theme.doneBtn}`}
-            >
-              Done
-            </button>
-          )}
-        </div>
 
-        {activeTab === 'roster' ? (
-          /* Main Roster Tab: Renders 3D models ONLY for ships currently chosen in this slot */
-          <div
-            data-testid={`skirmish-roster-list-${side}`}
-            className="flex-1 min-h-0 overflow-y-auto hud-scroll divide-y divide-slate-800/65"
-          >
-            {selectedRoster.length === 0 ? (
-              <div className="h-full min-h-[180px] flex flex-col items-center justify-center gap-3 px-6 text-center text-slate-400">
-                <div className="text-xs uppercase tracking-wider text-slate-300 font-semibold">
-                  No ships assigned to {slot.label}
-                </div>
-                <p className="text-[11px] text-slate-500 max-w-xs">
-                  Pick ships by name first — their 3D models will appear here once added to your roster.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audio.playUiClick(640);
-                    setColumnTab((prev) => ({ ...prev, [side]: 'pick' }));
-                  }}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider border cursor-pointer ${theme.emptyBtn}`}
-                >
-                  <ListPlus className="w-3.5 h-3.5" />
-                  Select Ships by Name
-                </button>
-              </div>
-            ) : (
-              selectedRoster.map((unit) => {
+          {activeShips.length === 0 ? (
+            <div className="px-3 py-5 text-center text-[11px] text-slate-400 border-b border-slate-800/60">
+              No ships yet. Pick a <span className="text-slate-200 font-semibold">Fleet Style</span> or add ships below.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-800/65 border-b border-slate-800">
+              {activeShips.map((unit) => {
                 const count = counts[unit.id] ?? 0;
-                const uniqueWeapons = Array.from(new Set(unit.hardpoints.map((h) => h.weaponId))).slice(0, 3);
+                const ehp = unit.maxShield + unit.maxArmor + unit.maxHull;
+                const dps = computeUnitDps(unit);
                 return (
                   <div
                     key={unit.id}
-                    data-testid={`skirmish-unit-${isAllied ? 'player' : isEnemyCol ? 'enemy' : 'third'}-${unit.id}`}
-                    className={`flex items-center gap-2.5 px-3 py-1.5 transition-colors ${theme.rowBg}`}
+                    data-testid={`skirmish-unit-${key}-${unit.id}`}
+                    className={`flex items-center gap-2 px-2.5 py-1.5 ${theme.rowBg}`}
                   >
-                    <div className="bg-[#050911] border border-slate-800/90 rounded overflow-hidden shrink-0">
+                    <div className="bg-[#050911] border border-slate-800/90 overflow-hidden shrink-0 hidden sm:block">
                       <Ship3DThumbnail unit={unit} />
                     </div>
-
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`text-[9px] font-mono-hud px-1 py-0.5 border border-slate-700/80 text-slate-300 shrink-0 ${
-                            unit.shipClass === 'capital' ? 'border-amber-400/50 text-amber-200' : ''
-                          }`}
-                        >
-                          {CLASS_LABEL[unit.shipClass]}
-                        </span>
-                        <span className="text-[12px] font-semibold text-slate-100 truncate">
-                          {unit.name}
-                        </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <ShipClassDecal unit={unit} size={13} />
+                        <span className="text-[11.5px] font-semibold text-slate-100 truncate">{unit.name}</span>
                       </div>
-                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="text-[10px] font-mono-hud text-slate-400">
-                          {unit.cost} cr · {unit.fleetSupply} sup
-                        </span>
-                        <span className="text-[9px] font-mono-hud text-slate-500">
-                          {unit.maxShield + unit.maxArmor + unit.maxHull} EHP · {computeUnitDps(unit)} DPS · {unit.speed} SPD
-                        </span>
-                        {uniqueWeapons.map((wid) => {
-                          const w = WEAPONS[wid];
-                          if (!w) return null;
-                          const tag = getWeaponTag(w);
-                          return (
-                            <span
-                              key={wid}
-                              className={`text-[8px] font-mono-hud px-1 border ${tag.className}`}
-                            >
-                              {tag.label}
-                            </span>
-                          );
-                        })}
+                      <div className="text-[9.5px] text-slate-400 font-mono-hud truncate">
+                        {CLASS_NAMES[unit.shipClass]} · {unit.cost} cr · {ehp} HP · {dps} DPS
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        aria-label={`Remove ${unit.name}`}
-                        onClick={() => {
-                          audio.playUiClick(460);
-                          updateUnitCount(side, slotIdx, unit.id, -1);
-                        }}
-                        className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center border border-slate-700 bg-slate-900/90 text-slate-200 hover:border-slate-400 cursor-pointer"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className={`w-6 text-center text-xs font-mono-hud font-bold ${accentText}`}>
-                        {count}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Add ${unit.name}`}
-                        disabled={count >= MAX_COUNT_PER_UNIT}
-                        onClick={() => {
-                          audio.playUiClick(680);
-                          updateUnitCount(side, slotIdx, unit.id, 1);
-                        }}
-                        className={`w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center border cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${theme.plusBtn}`}
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Clear ${unit.name} from roster`}
-                        onClick={() => {
-                          audio.playUiClick(360);
-                          updateUnitCount(side, slotIdx, unit.id, -count);
-                        }}
-                        className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center border border-slate-800 bg-slate-950/70 text-slate-500 hover:text-red-300 hover:border-red-500/50 cursor-pointer ml-0.5"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
+                    <select
+                      aria-label={`Quantity of ${unit.name}`}
+                      value={count}
+                      onChange={(e) => {
+                        audio.playUiClick(620);
+                        setUnitCount(key, unit.id, Number(e.target.value));
+                      }}
+                      className={`w-[74px] px-1.5 py-1 text-[11px] font-mono-hud font-bold bg-[#050911] border border-slate-600 focus:outline-none focus:border-sky-400 cursor-pointer shrink-0 ${theme.accentText}`}
+                    >
+                      {Array.from({ length: MAX_COUNT_PER_UNIT + 1 }).map((_, n) => (
+                        <option key={n} value={n}>
+                          {n === 0 ? 'Remove' : `×${n}`}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 );
-              })
-            )}
-          </div>
-        ) : (
-          /* Text-Only Name Picker Tab: ZERO 3D models rendered here */
-          <div
-            data-testid={`skirmish-name-picker-${side}`}
-            className="flex-1 min-h-0 flex flex-col overflow-hidden"
-          >
-            <div className="px-3 py-2 border-b border-slate-800/75 bg-[#060b14] space-y-1.5 shrink-0">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={shipSearch[side]}
-                  onChange={(e) => setShipSearch((prev) => ({ ...prev, [side]: e.target.value }))}
-                  placeholder={`Search ${FACTIONS[sideFaction].shortName} ship names...`}
-                  className="w-full pl-8 pr-7 py-1.5 bg-[#04070e] border border-slate-700/80 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
-                />
-                {shipSearch[side] && (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    onClick={() => setShipSearch((prev) => ({ ...prev, [side]: '' }))}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center gap-1 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setClassFilter((prev) => ({ ...prev, [side]: 'all' }))}
-                  className={`px-1.5 py-0.5 text-[9px] font-mono-hud uppercase border cursor-pointer ${
-                    activeClass === 'all'
-                      ? theme.activeBtn
-                      : 'border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  All
-                </button>
-                {availableClasses.map((cls) => (
-                  <button
-                    key={cls}
-                    type="button"
-                    onClick={() => setClassFilter((prev) => ({ ...prev, [side]: cls }))}
-                    className={`px-1.5 py-0.5 text-[9px] font-mono-hud uppercase border cursor-pointer ${
-                      activeClass === cls
-                        ? theme.activeBtn
-                        : 'border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {CLASS_LABEL[cls]}
-                  </button>
-                ))}
-              </div>
+              })}
             </div>
+          )}
 
-            <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-2">
-              {filteredNames.length === 0 ? (
-                <div className="text-center text-xs text-slate-500 py-8">
-                  No ships match "{shipSearch[side]}".
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {filteredNames.map((unit) => {
-                    const count = counts[unit.id] ?? 0;
-                    const maxed = count >= MAX_COUNT_PER_UNIT;
-                    const loadoutFull = count === 0 && selectedRoster.length >= MAX_LOADOUT_TYPES;
-                    return (
-                      <div
-                        key={unit.id}
-                        className={`flex items-center justify-between gap-2 px-2.5 py-2 border transition-colors ${
-                          count > 0
-                            ? theme.pickRowActive
-                            : loadoutFull
-                              ? 'border-slate-800/50 bg-[#04070d]/70 opacity-50'
-                              : 'border-slate-800/80 bg-[#060b14]/90 hover:border-slate-600'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          disabled={maxed || loadoutFull}
-                          title={loadoutFull ? `Loadout full (${MAX_LOADOUT_TYPES}/${MAX_LOADOUT_TYPES} ship classes). Remove a class first.` : `Add ${unit.name} (${unit.cost} cr)`}
-                          data-testid={`skirmish-pick-name-${isAllied ? 'player' : isEnemyCol ? 'enemy' : 'third'}-${unit.id}`}
-                          onClick={() => {
-                            audio.playUiClick(680);
-                            updateUnitCount(side, slotIdx, unit.id, 1);
-                          }}
-                          className="min-w-0 flex-1 flex items-center gap-2 text-left cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <span
-                            className={`text-[8px] font-mono-hud px-1 py-0.5 border shrink-0 ${
-                              unit.shipClass === 'capital'
-                                ? 'border-amber-400/50 text-amber-200'
-                                : 'border-slate-700 text-slate-400'
-                            }`}
-                          >
-                            {CLASS_LABEL[unit.shipClass]}
-                          </span>
-                          <span className="text-[12px] font-medium text-slate-100 truncate">
-                            {unit.name}
-                          </span>
-                        </button>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {count > 0 ? (
-                            <>
-                              <button
-                                type="button"
-                                aria-label={`Remove one ${unit.name}`}
-                                onClick={() => {
-                                  audio.playUiClick(460);
-                                  updateUnitCount(side, slotIdx, unit.id, -1);
-                                }}
-                                className="w-5 h-5 flex items-center justify-center border border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-400 cursor-pointer"
-                              >
-                                <Minus className="w-2.5 h-2.5" />
-                              </button>
-                              <span className={`inline-flex items-center gap-0.5 text-[10px] font-mono-hud font-bold min-w-[24px] justify-center ${accentText}`}>
-                                <Check className="w-2.5 h-2.5" />
-                                {count}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="text-[10px] font-mono-hud text-slate-500">
-                              {unit.cost} cr
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+          {/* Add More Ships Section */}
+          <div className="px-3 py-1.5 border-b border-slate-800/70 bg-[#050911] space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[9.5px] uppercase tracking-wider font-semibold text-slate-300">
+                Add Ships
+              </span>
+              {loadoutFull && (
+                <span className="text-[9.5px] text-amber-300">Full ({MAX_LOADOUT_TYPES})</span>
               )}
             </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="text"
+                value={searchQuery[key]}
+                onChange={(e) => setSearchQuery((prev) => ({ ...prev, [key]: e.target.value }))}
+                placeholder="Search..."
+                aria-label={`Search ${title} ships`}
+                className="w-full px-1.5 py-1 text-[10.5px] bg-[#080f1d] border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+              />
+              <select
+                aria-label={`Filter ${title} ship class`}
+                value={clsFilter}
+                onChange={(e) =>
+                  setClassFilter((prev) => ({ ...prev, [key]: e.target.value as 'all' | ShipClass }))
+                }
+                className="w-full px-1.5 py-1 text-[10.5px] bg-[#080f1d] border border-slate-700 text-slate-200 focus:outline-none focus:border-sky-400 cursor-pointer"
+              >
+                <option value="all">All Classes</option>
+                {availableClasses.map((cls) => (
+                  <option key={cls} value={cls}>
+                    {CLASS_NAMES[cls]}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        )}
 
-        {/* Column Footer Summary */}
-        <div
-          className="flex items-center justify-between px-3.5 py-2 border-t border-slate-800/90 bg-[#050911]/95 text-[10px] font-mono-hud"
-          title={`Slot starting fleet: ${slotTotals.totalShips} ships (${slotTotals.capitalShips} capitals), ${slotTotals.totalCost.toLocaleString()} cr`}
-        >
-          <div className="text-slate-400">
-            Deck <span className={selectedRoster.length >= MAX_LOADOUT_TYPES ? 'text-amber-300 font-bold' : 'text-slate-100 font-semibold'}>{selectedRoster.length}/{MAX_LOADOUT_TYPES}</span> · Team{' '}
-            <span className="text-slate-100 font-semibold">{teamTotals.totalShips} ships</span>
+          <div className="divide-y divide-slate-800/50">
+            {availableShips.length === 0 ? (
+              <div className="px-3 py-3 text-center text-[10.5px] text-slate-500">
+                No matching ships.
+              </div>
+            ) : (
+              availableShips.map((unit) => (
+                <div
+                  key={unit.id}
+                  className="flex items-center justify-between gap-2 px-3 py-1 bg-[#060a12]/70 hover:bg-slate-900/60"
+                >
+                  <div className="w-7 h-7 bg-[#050911] border border-slate-800/90 flex items-center justify-center shrink-0">
+                    <ShipClassDecal unit={unit} size={18} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-slate-200 truncate">{unit.name}</div>
+                    <div className="text-[9.5px] text-slate-500 font-mono-hud truncate">
+                      {CLASS_NAMES[unit.shipClass]} · {unit.cost} cr
+                    </div>
+                  </div>
+                  <select
+                    aria-label={`Add ${unit.name}`}
+                    disabled={loadoutFull}
+                    value={0}
+                    onChange={(e) => {
+                      audio.playUiClick(680);
+                      setUnitCount(key, unit.id, Number(e.target.value));
+                    }}
+                    className="px-1.5 py-0.5 text-[10.5px] font-mono-hud bg-[#080f1d] border border-slate-700 text-slate-300 focus:outline-none focus:border-sky-400 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0"
+                  >
+                    <option value={0}>Add…</option>
+                    {Array.from({ length: MAX_COUNT_PER_UNIT }).map((_, idx) => (
+                      <option key={idx + 1} value={idx + 1}>
+                        ×{idx + 1}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))
+            )}
           </div>
-          <div className={`font-semibold ${accentText}`}>Start {teamTotals.totalCost.toLocaleString()} cr</div>
         </div>
       </section>
     );
   };
 
+  const playerTheme = getFactionTheme(playerFaction);
+  const gridColsClass =
+    isFourWay || isTwoVTwo
+      ? 'lg:grid-cols-2 xl:grid-cols-4 max-w-[1760px]'
+      : isThreeWay
+        ? 'lg:grid-cols-3 max-w-[1680px]'
+        : 'lg:grid-cols-2 max-w-[1440px]';
+
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-[#05080f]/95 text-slate-100 p-2.5 sm:p-4 md:p-5 overflow-y-auto lg:overflow-hidden hud-scroll">
-      {/* Subtle atmosphere */}
+    <div className="fixed inset-0 z-30 flex flex-col bg-[#05080f]/97 text-slate-100 p-3 sm:p-4 overflow-y-auto lg:overflow-hidden hud-scroll">
+      {/* Subtle faction ambiance */}
       <div
         className="pointer-events-none absolute inset-0"
         style={{
-          background: isThreeWay
-            ? `radial-gradient(circle at 15% 55%, ${playerTheme.radialRgb}, transparent 40%), radial-gradient(circle at 50% 25%, ${thirdTheme.radialRgb}, transparent 42%), radial-gradient(circle at 85% 55%, ${enemyTheme.radialRgb}, transparent 40%)`
-            : `radial-gradient(circle at 18% 50%, ${playerTheme.radialRgb}, transparent 44%), radial-gradient(circle at 82% 50%, ${enemyTheme.radialRgb}, transparent 44%)`,
+          background: activeSlots
+            .map((s, idx) => {
+              const xPct = activeSlots.length === 2 ? (idx === 0 ? 18 : 82) : 12 + idx * 25;
+              const yPct = idx % 2 === 0 ? 45 : 60;
+              return `radial-gradient(circle at ${xPct}% ${yPct}%, ${getFactionTheme(s.faction).radialRgb}, transparent 42%)`;
+            })
+            .join(', '),
         }}
       />
 
-      {/* Top Header Bar */}
-      <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-800/90">
+      {/* Top Bar: Button #1 (Back) + 4 Clear Dropdown Settings */}
+      <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 pb-2.5 mb-2.5 border-b border-slate-800/90 w-full mx-auto max-w-[1760px]">
         <div className="flex items-center gap-3">
           <button
             type="button"
+            data-testid="skirmish-back-btn"
             onClick={() => {
               audio.playUiClick();
               onBack();
@@ -972,347 +845,191 @@ export function SkirmishSetupView({
             Back
           </button>
           <div>
-            <div className="text-[10px] font-mono-hud uppercase tracking-[0.22em] text-slate-400">
-              Custom Naval Engagement · On-Demand 3D Roster
-            </div>
-            <h2 className="text-xl md:text-2xl font-bold uppercase tracking-[0.08em] text-slate-50 leading-none">
-              Skirmish Mode
+            <h2 className="text-lg md:text-xl font-bold uppercase tracking-[0.08em] text-slate-50 leading-none">
+              Skirmish Setup
             </h2>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {isTwoVTwo
+                ? 'All 4 distinct factions clash in a 2v2 alliance battle.'
+                : isFourWay
+                  ? 'All 4 distinct factions fight free-for-all across 4 zones.'
+                  : 'Pick factions, fleet styles, and ship counts — then launch.'}
+            </p>
           </div>
         </div>
 
-        {/* Faction + AI */}
-        <div className="flex flex-wrap items-center gap-2.5">
-
-          <div className="flex items-center gap-1">
-            {(['thanaric', 'xyntaria', 'vanati', 'dronos'] as FactionId[]).map((fid) => {
-              const ft = getFactionTheme(fid);
-              return (
-                <button
-                  key={fid}
-                  type="button"
-                  data-testid={`skirmish-faction-${fid}`}
-                  onClick={() => {
-                    audio.playUiClick(ft.toneHz);
-                    onPlayerFactionChange(fid);
-                  }}
-                  className={`px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider border cursor-pointer transition-colors ${
-                    playerFaction === fid ? ft.activeBtn : 'hud-btn text-slate-400'
-                  }`}
-                >
-                  {FACTIONS[fid].shortName}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-1" title="Skirmish format: 1v1 duel or 1v1v1 tri-power free-for-all">
-            <button
-              type="button"
-              data-testid="skirmish-mode-1v1"
-              onClick={() => {
-                audio.playUiClick(600);
-                setAllySlotIdx(0);
-                setEnemySlotIdx(0);
-                onConfigChange(resizeMultiSkirmishConfig(config, 1, playerFaction, enemyFaction, false));
+        <div className="grid grid-cols-2 sm:flex sm:items-end gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold leading-none">Match</span>
+            <select
+              aria-label="Match format"
+              data-testid="skirmish-format-select"
+              value={mode}
+              onChange={(e) => {
+                const nextMode = e.target.value as SkirmishMode;
+                audio.playUiClick(nextMode === '1v1v1v1' ? 700 : nextMode === '2v2' ? 660 : nextMode === '1v1v1' ? 640 : 600);
+                onConfigChange(
+                  resizeMultiSkirmishConfig(
+                    config,
+                    nextMode === '2v2' ? 2 : 1,
+                    playerFaction,
+                    enemy0Faction,
+                    undefined,
+                    nextMode,
+                  ),
+                );
               }}
-              className={`px-2.5 py-1 text-[10px] font-mono-hud uppercase border cursor-pointer transition-colors ${
-                !isThreeWay
-                  ? 'bg-sky-500/25 border-sky-400 text-sky-100 font-bold'
-                  : 'hud-btn text-slate-400'
-              }`}
+              className="w-full sm:w-[196px] px-2.5 py-1.5 text-xs bg-[#080f1d] border border-slate-700 text-slate-100 focus:outline-none focus:border-sky-400 cursor-pointer"
             >
-              1v1
-            </button>
-            <button
-              type="button"
-              data-testid="skirmish-mode-1v1v1"
-              onClick={() => {
-                audio.playUiClick(660);
-                setAllySlotIdx(0);
-                setEnemySlotIdx(0);
-                onConfigChange(resizeMultiSkirmishConfig(config, 1, playerFaction, enemyFaction, true));
-              }}
-              className={`px-2.5 py-1 text-[10px] font-mono-hud uppercase border cursor-pointer transition-colors ${
-                isThreeWay
-                  ? 'bg-amber-500/25 border-amber-400 text-amber-100 font-bold'
-                  : 'hud-btn text-slate-400'
-              }`}
-            >
-              1v1v1
-            </button>
-          </div>
+              <option value="1v1">1v1 Duel</option>
+              <option value="2v2">2v2 Alliance (4 Factions)</option>
+              <option value="1v1v1">1v1v1 Free-For-All</option>
+              <option value="1v1v1v1">1v1v1v1 Free-For-All</option>
+            </select>
+          </label>
 
-          <div className="flex items-center gap-1">
-            {(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => {
-                  audio.playUiClick();
-                  onDifficultyChange(d);
-                }}
-                className={`px-2 py-1 text-[10px] uppercase tracking-wider border cursor-pointer ${
-                  difficulty === d
-                    ? 'bg-slate-200 text-slate-950 border-white font-semibold'
-                    : 'hud-btn text-slate-300'
-                }`}
-              >
-                {d}
-              </button>
-            ))}
-          </div>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold leading-none">AI Level</span>
+            <select
+              aria-label="AI difficulty"
+              data-testid="skirmish-difficulty-select"
+              value={difficulty}
+              onChange={(e) => {
+                audio.playUiClick();
+                onDifficultyChange(e.target.value as Difficulty);
+              }}
+              className="w-full sm:w-[112px] px-2.5 py-1.5 text-xs bg-[#080f1d] border border-slate-700 text-slate-100 focus:outline-none focus:border-sky-400 cursor-pointer"
+            >
+              <option value="easy">Easy</option>
+              <option value="normal">Normal</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold leading-none">Reinforcements</span>
+            <select
+              aria-label="Starting reinforcement credits"
+              data-testid="skirmish-credits-select"
+              value={config.startingCredits ?? DEFAULT_SKIRMISH_CREDITS}
+              onChange={(e) => {
+                audio.playUiClick();
+                onConfigChange({ ...config, startingCredits: Number(e.target.value) });
+              }}
+              className="w-full sm:w-[116px] px-2.5 py-1.5 text-xs font-mono-hud bg-[#080f1d] border border-slate-700 text-amber-200 focus:outline-none focus:border-sky-400 cursor-pointer"
+            >
+              {SKIRMISH_CREDIT_OPTIONS.map((cr) => (
+                <option key={cr} value={cr}>
+                  {cr.toLocaleString()} Cr
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold leading-none">Capture Zones</span>
+            <select
+              aria-label="Capture zones mode"
+              data-testid="skirmish-zones-select"
+              value={(config.captureZonesEnabled ?? true) ? 'on' : 'off'}
+              onChange={(e) => {
+                audio.playUiClick();
+                onConfigChange({ ...config, captureZonesEnabled: e.target.value === 'on' });
+              }}
+              className="w-full sm:w-[144px] px-2.5 py-1.5 text-xs bg-[#080f1d] border border-slate-700 text-emerald-200 focus:outline-none focus:border-sky-400 cursor-pointer"
+            >
+              <option value="on">{isFourWay ? 'On (4 Zones)' : 'On (3 Zones)'}</option>
+              <option value="off">Off (Fleet Battle)</option>
+            </select>
+          </label>
         </div>
       </header>
 
-      {/* Fleet Builder Grid (2 columns for 1v1, 3 columns for 1v1v1) */}
-      <main
-        className={`relative z-10 flex-1 lg:min-h-0 grid grid-cols-1 gap-3.5 w-full mx-auto ${
-          isThreeWay ? 'lg:grid-cols-3 max-w-[1680px]' : 'lg:grid-cols-2 max-w-[1440px]'
-        }`}
-      >
-        {renderColumn('allies', safeAllyIdx, setAllySlotIdx)}
-        {renderColumn('enemies', safeEnemyIdx, setEnemySlotIdx)}
-        {isThreeWay && renderColumn('third', 0, () => {})}
+      {/* Fleet Columns */}
+      <main className={`relative z-10 flex-1 lg:min-h-0 grid grid-cols-1 gap-3 w-full mx-auto ${gridColsClass}`}>
+        {activeSlots.map((item) => renderFleetCard(item))}
       </main>
 
-      {/* Bottom Balance Bar & Launch CTA */}
-      <footer
-        className={`relative z-10 mt-3 pt-3 border-t border-slate-800/90 flex flex-wrap items-center justify-between gap-3 sm:gap-4 w-full mx-auto ${
-          isThreeWay ? 'max-w-[1680px]' : 'max-w-[1440px]'
-        }`}
-      >
-        <div className="flex-1 min-w-[200px]">
-          <div className="flex flex-wrap justify-between gap-x-2 text-[10px] font-mono-hud uppercase tracking-wider mb-1">
-            <span className={playerTheme.accentText}>
-              {FACTIONS[playerFaction].shortName} ({allyCombinedTotals.totalShips}) · {playerSharePct}%
-            </span>
-            {isThreeWay && (
-              <span className={thirdTheme.accentText}>
-                {FACTIONS[thirdFaction].shortName} ({thirdTotals.totalShips}) · {thirdSharePct}%
-              </span>
-            )}
-            <span className={enemyTheme.accentText}>
-              {FACTIONS[enemyFaction].shortName} ({enemyCombinedTotals.totalShips}) · {enemySharePct}%
-            </span>
-          </div>
-          <div className="h-2 w-full bg-slate-900 border border-slate-700/80 flex overflow-hidden" data-testid="skirmish-power-bar">
-            <div
-              className={`h-full transition-all duration-300 bg-gradient-to-r ${playerTheme.barFrom}`}
-              style={{ width: `${playerSharePct}%` }}
-            />
-            {isThreeWay && (
-              <div
-                className={`h-full transition-all duration-300 bg-gradient-to-r ${thirdTheme.barFrom}`}
-                style={{ width: `${thirdSharePct}%` }}
-              />
-            )}
-            <div
-              className={`h-full transition-all duration-300 bg-gradient-to-l ${enemyTheme.barTo}`}
-              style={{ width: `${enemySharePct}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Reinforcement Credits + Capture Zones toggle */}
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <div className="flex items-center gap-1 flex-wrap" title="Starting reinforcement credits for summoning ships from your 10-ship loadout during battle">
-            <span className="text-[9px] font-mono-hud uppercase tracking-wider text-slate-400 mr-0.5">Reserve Cr</span>
-            {SKIRMISH_CREDIT_OPTIONS.map((cr) => {
-              const cur = config.startingCredits ?? DEFAULT_SKIRMISH_CREDITS;
+      {/* Bottom Bar: Balance Meter + Buttons #2 (Balance), #3 (Randomize), #4 (Reset), #5 (Launch Battle) */}
+      <footer className="relative z-10 mt-2.5 pt-2.5 border-t border-slate-800/90 flex flex-wrap items-center justify-between gap-3 w-full mx-auto max-w-[1760px]">
+        <div className="flex-1 min-w-[220px]">
+          <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-[10.5px] font-mono-hud uppercase tracking-wider mb-1">
+            {activeSlots.map((s) => {
+              const t = slotTotals[s.key];
+              const pct = Math.round((t.threatScore / totalPower) * 100);
               return (
-                <button
-                  key={cr}
-                  type="button"
-                  onClick={() => {
-                    audio.playUiClick();
-                    onConfigChange({ ...config, startingCredits: cr });
-                  }}
-                  className={`px-2 py-1 text-[10px] font-mono-hud border cursor-pointer ${
-                    cur === cr
-                      ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-bold'
-                      : 'hud-btn text-slate-300'
-                  }`}
-                >
-                  {cr}
-                </button>
+                <span key={s.key} className={getFactionTheme(s.faction).accentText}>
+                  {s.teamTag ? `[${s.teamTag === 'Alliance A' ? 'A' : 'B'}] ` : ''}
+                  {FACTIONS[s.faction].shortName} ({t.totalShips}) · {pct}%
+                </span>
               );
             })}
           </div>
-          <button
-            type="button"
-            data-testid="skirmish-capture-zones-toggle"
-            onClick={() => {
-              audio.playUiClick();
-              onConfigChange({ ...config, captureZonesEnabled: !(config.captureZonesEnabled ?? true) });
-            }}
-            className={`px-2.5 py-1 text-[10px] font-mono-hud uppercase tracking-wider border cursor-pointer ${
-              (config.captureZonesEnabled ?? true)
-                ? 'bg-emerald-950/60 border-emerald-400/70 text-emerald-200 font-semibold'
-                : 'hud-btn text-slate-400'
-            }`}
-          >
-            3 Zones: {(config.captureZonesEnabled ?? true) ? 'ON' : 'OFF'}
-          </button>
+          <div className="h-2 w-full bg-slate-900 border border-slate-700/80 flex overflow-hidden" data-testid="skirmish-power-bar">
+            {activeSlots.map((s) => {
+              const pct = Math.max(0, (slotTotals[s.key].threatScore / totalPower) * 100);
+              return (
+                <div
+                  key={s.key}
+                  className={`h-full transition-all duration-300 ${getFactionTheme(s.faction).barFill}`}
+                  style={{ width: `${pct}%` }}
+                />
+              );
+            })}
+          </div>
+          {(!canLaunch || !allFactionsDistinct) && (
+            <div className="text-[11px] text-amber-300 mt-1">
+              {!allFactionsDistinct
+                ? 'All participating factions must be distinct.'
+                : 'Each fleet needs at least 1 ship before launching.'}
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto shrink-0">
-          {!canLaunch && (
-            <span className="text-[11px] text-amber-300">Add at least 1 ship to each team</span>
-          )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => {
-              audio.playUiClick();
-              onConfigChange(resizeMultiSkirmishConfig(
-                { ...config, allies: [], enemies: [], thirdFactionSlot: undefined },
-                1,
-                playerFaction,
-                enemyFaction,
-                isThreeWay,
-              ));
-            }}
-            className="hud-btn px-3 py-2.5 text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+            data-testid="skirmish-balance-btn"
+            onClick={handleBalance}
+            className="hud-btn px-3 py-2 text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+          >
+            <Scale className="w-3.5 h-3.5" />
+            Balance
+          </button>
+          <button
+            type="button"
+            data-testid="skirmish-randomize-btn"
+            onClick={handleRandomize}
+            className="hud-btn px-3 py-2 text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+          >
+            <Shuffle className="w-3.5 h-3.5" />
+            Randomize
+          </button>
+          <button
+            type="button"
+            data-testid="skirmish-reset-btn"
+            onClick={handleReset}
+            className="hud-btn px-3 py-2 text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Reset All
+            Reset
           </button>
           <button
             type="button"
             data-testid="launch-skirmish-btn"
-            disabled={!canLaunch}
+            disabled={!canLaunch || !allFactionsDistinct}
             onClick={() => {
               audio.unlock();
               audio.playOrderConfirm();
               onLaunch();
             }}
-            className={`flex-1 sm:flex-initial justify-center px-5 sm:px-7 py-2.5 text-sm font-bold uppercase tracking-[0.12em] flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${playerTheme.primaryCta}`}
+            className={`flex-1 sm:flex-initial justify-center px-6 py-2 text-sm font-bold uppercase tracking-[0.12em] flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${playerTheme.primaryCta}`}
           >
             <Swords className="w-4 h-4" />
-            Launch Skirmish
+            Launch Battle
           </button>
         </div>
       </footer>
-
-      {/* 50-Portrait Cosmetic Commander Avatar Picker Modal */}
-      {pickerTarget && (() => {
-        const pickerTheme = getFactionTheme(pickerTarget.faction);
-        return (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setPickerTarget(null)}
-        >
-          <div
-            data-testid="skirmish-avatar-picker-modal"
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-[920px] max-h-[82vh] flex flex-col bg-[#070d18] border ${pickerTheme.modalBorder} shadow-2xl overflow-hidden anim-enter-modal`}
-          >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-              <div>
-                <div className="text-[10px] font-mono-hud uppercase tracking-[0.2em] text-slate-400">
-                  {pickerTarget.tierRole
-                    ? `${ROLE_LABELS[pickerTarget.tierRole]} Command Ship Admiral`
-                    : 'Cosmetic Commander Portrait'}
-                </div>
-                <h3 className="text-base font-bold uppercase tracking-wider text-slate-50">
-                  {FACTIONS[pickerTarget.faction].name} —{' '}
-                  {pickerTarget.tierRole
-                    ? `Select ${ROLE_LABELS[pickerTarget.tierRole]} (10 Available)`
-                    : 'Select Avatar (50 Available)'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                aria-label="Close avatar picker"
-                onClick={() => setPickerTarget(null)}
-                className="hud-btn p-1.5 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {!pickerTarget.tierRole && (
-            <div className="flex items-center gap-1.5 px-4 py-2 border-b border-slate-800/80 bg-[#050911] flex-wrap">
-              {ROLE_TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    audio.playUiClick();
-                    setPickerRole(tab.id);
-                  }}
-                  className={`px-2.5 py-1 text-[10px] font-mono-hud uppercase tracking-wider border cursor-pointer ${
-                    pickerRole === tab.id ? pickerTheme.activeBtn : 'hud-btn text-slate-400'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            )}
-
-            <div className="flex-1 min-h-0 overflow-y-auto hud-scroll p-3">
-              <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2.5">
-                {pickerPortraits.map((p) => {
-                  const targetSlot = getSideSlot(pickerTarget.side, pickerTarget.index);
-                  const selected = pickerTarget.tierRole
-                    ? (targetSlot?.tierAdmirals?.[pickerTarget.tierRole] ?? getDefaultTierAdmirals(pickerTarget.faction, pickerTarget.index)[pickerTarget.tierRole]) === p.id
-                    : targetSlot?.avatarId === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      data-testid={`pick-avatar-${p.id}`}
-                      onClick={() => {
-                        audio.playUiClick(pickerTheme.toneHz);
-                        if (pickerTarget.tierRole) {
-                          const roleKey = pickerTarget.tierRole;
-                          mutateSlot(pickerTarget.side, pickerTarget.index, (s) => ({
-                            ...s,
-                            tierAdmirals: {
-                              ...getDefaultTierAdmirals(s.faction, pickerTarget.index),
-                              ...(s.tierAdmirals ?? {}),
-                              [roleKey]: p.id,
-                            },
-                          }));
-                        } else {
-                          mutateSlot(pickerTarget.side, pickerTarget.index, (s) => ({ ...s, avatarId: p.id }));
-                        }
-                        setPickerTarget(null);
-                      }}
-                      className={`group flex flex-col shrink-0 overflow-hidden border text-left transition-colors cursor-pointer ${
-                        selected
-                          ? pickerTheme.avatarSelected
-                          : 'border-slate-800 bg-slate-950/70 hover:border-slate-500'
-                      }`}
-                    >
-                      <div className="relative aspect-[11/12] w-full shrink-0 overflow-hidden bg-slate-900">
-                        <img
-                          src={p.src}
-                          alt={p.name}
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-cover object-top"
-                          draggable={false}
-                        />
-                      </div>
-                      <div className="px-1.5 py-1.5 bg-[#050a14]">
-                        <div className="text-[10px] font-semibold text-slate-100 truncate leading-tight">
-                          {p.name}
-                        </div>
-                        <div className="text-[9px] text-slate-400 truncate leading-tight">
-                          {ROLE_LABELS[p.role]}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-        );
-      })()}
     </div>
   );
 }

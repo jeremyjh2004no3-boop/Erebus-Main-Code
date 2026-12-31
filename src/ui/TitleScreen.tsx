@@ -17,6 +17,7 @@ import { FACTIONS } from '../data/factions';
 import {
   createDefaultMultiSkirmishConfig,
   resizeMultiSkirmishConfig,
+  resolveSkirmishMode,
   type MultiSkirmishConfig,
 } from '../data/skirmishPresets';
 import { SkirmishSetupView } from './SkirmishSetupModal';
@@ -94,7 +95,7 @@ const POSTER_CAST: Record<
       name: 'President Alexander Renaud',
       title: 'Supreme Federation Leader',
     },
-    leftFlank: { src: '/assets/portraits/xyntaria/command_0.jpg', name: 'High Marshal Gorath' },
+    leftFlank: { src: '/assets/portraits/xyntaria/command_0.jpg', name: 'High Marshal Marcus Vale' },
     rightFlank: { src: '/assets/portraits/xyntaria/pilot_0.jpg', name: 'Federation Strike Pilot' },
     watermark: 'FEDERATION',
     eyebrow: 'Republic · Combined Arms',
@@ -274,18 +275,18 @@ export function TitleScreen({
         onPlayerFactionChange={(nextFac) => {
           onFactionChange(nextFac);
           setSkirmishConfig((prev) => {
+            const curMode = resolveSkirmishMode(prev);
             const curEnemy = prev.enemies[0]?.faction;
             const nextEnemy = curEnemy && curEnemy !== nextFac ? curEnemy : undefined;
-            const fresh = createDefaultMultiSkirmishConfig(nextFac, 1, undefined, undefined, nextEnemy);
-            if (!prev.isThreeWay) {
-              return { ...fresh, startingCredits: prev.startingCredits, captureZonesEnabled: prev.captureZonesEnabled };
-            }
+            const teamSize = curMode === '2v2' ? 2 : 1;
+            const fresh = createDefaultMultiSkirmishConfig(nextFac, teamSize, undefined, undefined, nextEnemy);
             return resizeMultiSkirmishConfig(
-              { ...fresh, isThreeWay: true, startingCredits: prev.startingCredits, captureZonesEnabled: prev.captureZonesEnabled },
-              1,
+              { ...fresh, startingCredits: prev.startingCredits, captureZonesEnabled: prev.captureZonesEnabled },
+              teamSize,
               nextFac,
               nextEnemy,
-              true,
+              undefined,
+              curMode,
             );
           });
         }}

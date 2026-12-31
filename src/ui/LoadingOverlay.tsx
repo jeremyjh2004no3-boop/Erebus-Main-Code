@@ -80,10 +80,11 @@ interface LoadingOverlayProps {
   visible: boolean;
   progress: number; // 0..100 real step progress
   label: string;
+  phase?: string;
   tipIndex: number;
 }
 
-export function LoadingOverlay({ visible, progress, label, tipIndex }: LoadingOverlayProps) {
+export function LoadingOverlay({ visible, progress, label, phase, tipIndex }: LoadingOverlayProps) {
   const bgLayerRef = useRef<HTMLDivElement | null>(null);
   const hazeLayerRef = useRef<HTMLDivElement | null>(null);
   const motesLayerRef = useRef<HTMLDivElement | null>(null);
@@ -281,8 +282,13 @@ export function LoadingOverlay({ visible, progress, label, tipIndex }: LoadingOv
                 {label}
               </div>
             </div>
-            <div className="text-sm font-mono-hud text-slate-200 font-semibold tabular-nums">
-              {pct}%
+            <div className="flex items-center gap-3 text-sm font-mono-hud text-slate-200 font-semibold tabular-nums">
+              {phase && (
+                <span className="text-[11px] uppercase tracking-[0.14em] text-slate-300/90 font-normal">
+                  {phase}
+                </span>
+              )}
+              <span>{pct}%</span>
             </div>
           </div>
 

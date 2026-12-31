@@ -979,69 +979,135 @@ export function MainMenuBackdrop3D() {
     const planetMesh = new THREE.Mesh(planetGeo, planetMat);
     planetGroup.add(planetMesh);
 
-    // === SMALL QUICK ORANGE WAR-FLASH PARTICLES ON PLANET SURFACE ===
-    const warCount = 240;
+    // === REALISTIC ORBITAL WAR-FLASH PARTICLES (reduced 50%: 240 -> 120) ===
+    const warCount = 120;
     const warPositions = new Float32Array(warCount * 3);
     const warSeeds = new Float32Array(warCount * 3); // x: speed, y: phase, z: baseSize
+    const warKinds = new Float32Array(warCount); // 0: crisp impact, 1: double-burst barrage, 2: sustained ember
+    // Anchor flashes into 9 realistic theater fronts along contested mid-latitude belts
+    const frontCenters: Array<{ lon: number; lat: number; spread: number }> = [];
+    for (let f = 0; f < 9; f++) {
+      frontCenters.push({
+        lon: (f / 9) * Math.PI * 2 + (Math.random() - 0.5) * 0.42,
+        lat: (Math.random() - 0.5) * 1.05,
+        spread: 0.14 + Math.random() * 0.22,
+      });
+    }
     for (let i = 0; i < warCount; i++) {
-      // Cluster flashes across contested orbital & equatorial bands
-      const u = Math.random() * Math.PI * 2;
-      const latSpread = (Math.random() - 0.5) * 1.48;
-      const r = planetRadius * 1.015;
-      warPositions[i * 3] = r * Math.cos(latSpread) * Math.cos(u);
-      warPositions[i * 3 + 1] = r * Math.sin(latSpread);
-      warPositions[i * 3 + 2] = r * Math.cos(latSpread) * Math.sin(u);
+      let lon: number;
+      let lat: number;
+      if (Math.random() < 0.8) {
+        const front = frontCenters[i % frontCenters.length];
+        const g1 = (Math.random() + Math.random() - 1.0) * front.spread;
+        const g2 = (Math.random() + Math.random() - 1.0) * front.spread * 0.72;
+        lon = front.lon + g1;
+        lat = Math.max(-1.12, Math.min(1.12, front.lat + g2));
+      } else {
+        lon = Math.random() * Math.PI * 2;
+        lat = (Math.random() - 0.5) * 1.28;
+      }
+      const r = planetRadius * 1.012;
+      warPositions[i * 3] = r * Math.cos(lat) * Math.cos(lon);
+      warPositions[i * 3 + 1] = r * Math.sin(lat);
+      warPositions[i * 3 + 2] = r * Math.cos(lat) * Math.sin(lon);
 
-      warSeeds[i * 3] = 0.55 + Math.random() * 1.05; // crisp rapid flash cadence
-      warSeeds[i * 3 + 1] = Math.random() * 100.0; // staggered start phase
-      warSeeds[i * 3 + 2] = 10.5 + Math.random() * 13.0; // crisp pinpoint flash size
+      const roll = Math.random();
+      const kind = roll < 0.55 ? 0 : roll < 0.85 ? 1 : 2;
+      warKinds[i] = kind;
+      // Slower, staggered cadences with realistic brief dark pauses between orbital detonations
+      warSeeds[i * 3] = kind === 2 ? 0.24 + Math.random() * 0.20 : 0.34 + Math.random() * 0.42;
+      warSeeds[i * 3 + 1] = Math.random() * 100.0;
+      warSeeds[i * 3 + 2] = kind === 0 ? 11.0 + Math.random() * 7.0 : kind === 1 ? 14.0 + Math.random() * 8.5 : 16.0 + Math.random() * 8.0;
     }
     const warGeo = new THREE.BufferGeometry();
     warGeo.setAttribute('position', new THREE.BufferAttribute(warPositions, 3));
     warGeo.setAttribute('aSeed', new THREE.BufferAttribute(warSeeds, 3));
+    warGeo.setAttribute('aKind', new THREE.BufferAttribute(warKinds, 1));
 
     const warMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
+        uSunDir: { value: initialSunDir.clone() },
       },
       transparent: true,
       depthWrite: false,
-      blending: THREE.NormalBlending,
+      blending: THREE.AdditiveBlending,
       vertexShader: `
         attribute vec3 aSeed;
+        attribute float aKind;
         uniform float uTime;
+        uniform vec3 uSunDir;
         varying float vFlash;
+        varying float vTemp;
         varying float vFacing;
+        varying float vNightBoost;
         void main() {
-          // Short, rapid orange impact flash envelope: sharp spike -> quick fade -> pause
           float cycle = fract(uTime * aSeed.x + aSeed.y);
-          float rise = smoothstep(0.0, 0.015, cycle);
-          float decay = exp(-cycle * 6.0);
-          float flash = rise * decay * step(cycle, 0.45);
+          float flash = 0.0;
+          float temp = 0.0;
+
+          if (aKind < 0.5) {
+            // Brief orbital flak / kinetic impact: instant white-hot spike -> amber fade
+            float rise = smoothstep(0.0, 0.018, cycle);
+            float decay = exp(-cycle * 8.5);
+            flash = rise * decay * step(cycle, 0.34);
+            temp = clamp(exp(-cycle * 6.8), 0.0, 1.0);
+          } else if (aKind < 1.5) {
+            // Double-burst heavy bombardment strike with secondary ignition
+            float b1 = smoothstep(0.0, 0.018, cycle) * exp(-cycle * 7.2) * step(cycle, 0.36);
+            float c2 = max(0.0, cycle - 0.085);
+            float b2 = smoothstep(0.0, 0.018, c2) * exp(-c2 * 8.2) * step(0.085, cycle) * step(cycle, 0.42) * 0.82;
+            flash = max(b1, b2);
+            temp = clamp(max(exp(-cycle * 5.8), exp(-c2 * 6.5) * 0.90 * step(0.085, cycle)), 0.0, 1.0);
+          } else {
+            // Sustained thermal detonation / burning firestorm ember tail
+            float rise = smoothstep(0.0, 0.03, cycle);
+            float decay = exp(-cycle * 4.4);
+            flash = rise * decay * step(cycle, 0.50) * 0.88;
+            temp = clamp(exp(-cycle * 3.8), 0.0, 1.0);
+          }
 
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vec3 N = normalize(mat3(modelMatrix) * position);
           vec3 V = normalize(cameraPosition - wp.xyz);
-          // Hide flashes on the far back side of the sphere
-          vFacing = smoothstep(-0.08, 0.16, dot(N, V));
+          // Hide flashes on far hemisphere cleanly
+          vFacing = smoothstep(-0.04, 0.18, dot(N, V));
+          // Stronger pop on the dark/terminator hemisphere while remaining clearly visible on sunlit worlds
+          float dayFactor = smoothstep(-0.14, 0.30, dot(N, normalize(uSunDir)));
+          vNightBoost = mix(1.45, 0.82, dayFactor);
           vFlash = flash;
+          vTemp = temp;
 
           vec4 mv = viewMatrix * wp;
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = aSeed.z * (0.8 + flash * 1.6) * (46.0 / max(1.0, -mv.z));
+          float expand = 0.82 + flash * (aKind > 1.5 ? 1.55 : 1.32);
+          gl_PointSize = aSeed.z * expand * (46.0 / max(1.0, -mv.z));
         }
       `,
       fragmentShader: `
         varying float vFlash;
+        varying float vTemp;
         varying float vFacing;
+        varying float vNightBoost;
         void main() {
           float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
           if (d > 1.0 || vFlash < 0.01 || vFacing < 0.01) discard;
-          float core = exp(-d * d * 8.5);
-          float halo = pow(max(0.0, 1.0 - d), 2.4);
-          vec3 col = mix(vec3(1.0, 0.24, 0.01), vec3(1.0, 0.56, 0.08), core);
-          float alpha = clamp((core * 0.98 + halo * 0.62) * vFlash * vFacing * 1.4, 0.0, 1.0);
-          gl_FragColor = vec4(col, alpha);
+          // Crisp hot core + atmospheric Mie scatter bloom
+          float core = exp(-d * d * 9.5);
+          float bloom = exp(-d * d * 2.8);
+          float scatter = pow(max(0.0, 1.0 - d), 2.2);
+
+          // Blackbody cooling ramp: white-gold ignition -> orange-amber -> deep cooling ember
+          vec3 emberCol = vec3(0.88, 0.16, 0.02);
+          vec3 amberCol = vec3(1.0, 0.56, 0.12);
+          vec3 hotCol = vec3(1.0, 0.96, 0.82);
+
+          float localTemp = clamp(vTemp * (0.48 + 0.82 * core), 0.0, 1.0);
+          vec3 col = mix(emberCol, amberCol, smoothstep(0.08, 0.48, localTemp));
+          col = mix(col, hotCol, smoothstep(0.56, 0.94, localTemp));
+
+          float intensity = (core * 1.45 + bloom * 0.65 + scatter * 0.30) * vFlash * vFacing * vNightBoost;
+          gl_FragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.0));
         }
       `,
     });
@@ -1439,6 +1505,7 @@ export function MainMenuBackdrop3D() {
       atmoMat.uniforms.uSunDir.value.copy(_sunDir);
       sunLight.position.copy(_sunDir).multiplyScalar(38);
       warMat.uniforms.uTime.value = elapsed;
+      warMat.uniforms.uSunDir.value.copy(_sunDir);
       godrayMat.uniforms.uTime.value = elapsed;
       trailMat.uniforms.uTime.value = elapsed;
 

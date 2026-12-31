@@ -623,6 +623,35 @@ test('storage caps grow from planets, storage_vault structures, and tech, and cl
   assert.equal(c.alloys.thanaric, sectorCaps.alloyCap);
 });
 
+test('all 10 orbital structures exist and research_lab / repair_bay / trade_hub / shield_generator apply real bonuses', () => {
+  const required = [
+    'defense_station',
+    'orbital_shipyard',
+    'sensor_array',
+    'mining_station',
+    'storage_vault',
+    'military_academy',
+    'research_lab',
+    'shield_generator',
+    'trade_hub',
+    'repair_bay',
+  ] as const;
+  for (const id of required) {
+    assert.ok(STRUCTURES[id], `Missing structure ${id}`);
+    assert.ok(STRUCTURES[id].cost > 0, `${id} must have positive credit cost`);
+    assert.ok(STRUCTURES[id].buildTime > 0, `${id} must have positive build time`);
+  }
+
+  const c = createInitialCampaign('thanaric', 'normal');
+  const before = calculateFactionIncomeBreakdown(c, 'thanaric');
+  c.sectors['thanaric_prime'].structures.push('research_lab', 'repair_bay', 'trade_hub', 'shield_generator');
+  const after = calculateFactionIncomeBreakdown(c, 'thanaric');
+  assert.ok(after.researchSpeedBonus > before.researchSpeedBonus, 'research_lab must boost researchSpeedBonus');
+  assert.ok(after.repairBonus > before.repairBonus, 'repair_bay must boost repairBonus');
+  assert.ok(after.grossCredits > before.grossCredits, 'new economy structures must boost credit income');
+  assert.ok(after.sensorBonus > before.sensorBonus, 'research_lab and shield_generator must boost sensorBonus');
+});
+
 test('tech tree expansion adds nodes across all 5 branches for all 4 factions', () => {
   const totalAdded =
     TECH_TREE_EXPANSION.thanaric.length +
@@ -638,11 +667,11 @@ test('tech tree expansion adds nodes across all 5 branches for all 4 factions', 
   }
 });
 
-test('comms expansion delivers 300+ lines per faction across all 4 factions and removes spreadsheet taunt', () => {
-  assert.ok(countTotalExpandedLines('thanaric') >= 300, 'Thanaric must have >= 300 comms lines');
-  assert.ok(countTotalExpandedLines('vanati') >= 300, 'Vanati must have >= 300 comms lines');
-  assert.ok(countTotalExpandedLines('xyntaria') >= 300, 'Xyntaria must have >= 300 comms lines');
-  assert.ok(countTotalExpandedLines('dronos') >= 300, 'Dronos must have >= 300 comms lines');
+test('comms expansion delivers 500+ lines per faction across all 4 factions and removes spreadsheet taunt', () => {
+  assert.ok(countTotalExpandedLines('thanaric') >= 500, 'Thanaric must have >= 500 comms lines');
+  assert.ok(countTotalExpandedLines('vanati') >= 500, 'Vanati must have >= 500 comms lines');
+  assert.ok(countTotalExpandedLines('xyntaria') >= 500, 'Xyntaria must have >= 500 comms lines');
+  assert.ok(countTotalExpandedLines('dronos') >= 500, 'Dronos must have >= 500 comms lines');
   const eventTypes = Object.keys(COMMS_EVENT_SPECS) as CommsEventType[];
   for (const f of ['thanaric', 'vanati', 'xyntaria', 'dronos'] as const) {
     for (const et of eventTypes) {
@@ -793,6 +822,17 @@ test('BattleSimulation tracks damage dealt, live kill feed, and BattleSummary MV
   assert.equal(summary.mvpShips[0].unitId, 'imperator');
   assert.ok(summary.casualties.some((c) => c.unitId === 'sentinel' && c.faction === 'vanati' && c.count === 1));
 });
+
+test('moons support 5 upgrade levels at 1/5 cost and match legacy maxed bonus at level 5', () => {
+  const m = ECONOMY_CONFIG.moons;
+  assert.equal(m.maxUpgradeLevel, 5);
+  assert.equal(m.upgradeCreditCost, 52);
+  assert.equal(m.upgradeAlloyCost, 9);
+  assert.equal(m.militiaUpgradeBonus * m.maxUpgradeLevel, 45);
+  assert.ok(Math.abs((1 + m.upgradeOutputStep * m.maxUpgradeLevel) - 1.6) < 1e-6);
+  assert.ok(Math.abs((1 + m.upgradeFleetCapStep * m.maxUpgradeLevel) - 1.5) < 1e-6);
+});
+
 
 
 

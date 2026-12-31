@@ -13,7 +13,6 @@ import {
   queueResearch,
   queueStructureBuild,
   queueUnitBuild,
-  raidMoon,
   recruitAdmiral,
   tradeAlloysForCredits,
 } from '../engine/campaign';
@@ -161,7 +160,7 @@ export class StrategicAI {
     if (this.decisionTimer > 0) return;
 
     const personality: 'aggressive' | 'cautious' = state.aiPersonality ?? 'aggressive';
-    const baseInterval = state.difficulty === 'hard' ? 1.4 : state.difficulty === 'normal' ? 2.2 : 3.6;
+    const baseInterval = state.difficulty === 'hard' ? 1.2 : state.difficulty === 'normal' ? 1.85 : 2.8;
     // Slight deterministic jitter so updates never spike with other timers
     this.decisionTimer = baseInterval + (Math.sin(state.elapsedTime * 1.7) * 0.2);
 
@@ -257,13 +256,14 @@ export class StrategicAI {
       }
     }
 
-    // 3. Moon upgrades when surplus allows
-    if (credits >= ECONOMY_CONFIG.moons.upgradeCreditCost + 150 && alloys >= ECONOMY_CONFIG.moons.upgradeAlloyCost + 35) {
+    // 3. Moon upgrades (5 levels) when surplus allows
+    if (credits >= ECONOMY_CONFIG.moons.upgradeCreditCost + 120 && alloys >= ECONOMY_CONFIG.moons.upgradeAlloyCost + 25) {
       for (const secDef of ownedSectors) {
         if (state.sectors[secDef.id]?.isBesieged) continue;
         const mDef = getMoonsForSector(secDef.id).find((m) => {
           const ms = state.moons?.[m.id];
-          return ms && ms.owner === aiFaction && !ms.upgraded && ms.unrestTimer <= 0;
+          const lv = ms?.level ?? (ms?.upgraded ? ECONOMY_CONFIG.moons.maxUpgradeLevel : 0);
+          return ms && ms.owner === aiFaction && lv < ECONOMY_CONFIG.moons.maxUpgradeLevel && ms.unrestTimer <= 0;
         });
         if (mDef) {
           queueMoonUpgrade(state, aiFaction, mDef.id);
@@ -437,21 +437,15 @@ export class StrategicAI {
       if (!secDef) continue;
       const avgHull = fleet.ships.reduce((a, s) => a + s.hullRatio, 0) / Math.max(1, fleet.ships.length);
 
-      // Raid or capture unowned/hostile moons at current world
+      // Capture unowned/hostile moons at current world (raids removed)
       const localMoons = getMoonsForSector(fleet.sectorId);
       const targetMoon = localMoons.find((m) => {
         const ms = state.moons?.[m.id];
-        return ms && ms.owner !== aiFaction && !ms.capturingFaction && !ms.raidedBy;
+        return ms && ms.owner !== aiFaction && !ms.capturingFaction;
       });
       if (targetMoon) {
-        const ms = state.moons[targetMoon.id];
-        if (ms.owner !== null && ms.owner !== aiFaction && (personality === 'aggressive' || fleet.ships.length < 4)) {
-          raidMoon(state, aiFaction, targetMoon.id);
-          summary = `Raiding moon ${targetMoon.name}`;
-        } else {
-          captureMoonOrder(state, aiFaction, targetMoon.id);
-          summary = `Capturing moon ${targetMoon.name}`;
-        }
+        captureMoonOrder(state, aiFaction, targetMoon.id);
+        summary = `Capturing moon ${targetMoon.name}`;
         continue;
       }
 
@@ -669,18 +663,13 @@ export class StrategicAI {
         }
       }
 
-      // 2. Capture or raid unowned/hostile moons at the current planet (does not leave orbit)
+      // 2. Capture unowned/hostile moons at the current planet (does not leave orbit)
       const targetMoon = getMoonsForSector(fleet.sectorId).find((m) => {
         const ms = state.moons?.[m.id];
-        return ms && ms.owner !== pf && !ms.capturingFaction && !ms.raidedBy;
+        return ms && ms.owner !== pf && !ms.capturingFaction;
       });
       if (targetMoon) {
-        const ms = state.moons[targetMoon.id];
-        if (ms.owner !== null && ms.owner !== pf && fleet.ships.length < 4) {
-          raidMoon(state, pf, targetMoon.id);
-        } else {
-          captureMoonOrder(state, pf, targetMoon.id);
-        }
+        captureMoonOrder(state, pf, targetMoon.id);
         continue;
       }
 

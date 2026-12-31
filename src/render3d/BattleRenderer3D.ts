@@ -6,6 +6,8 @@ import { getProjectileVisualClass, WEAPONS } from '../data/weapons';
 import { BattleSimulation, WORLD_H, WORLD_W, type ShipEntity } from '../engine/simulation';
 import { classifyKillCamTarget } from '../engine/rules';
 import { getAdmiralProfile } from '../engine/admirals';
+import { resolveUnitTacticalDecal } from '../data/shipClassDecals';
+import { drawCanvasTacticalDecal } from '../render/shipClassDecalCanvas';
 import { generateMoonTextureSet, generatePlanetTextureSet, type PlanetArchetype } from './proceduralTextures';
 import { buildShipModel, getMergedFighterGeometry, type BuiltShipModel } from './shipModels';
 import {
@@ -116,6 +118,10 @@ interface ShipVisualEntry {
   forwardBarrierMat?: THREE.MeshBasicMaterial;
   damageMatsCloned?: boolean;
   clonedMats?: THREE.MeshStandardMaterial[];
+  hyperSegs?: THREE.LineSegments;
+  hyperMat?: THREE.LineBasicMaterial;
+  hyperAge?: number;
+  hyperDrift?: number;
 }
 
 interface FighterPool {
@@ -187,6 +193,7 @@ export class BattleRenderer3D {
   private hemiLight: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
+  private flashLights: THREE.PointLight[] = [];
   private lodProfile: GraphicsLodProfile;
   private envTex: THREE.Texture;
   public readonly isSoftwareGl: boolean;
@@ -287,6 +294,7 @@ export class BattleRenderer3D {
   private _viewFrustum = new THREE.Frustum();
   private _cullSphere = new THREE.Sphere(new THREE.Vector3(), 120);
   private _rippleMap = new Map<number, { intensity: number; angle: number }>();
+  private _ripplePool: Array<{ intensity: number; angle: number }> = [];
   private _aliveNonFighters = new Set<number>();
   private _fighterGroups = new Map<string, ShipEntity[]>();
   private _chargesScratch: Array<{ x: number; y: number; r: number; color: string }> = [];
@@ -376,6 +384,14 @@ export class BattleRenderer3D {
     this.rimLight.visible = this.lodProfile.lighting.rimEnabled;
     this.scene.add(this.rimLight);
     this.scene.environmentIntensity = this.lodProfile.lighting.envIntensity;
+
+    // Pooled dynamic combat flash lights (up to 3 simultaneous explosion/shockwave bounces)
+    for (let fl = 0; fl < 3; fl++) {
+      const pLight = new THREE.PointLight(0xffaa55, 0, 1450, 1.45);
+      pLight.visible = false;
+      this.scene.add(pLight);
+      this.flashLights.push(pLight);
+    }
 
     // Faint tactical plane boundary & reference grid
     const borderGeo = new THREE.BufferGeometry().setFromPoints([
@@ -1393,6 +1409,24 @@ export class BattleRenderer3D {
     return pool;
   }
 
+  /**
+   * Pre-compiles WebGL shaders for the battle scene (backdrop, terrain, ships, projectiles, beams, particles)
+   * while the loading overlay is visible to eliminate first-shot and first-explosion frame hitches.
+   */
+  public precompileShaders(sim?: BattleSimulation): void {
+    if (this.disposed) return;
+    try {
+      if (sim) {
+        this.syncBackdrop(sim);
+        this.syncTacticalTerrain(sim);
+        this.render(sim, 0.001, null);
+      }
+      this.renderer.compile(this.scene, this.camera);
+    } catch {
+      // Non-fatal fallback for restricted WebGL contexts
+    }
+  }
+
   public render(sim: BattleSimulation, dt: number, drag: DragRect | null): void {
     if (this.disposed) return;
     const safeDt = Math.max(0.001, Math.min(0.05, dt));
@@ -1534,15 +1568,24 @@ export class BattleRenderer3D {
       this.updateCameraTransform(shakeX, shakeY);
     }
 
-    // Map strongest shield ripple intensity + hit direction angle by shipId (reusing map entries)
+    // Map strongest shield ripple intensity + hit direction angle by shipId (zero per-frame GC allocations)
     const rippleMap = this._rippleMap;
+    for (const val of rippleMap.values()) {
+      this._ripplePool.push(val);
+    }
     rippleMap.clear();
     for (let i = 0; i < sim.ripples.length; i++) {
       const r = sim.ripples[i];
       const a = Math.max(0, r.life / Math.max(0.01, r.maxLife));
       const cur = rippleMap.get(r.shipId);
-      if (!cur || a > cur.intensity) {
-        rippleMap.set(r.shipId, { intensity: a, angle: r.angle });
+      if (!cur) {
+        const slot = this._ripplePool.length > 0 ? this._ripplePool.pop()! : { intensity: 0, angle: 0 };
+        slot.intensity = a;
+        slot.angle = r.angle;
+        rippleMap.set(r.shipId, slot);
+      } else if (a > cur.intensity) {
+        cur.intensity = a;
+        cur.angle = r.angle;
       }
     }
 
@@ -1668,6 +1711,59 @@ export class BattleRenderer3D {
           model.root.add(forwardBarrier);
         }
 
+        // Localized per-ship hyperspace arrival streaks (brief 1.9s exit wake on mobile warships)
+        let hyperSegs: THREE.LineSegments | undefined;
+        let hyperMat: THREE.LineBasicMaterial | undefined;
+        let hyperDrift = 0;
+        if (def.shipClass !== 'base' && def.shipClass !== 'structure' && s.dyingTimer <= 0 && !hideCheckPending(s.faction, sim.playerFaction, s.identified, sim.revealAll)) {
+          const streaks = isExtremeFleet ? 5 : 7;
+          const shipLen = Math.max(36, def.length);
+          const shipRad = Math.max(16, def.width * 0.72);
+          const hColorHex =
+            s.faction === 'thanaric' ? 0xfbbf24 : s.faction === 'xyntaria' ? 0x34d399 : s.faction === 'dronos' ? 0xfb923c : 0x38bdf8;
+          const headCol = this.tmpColor.setHex(hColorHex).lerp(this._whiteColor, 0.5);
+          const hr = headCol.r;
+          const hg = headCol.g;
+          const hb = headCol.b;
+          const posArr = new Float32Array(streaks * 6);
+          const colArr = new Float32Array(streaks * 6);
+          for (let k = 0; k < streaks; k++) {
+            const ang = (k / streaks) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+            const rad = shipRad * (0.9 + Math.random() * 0.65);
+            const ry = Math.sin(ang) * rad * 0.6;
+            const rz = Math.cos(ang) * rad;
+            const headX = shipLen * (0.18 + Math.random() * 0.24);
+            const tailX = headX - shipLen * (0.72 + Math.random() * 0.68);
+            posArr[k * 6] = headX;
+            posArr[k * 6 + 1] = ry;
+            posArr[k * 6 + 2] = rz;
+            posArr[k * 6 + 3] = tailX;
+            posArr[k * 6 + 4] = ry;
+            posArr[k * 6 + 5] = rz;
+            const bright = 0.58 + Math.random() * 0.35;
+            colArr[k * 6] = hr * bright;
+            colArr[k * 6 + 1] = hg * bright;
+            colArr[k * 6 + 2] = hb * bright;
+            colArr[k * 6 + 3] = hr * bright * 0.03;
+            colArr[k * 6 + 4] = hg * bright * 0.03;
+            colArr[k * 6 + 5] = hb * bright * 0.03;
+          }
+          const hGeo = new THREE.BufferGeometry();
+          hGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+          hGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+          hyperMat = new THREE.LineBasicMaterial({
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.68,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            toneMapped: false,
+          });
+          hyperSegs = new THREE.LineSegments(hGeo, hyperMat);
+          model.root.add(hyperSegs);
+          hyperDrift = shipLen * 0.55;
+        }
+
         this.shipLayer.add(model.root);
         this.shipLayer.add(selRing);
         this.shipLayer.add(orderLine);
@@ -1688,6 +1784,10 @@ export class BattleRenderer3D {
           dieRollSeed: (s.id % 3 === 0 ? 1 : -1) * 0.55,
           forwardBarrier,
           forwardBarrierMat,
+          hyperSegs,
+          hyperMat,
+          hyperAge: 0,
+          hyperDrift,
         };
         this.shipVisuals.set(s.id, entry);
       }
@@ -1751,6 +1851,23 @@ export class BattleRenderer3D {
       entry.model.body.rotation.x = rollRot;
       entry.model.body.rotation.z = pitchRot;
       entry.model.root.scale.setScalar(alphaScale * (s.commandTierScale ?? 1));
+
+      // Animate & retire localized hyperspace arrival streaks strictly after 1.45s
+      if (entry.hyperSegs && entry.hyperMat) {
+        const age = (entry.hyperAge ?? 0) + safeDt;
+        entry.hyperAge = age;
+        if (age >= 1.45 || s.dyingTimer > 0) {
+          entry.model.root.remove(entry.hyperSegs);
+          entry.hyperSegs.geometry.dispose();
+          entry.hyperMat.dispose();
+          entry.hyperSegs = undefined;
+          entry.hyperMat = undefined;
+        } else {
+          const p = age / 1.45;
+          entry.hyperMat.opacity = Math.max(0, 1 - Math.pow(p, 1.8)) * 0.68;
+          entry.hyperSegs.position.x = -age * (entry.hyperDrift ?? 0);
+        }
+      }
 
       // Hide tiny flush hull decals on distant unselected ships during heavy 20v20 fleet overviews
       const showDecals = s.selected || distToCam <= lod.shipDetailDist * 0.85;
@@ -1974,6 +2091,12 @@ export class BattleRenderer3D {
         }
         entry.orderLine.geometry.dispose();
         entry.orderLineMat.dispose();
+        if (entry.hyperSegs) {
+          entry.hyperSegs.geometry.dispose();
+          entry.hyperMat?.dispose();
+          entry.hyperSegs = undefined;
+          entry.hyperMat = undefined;
+        }
         this.shipVisuals.delete(id);
       }
     }
@@ -2305,7 +2428,7 @@ export class BattleRenderer3D {
         this.dummy.scale.setScalar(sz);
         this.dummy.updateMatrix();
         this.partMesh.setMatrixAt(ptIdx, this.dummy.matrix);
-        this.tmpColor.multiplyScalar(0.55 + Math.pow(lifeRatio, 1.4) * 1.45);
+        this.tmpColor.multiplyScalar(0.68 + Math.pow(lifeRatio, 1.25) * 1.95);
         this.partMesh.setColorAt(ptIdx, this.tmpColor);
         ptIdx++;
       }
@@ -2352,19 +2475,19 @@ export class BattleRenderer3D {
       this.dummy.scale.set(len, rad, rad);
       this.dummy.updateMatrix();
       this.beamMesh.setMatrixAt(beamIdx, this.dummy.matrix);
-      const op = Math.min(1, fade * (b.kind === 'shield_tether' || b.kind === 'repair_beam' ? 0.58 : 0.95));
-      this.tmpColor.set(b.color).multiplyScalar(1.38 * op);
+      const op = Math.min(1, fade * (b.kind === 'shield_tether' || b.kind === 'repair_beam' ? 0.62 : 1.0));
+      this.tmpColor.set(b.color).multiplyScalar(1.62 * op);
       this.beamMesh.setColorAt(beamIdx, this.tmpColor);
       beamIdx++;
 
       if (b.kind === 'supercannon' || b.kind === 'ion_lance' || b.kind === 'laser_beam') {
-        const coreRad = Math.max(0.55, b.width * 0.36 * (0.45 + fade * 0.65));
+        const coreRad = Math.max(0.55, b.width * 0.38 * (0.45 + fade * 0.65));
         this.dummy.position.set(mx, 6.2, mz);
         this.dummy.scale.set(len, coreRad, coreRad);
         this.dummy.updateMatrix();
         this.beamCoreMesh.setMatrixAt(coreIdx, this.dummy.matrix);
-        const coreOp = Math.min(1, fade * 1.1);
-        this.tmpColor.setScalar(1.8 * coreOp);
+        const coreOp = Math.min(1, fade * 1.18);
+        this.tmpColor.setScalar(2.15 * coreOp);
         this.beamCoreMesh.setColorAt(coreIdx, this.tmpColor);
         coreIdx++;
       }
@@ -2382,10 +2505,50 @@ export class BattleRenderer3D {
       this.dummy.scale.setScalar(Math.max(4, r.radius));
       this.dummy.updateMatrix();
       this.ringMesh.setMatrixAt(i, this.dummy.matrix);
-      this.tmpColor.set(r.color).multiplyScalar(fade * 0.85);
+      this.tmpColor.set(r.color).multiplyScalar(fade * 1.15);
       this.ringMesh.setColorAt(i, this.tmpColor);
     }
     this._prevRingCount = syncInstancedPool(this.ringMesh, ringCap, this._prevRingCount);
+
+    // Drive pooled dynamic explosion PointLights from freshest shockwaves (disabled on Low/software GL)
+    if (this.flashLights.length > 0) {
+      const allowFlashLights = this.lodProfile.lighting.rimEnabled && !this.isSoftwareGl;
+      let usedLights = 0;
+      if (allowFlashLights) {
+        // Prefer strongest expanding shockwave rings closest to peak flash
+        for (let i = sim.rings.length - 1; i >= 0 && usedLights < this.flashLights.length; i--) {
+          const r = sim.rings[i];
+          const fade = Math.max(0, r.life / Math.max(0.01, r.maxLife));
+          if (fade < 0.08) continue;
+          const pl = this.flashLights[usedLights++];
+          pl.visible = true;
+          pl.position.set(r.x, 65, r.y);
+          pl.color.set(r.color);
+          pl.intensity = Math.min(18, fade * fade * 16 * Math.max(0.75, r.radius / 160));
+          pl.distance = Math.max(700, r.radius * 5.2);
+        }
+        // Fill remaining flash light slot with any dying capital hull
+        if (usedLights < this.flashLights.length) {
+          for (let i = 0; i < sim.ships.length && usedLights < this.flashLights.length; i++) {
+            const s = sim.ships[i];
+            if (s.dyingTimer <= 0) continue;
+            const dDef = UNITS[s.unitId];
+            if (!dDef || (dDef.shipClass !== 'capital' && dDef.shipClass !== 'base')) continue;
+            const flicker = 0.55 + 0.45 * Math.sin(t * 28 + s.id * 4.1);
+            const pl = this.flashLights[usedLights++];
+            pl.visible = true;
+            pl.position.set(s.x, 72, s.y);
+            pl.color.setHex(0xff8a2b);
+            pl.intensity = 10 * flicker * Math.max(0.2, s.dyingTimer / Math.max(0.1, s.dyingDuration));
+            pl.distance = 1250;
+          }
+        }
+      }
+      for (let i = usedLights; i < this.flashLights.length; i++) {
+        this.flashLights[i].visible = false;
+        this.flashLights[i].intensity = 0;
+      }
+    }
 
     // Dynamic order pings
     this.syncDynamicGroup(this.pingGroup, sim.orderPings.length, () => {
@@ -2839,6 +3002,9 @@ export class BattleRenderer3D {
       ctx.fillStyle = hr > 0.5 ? '#22c55e' : hr > 0.25 ? '#f59e0b' : '#ef4444';
       ctx.fillRect(bx, yy, bw * hr, 2.5);
 
+      const decalSize = Math.max(12, Math.min(18, Math.round(bw * 0.34)));
+      drawCanvasTacticalDecal(ctx, resolveUnitTacticalDecal(def), sx, by - 2, decalSize);
+
       if (s.markedTimer > 0) {
         ctx.strokeStyle = '#f87171';
         ctx.lineWidth = 1.5;
@@ -2846,22 +3012,23 @@ export class BattleRenderer3D {
         ctx.arc(sx, sy + 6, 12, 0, Math.PI * 2);
         ctx.stroke();
       }
+      const labelY = by - decalSize - 5;
       if (s.crossingTStatus === 'crossing' && s.faction === sim.playerFaction) {
         ctx.fillStyle = '#4ade80';
         ctx.font = 'bold 9px ui-monospace, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('CROSSING T', sx, by - 5);
+        ctx.fillText('CROSSING T', sx, labelY);
       } else if (s.retreatTimer > 0) {
         ctx.fillStyle = '#c4b5fd';
         ctx.font = 'bold 9px ui-monospace, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`RETREAT ${s.retreatTimer.toFixed(0)}s`, sx, by - 5);
+        ctx.fillText(`RETREAT ${s.retreatTimer.toFixed(0)}s`, sx, labelY);
       } else if (s.delegatedAdmiralId && s.faction === sim.playerFaction) {
         const delAdm = getAdmiralProfile(s.delegatedAdmiralId);
         ctx.fillStyle = delAdm?.accentColor ?? '#34d399';
         ctx.font = 'bold 8px ui-monospace, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`AI · ${delAdm ? delAdm.name.split(' ').pop() : 'ADM'}`, sx, by - 5);
+        ctx.fillText(`AI · ${delAdm ? delAdm.name.split(' ').pop() : 'ADM'}`, sx, labelY);
       }
     }
 
@@ -3041,6 +3208,10 @@ export class BattleRenderer3D {
     this.selRingGeo.dispose();
     this.beamCylGeo.dispose();
     this.waveGeo.dispose();
+    for (const pl of this.flashLights) {
+      this.scene.remove(pl);
+    }
+    this.flashLights = [];
     this.envTex.dispose();
     this.postPipeline?.dispose();
     this.postPipeline = null;
@@ -3052,4 +3223,13 @@ export class BattleRenderer3D {
       this.container.removeChild(this.overlayCanvas);
     }
   }
+}
+
+function hideCheckPending(
+  faction: FactionId,
+  playerFaction: FactionId,
+  identified: boolean | undefined,
+  revealAll: boolean
+): boolean {
+  return faction !== playerFaction && !identified && !revealAll;
 }
