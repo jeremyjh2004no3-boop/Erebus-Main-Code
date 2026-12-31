@@ -49,6 +49,15 @@ export interface MovementBody {
   speedCap?: number;
   /** Continuous forward flight flag for starfighter strafing/patrol runs (never brakes to 0). */
   keepMoving?: boolean;
+  /** Optional team identifier so allied factions (e.g. 2v2) yield/deconflict cleanly as allies. */
+  team?: number;
+}
+
+export function isAlliedBody(a: MovementBody, b: MovementBody): boolean {
+  if (a.team !== undefined && b.team !== undefined) {
+    return a.team === b.team;
+  }
+  return a.faction === b.faction;
 }
 
 export interface FleetSlot {
@@ -573,10 +582,11 @@ export function stepMovementBody(
   let desiredDirY = distToTarget > 1 ? toTy / distToTarget : Math.sin(body.heading);
   let desiredSpeed = Math.min(body.maxSpeed, body.speedCap ?? body.maxSpeed);
 
+  const brakeDist = body.keepMoving ? 0 : computeBrakingDistance(body.speed, body.deceleration);
+
   // Braking profile so heavy ships decelerate early before reaching their slot;
   // fixed-wing starfighters on active combat runs maintain continuous forward flight.
   if (!body.keepMoving) {
-    const brakeDist = computeBrakingDistance(body.speed, body.deceleration);
     if (distToTarget < arrivalRadius) {
       desiredSpeed = 0;
     } else if (distToTarget < brakeDist + arrivalRadius * 1.8) {
@@ -589,6 +599,7 @@ export function stepMovementBody(
   let avoidX = 0;
   let avoidY = 0;
   let slowFactor = 1.0;
+  let hasCloseEncroachment = false;
 
   const horizon = body.isFighter ? 2.2 : 6.5;
   const bodyBoundRadius = Math.hypot(body.halfLength, body.halfWidth);
@@ -611,6 +622,7 @@ export function stepMovementBody(
       if (altDiff > 16) continue;
     }
 
+    const allied = isAlliedBody(body, other);
     const combinedSafety = body.isFighter
       ? body.safetyRadius + other.safetyRadius
       : body.safetyRadius + other.safetyRadius * 0.92;
@@ -628,7 +640,7 @@ export function stepMovementBody(
     if (body.rank < other.rank) {
       yieldWeight = 0.95; // Give way aggressively
     } else if (body.rank > other.rank) {
-      yieldWeight = other.faction === body.faction ? 0.14 : 0.22; // Capitals hold course mostly
+      yieldWeight = allied ? 0.14 : 0.22; // Capitals hold course mostly
     } else if (body.id > other.id) {
       // Deterministic starboard rule break for equal ranks to prevent deadlocks
       yieldWeight = 0.65;
@@ -654,6 +666,47 @@ export function stepMovementBody(
       combinedSafety * 0.85,
       sumBound + (body.isFighter ? 8 : 34),
     );
+
+    // Exact OBB half-extent of `other` projected onto `body`'s forward & lateral axes
+    const otherC = Math.cos(other.heading);
+    const otherS = Math.sin(other.heading);
+    const otherProjFwd =
+      other.halfLength * Math.abs(otherC * headCos + otherS * headSin) +
+      other.halfWidth * Math.abs(-otherS * headCos + otherC * headSin);
+    const otherProjLat =
+      other.halfLength * Math.abs(otherC * starX + otherS * starY) +
+      other.halfWidth * Math.abs(-otherS * starX + otherC * starY);
+
+    // Forward-corridor allied anti-ramming check: detect allied hulls blocking the bow lane,
+    // steer smoothly around the clear flank, and brake cleanly only while bow remains blocked.
+    if (!body.isFighter && !other.isFighter && allied) {
+      const fwdDist = (-dx) * headCos + (-dy) * headSin;
+      const latSigned = (-dx) * starX + (-dy) * starY;
+      const laneHalfWidth = body.halfWidth + otherProjLat + 14;
+      const corridorWidth = laneHalfWidth + 18;
+      const minClearFwd = body.halfLength + otherProjFwd + 16;
+      const corridorLookahead = minClearFwd + 64 + brakeDist;
+      if (fwdDist > -body.halfLength * 0.15 && fwdDist < corridorLookahead && Math.abs(latSigned) < corridorWidth) {
+        const otherFwdSpeed = other.vx * headCos + other.vy * headSin;
+        const otherSlower = otherFwdSpeed < body.speed * 0.92 + 4;
+        const otherStopped = other.speed < 3;
+        if (otherSlower && (body.rank <= other.rank || otherStopped || fwdDist < minClearFwd + 18)) {
+          const detourSide = Math.abs(latSigned) < 6 ? 1 : (latSigned >= 0 ? -1 : 1);
+          const corridorUrgency = clamp(1 - (fwdDist - minClearFwd) / Math.max(42, corridorLookahead - minClearFwd), 0.25, 1.0);
+          avoidX += starX * detourSide * corridorUrgency * 2.8;
+          avoidY += starY * detourSide * corridorUrgency * 2.8;
+
+          if (Math.abs(latSigned) < laneHalfWidth) {
+            const bowGap = Math.max(0, fwdDist - minClearFwd);
+            if (bowGap <= 8) {
+              slowFactor = 0;
+            } else {
+              slowFactor = Math.min(slowFactor, clamp(bowGap / Math.max(24, brakeDist + 28), 0.18, 1));
+            }
+          }
+        }
+      }
+    }
 
     if (cpaDist < clearance) {
       const urgency = clamp(1 - cpaDist / clearance, 0, 1);
@@ -681,8 +734,11 @@ export function stepMovementBody(
         avoidY += (sy + starY * bias) * strength * 2.2;
 
         // If smaller ship is heading straight into a larger ship ahead, throttle down early!
+        const latSignedCpa = (-dx) * starX + (-dy) * starY;
+        const inLaneCpa = Math.abs(latSignedCpa) < body.halfWidth + otherProjLat + 14;
         if (currentDist < clearance * 1.15 && (body.rank <= other.rank || currentDist < clearance * 0.78)) {
-          slowFactor = Math.min(slowFactor, clamp(1 - strength * 1.1, 0.12, 1));
+          const floorSpeed = allied && inLaneCpa && currentDist < body.halfLength + otherProjFwd + 18 ? 0 : 0.22;
+          slowFactor = Math.min(slowFactor, clamp(1 - strength * 1.15, floorSpeed, 1));
         }
       } else {
         avoidX += sx * strength * 1.4;
@@ -693,23 +749,35 @@ export function stepMovementBody(
     // Close-range static cushion so hulls repel softly before ever touching
     const minHard = sumBound + (body.isFighter ? 6 : 26);
     if (currentDist < minHard && currentDist > 0.01) {
+      const tightEncroachDist = body.isFighter
+        ? sumBound + 4
+        : body.halfWidth + other.halfWidth + (allied ? 22 : Math.max(body.halfLength, other.halfLength) * 0.5 + 16);
+      if (currentDist < tightEncroachDist) {
+        hasCloseEncroachment = true;
+      }
       const push = clamp((minHard - currentDist) / minHard, 0, 1) * yieldWeight * 2.6;
       avoidX += (dx / currentDist) * push;
       avoidY += (dy / currentDist) * push;
-      if (body.rank < other.rank) {
-        slowFactor = Math.min(slowFactor, 0.25);
+      const fwdDistHard = (-dx) * headCos + (-dy) * headSin;
+      const latHard = (-dx) * starX + (-dy) * starY;
+      const inBowLane = fwdDistHard > body.halfLength * 0.3 && Math.abs(latHard) < body.halfWidth + otherProjLat + 12;
+      if (allied && !body.isFighter && inBowLane && (body.rank <= other.rank || other.speed < 3)) {
+        slowFactor = 0;
+      } else if (body.rank < other.rank) {
+        slowFactor = Math.min(slowFactor, 0.22);
       }
     }
   }
 
   // Combine goal steering with predictive avoidance
   const avoidLen = Math.hypot(avoidX, avoidY);
+  const atTarget = !body.keepMoving && distToTarget <= arrivalRadius;
   const steerX = desiredDirX * (distToTarget > arrivalRadius ? 1 : 0) + avoidX;
   const steerY = desiredDirY * (distToTarget > arrivalRadius ? 1 : 0) + avoidY;
   const steerLen = Math.hypot(steerX, steerY);
 
   let targetHeading = body.heading;
-  if (distToTarget <= arrivalRadius && avoidLen < 0.25) {
+  if (atTarget && (!hasCloseEncroachment || avoidLen < 0.25)) {
     if (body.desiredHeading !== undefined) {
       targetHeading = body.desiredHeading;
     }
@@ -732,9 +800,9 @@ export function stepMovementBody(
     // Warships throttle back when making sharp turns so turning circle looks realistic
     const turnThrottle = body.isFighter ? 0.85 : clamp(0.28 + headingAlignment * 0.72, 0.25, 1.0);
     desiredSpeed *= turnThrottle * slowFactor;
-  } else if (avoidLen > 0.35) {
-    // Allow slight nudge speed if another ship encroaches into our slot
-    desiredSpeed = Math.min(body.maxSpeed * 0.32, avoidLen * body.maxSpeed * 0.22);
+  } else if (hasCloseEncroachment && avoidLen > 0.45) {
+    // Only ease aside slightly if another hull actively encroaches inside tight clearance
+    desiredSpeed = Math.min(body.maxSpeed * 0.24, avoidLen * body.maxSpeed * 0.16);
   }
 
   // Apply acceleration / deceleration limits
@@ -779,7 +847,8 @@ export function stepMovementBody(
 
 /**
  * Last-resort deadlock-free OBB hull separation so warships NEVER intersect,
- * weighted inversely by mass so corvettes shift out of the way of dreadnoughts.
+ * weighted inversely by mass so corvettes shift out of the way of dreadnoughts,
+ * and giving stationary/anchored ships heavy resistance against being pushed by moving ships.
  */
 export function resolveHullSeparations(bodies: MovementBody[], padding = 10): void {
   const n = bodies.length;
@@ -812,8 +881,14 @@ export function resolveHullSeparations(bodies: MovementBody[], padding = 10): vo
         if (!hit) continue;
         anyOverlap = true;
 
-        const invA = 1 / Math.max(1, a.mass);
-        const invB = 1 / Math.max(1, b.mass);
+        const aParked = !a.isFighter && a.speed < 2.2 && Math.hypot(a.targetX - a.x, a.targetY - a.y) <= Math.max(26, a.halfLength * 0.65);
+        const bParked = !b.isFighter && b.speed < 2.2 && Math.hypot(b.targetX - b.x, b.targetY - b.y) <= Math.max(26, b.halfLength * 0.65);
+        const allied = isAlliedBody(a, b);
+        const effMassA = Math.max(1, a.mass) * (aParked && !bParked ? 6.0 : 1.0);
+        const effMassB = Math.max(1, b.mass) * (bParked && !aParked ? 6.0 : 1.0);
+
+        const invA = 1 / effMassA;
+        const invB = 1 / effMassB;
         const invSum = invA + invB;
         const pushA = hit.depth * (invA / invSum);
         const pushB = hit.depth * (invB / invSum);
@@ -822,6 +897,14 @@ export function resolveHullSeparations(bodies: MovementBody[], padding = 10): vo
         a.y += hit.ny * pushA;
         b.x -= hit.nx * pushB;
         b.y -= hit.ny * pushB;
+
+        if (allied) {
+          if (bParked && !aParked && a.vx * hit.nx + a.vy * hit.ny < 0) {
+            a.speed *= 0.45;
+          } else if (aParked && !bParked && b.vx * hit.nx + b.vy * hit.ny > 0) {
+            b.speed *= 0.45;
+          }
+        }
       }
     }
     if (!anyOverlap) break;

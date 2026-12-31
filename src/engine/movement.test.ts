@@ -201,3 +201,28 @@ test('fire arcs, aft blind spots, rear engine hits, and Crossing the T work clea
   assert.equal(cross.crossed, false);
   assert.ok(cross.damageMultiplier > 1.2);
 });
+
+test('following ships brake and steer around parked allies without pushing them (including 2v2 allied team)', () => {
+  const parkedAlly = makeBody('parked', 'thanaric', 'cruiser', 2000, 2000, 0, 2000, 2000, 38);
+  parkedAlly.team = 0;
+  // Moving teammate (even another 2v2 allied faction sharing team=0) approaches dead-astern trying to reach (2600, 2000)
+  const chaser = makeBody('chaser', 'vanati', 'frigate', 1650, 2000, 0, 2600, 2000, 26);
+  chaser.team = 0;
+  chaser.speed = chaser.maxSpeed;
+  chaser.vx = chaser.maxSpeed;
+
+  const all = [parkedAlly, chaser];
+  const dt = 0.05;
+  for (let step = 0; step < 400; step++) {
+    for (const b of all) stepMovementBody(b, all, dt, 6800, 4000);
+    resolveHullSeparations(all, 10);
+    assertNoHullOverlaps(all, `parked ally step ${step}`);
+  }
+
+  const parkedDisplacement = Math.hypot(parkedAlly.x - 2000, parkedAlly.y - 2000);
+  assert.ok(
+    parkedDisplacement < 4,
+    `Parked ally must not be pushed by approaching teammate, moved ${parkedDisplacement.toFixed(2)}px`,
+  );
+  assert.ok(chaser.x > 2250, `Chaser should detour cleanly past ally toward goal, reached x=${chaser.x.toFixed(1)}`);
+});

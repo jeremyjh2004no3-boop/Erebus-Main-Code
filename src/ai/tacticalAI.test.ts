@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import {
   TacticalAI,
   chooseSkirmishReinforcement,
+  chooseTargetPriorityForEnemy,
   classifyTacticalRole,
   computeCommandShipBacklineSlots,
   computeLayeredFormationAssignments,
   evaluateBattlePosture,
   getShipMaxCombatRange,
+  pickRoleTarget,
   type LayeredFormationShip,
 } from './tacticalAI';
+import { normalizeAngle } from '../engine/movement';
 import { BattleSimulation } from '../engine/simulation';
 import { getCommandShipUnitId, getFactionAdmirals } from '../engine/admirals';
 import { createDefaultMultiSkirmishConfig, resizeMultiSkirmishConfig } from '../data/skirmishPresets';
@@ -367,13 +370,14 @@ test('deployed starfighters patrol mother ship by default, hold fire in Recon Mo
   }
 
   // Advance simulation ~12s: recon fighters sweep out to detect enemy & report it, WITHOUT firing a single shot!
+  const wingIds = new Set(wings.map((w) => w.id));
   for (let i = 0; i < 240; i++) {
     sim.step(0.05);
     for (const w of wings) {
       assert.equal(w.targetId, null, 'Recon starfighter must NEVER acquire an attack target');
     }
-    const playerProj = sim.projectiles.filter((p) => p.faction === 'thanaric');
-    assert.equal(playerProj.length, 0, 'Recon starfighters must NOT fire projectiles while holding fire');
+    const reconProj = sim.projectiles.filter((p) => wingIds.has(p.sourceId));
+    assert.equal(reconProj.length, 0, 'Recon starfighters must NOT fire projectiles while holding fire');
   }
 
   assert.equal(distantFoe.shield + distantFoe.armor + distantFoe.hull, initialFoeTotalHp, 'Recon fighters must deal zero damage');
@@ -391,4 +395,141 @@ test('deployed starfighters patrol mother ship by default, hold fire in Recon Mo
   const aiHasFighterWing = enemyCarrier.hangars.some((h) => UNITS[h.unitId]?.shipClass === 'fighter');
   assert.equal(aiHasFighterWing, true);
   assert.equal(Boolean(enemyCarrier.reconMode), true, 'AI carrier with fighter wings should deploy recon when hostiles undetected');
+});
+
+test('computeLayeredFormationAssignments separates crowded slots, detaches agile line contesters for zones, and kites threatened carriers', () => {
+  const posture = evaluateBattlePosture({
+    myPower: 1100,
+    hostilePower: 1000,
+    defeatOdds: 0.47,
+    difficulty: 'hard',
+    personality: 'aggressive',
+    hasBase: true,
+    baseUnderThreat: false,
+    hasCarriers: true,
+    avgHpFrac: 0.9,
+    visibleHostileCount: 4,
+    unidentifiedHostileCount: 0,
+    openZoneCount: 1,
+  });
+
+  const ships: LayeredFormationShip[] = [
+    { id: 1, unitId: 'imperator', role: 'vanguard', radius: 44, maxWeaponRange: 750, hpFrac: 0.95, shieldFrac: 0.9, hasShields: true },
+    { id: 2, unitId: 'mars', role: 'vanguard', radius: 40, maxWeaponRange: 700, hpFrac: 0.95, shieldFrac: 0.9, hasShields: true },
+    { id: 3, unitId: 'legatus', role: 'line', radius: 26, maxWeaponRange: 650, hpFrac: 0.95, shieldFrac: 0.9, hasShields: true, x: 2500, y: 1200 },
+    { id: 4, unitId: 'vindicator', role: 'line', radius: 22, maxWeaponRange: 600, hpFrac: 0.95, shieldFrac: 0.9, hasShields: true, x: 3200, y: 900 },
+    { id: 5, unitId: 'aurelius', role: 'carrier', radius: 46, maxWeaponRange: 600, hpFrac: 0.95, shieldFrac: 0.9, hasShields: true, x: 1600, y: 2500 },
+  ];
+
+  const ord = computeLayeredFormationAssignments({
+    ships,
+    anchorX: 600,
+    anchorY: 2500,
+    threatX: 5400,
+    threatY: 2500,
+    focusTargetId: 99,
+    openZones: [{ x: 3400, y: 800 }],
+    posture,
+    vipId: 5,
+    worldW: 8400,
+    worldH: 5000,
+    // Place hostile right beside carrier (1600, 2500) to force kiting away (-X)
+    hostiles: [{ x: 1920, y: 2500 }],
+    avoidObstacles: [{ x: 2800, y: 2500, minDist: 260 }],
+  });
+
+  // Agile line ship #4 nearest the zone should detach cleanly to capture the open zone
+  const zoneRunner = ord.get(4)!;
+  assert.equal(zoneRunner.order, 'move');
+  assert.ok(Math.hypot(zoneRunner.orderX - 3400, zoneRunner.orderY - 800) < 120, 'Closest agile ship should contest open capture zone');
+
+  // Threatened carrier (#5) should kite backward (-X away from hostile at x=1920)
+  const car = ord.get(5)!;
+  assert.ok(car.orderX < 1500, `Threatened carrier should kite backward away from threat, got orderX=${car.orderX}`);
+
+  // All non-escort slots must maintain wide pairwise spacing (>= 150px)
+  const placed = Array.from(ord.values()).filter((o) => o.order !== 'escort');
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const d = Math.hypot(placed[i].orderX - placed[j].orderX, placed[i].orderY - placed[j].orderY);
+      assert.ok(d >= 150, `Formation slots ${placed[i].id} & ${placed[j].id} too close: ${d.toFixed(1)}`);
+    }
+  }
+});
+
+test('pickRoleTarget and chooseTargetPriorityForEnemy tailor targeting by tactical role and telemetry', () => {
+  const candidates = [
+    { id: 1, x: 2600, y: 2100, shipClass: 'corvette', threatRating: 25, hpFrac: 0.9, shieldFrac: 0.8, hasHangars: false, isMarked: false, speed: 60, isStarfighter: false },
+    { id: 2, x: 3400, y: 2200, shipClass: 'capital', threatRating: 120, hpFrac: 0.85, shieldFrac: 0.9, hasHangars: true, isMarked: false, speed: 24, isStarfighter: false },
+  ];
+
+  const artPick = pickRoleTarget({
+    role: 'artillery',
+    shipX: 2100,
+    shipY: 2200,
+    maxWeaponRange: 1450,
+    anchorX: 800,
+    anchorY: 2200,
+    candidates,
+  });
+  assert.equal(artPick?.id, 2, 'Artillery should focus enemy capital/carrier over screening corvette');
+
+  const escPick = pickRoleTarget({
+    role: 'escort',
+    shipX: 1600,
+    shipY: 2200,
+    maxWeaponRange: 500,
+    anchorX: 800,
+    anchorY: 2200,
+    vipPos: { x: 2350, y: 2150 },
+    candidates,
+  });
+  assert.equal(escPick?.id, 1, 'Escort should intercept corvette threatening friendly VIP');
+
+  assert.equal(
+    chooseTargetPriorityForEnemy({ shield: 200, maxShield: 300, hull: 400, maxHull: 400, subsystemEngine: 100, subsystemWeapon: 100, speed: 26, isCarrier: false, isCapitalOrBase: true }),
+    'shields',
+  );
+  assert.equal(
+    chooseTargetPriorityForEnemy({ shield: 0, maxShield: 300, hull: 400, maxHull: 400, subsystemEngine: 95, subsystemWeapon: 100, speed: 48, isCarrier: true, isCapitalOrBase: true }),
+    'engines',
+  );
+  assert.equal(
+    chooseTargetPriorityForEnemy({ shield: 0, maxShield: 300, hull: 350, maxHull: 400, subsystemEngine: 20, subsystemWeapon: 95, speed: 22, isCarrier: false, isCapitalOrBase: true }),
+    'weapons',
+  );
+  assert.equal(
+    chooseTargetPriorityForEnemy({ shield: 0, maxShield: 0, hull: 60, maxHull: 400, subsystemEngine: 20, subsystemWeapon: 20, speed: 22, isCarrier: false, isCapitalOrBase: true }),
+    'balanced',
+  );
+});
+
+test('BattleSimulation keeps defending allies anchored against rear attackers and aims spinal dreadnoughts bow-on', () => {
+  const sim = new BattleSimulation({ playerFaction: 'thanaric', enemyFaction: 'vanati', difficulty: 'hard' });
+  sim.revealAll = true;
+
+  const anchor = sim.spawnShip('mars', 'thanaric', 2100, 2000, 0)!;
+  anchor.order = 'defend';
+  anchor.orderX = 2100;
+  anchor.orderY = 2000;
+
+  // Spawn attacking allies astern outside combined OBB hull lengths (Mars halfLength ~270, Voran ~372)
+  const attacker1 = sim.spawnShip('legatus', 'thanaric', 1500, 1980, 0)!;
+  const spinalDread = sim.spawnShip('voran', 'thanaric', 1100, 2220, Math.PI * 0.45)!;
+  const foe = sim.spawnShip('defiler', 'vanati', 3200, 2000, Math.PI)!;
+
+  attacker1.order = 'attack';
+  attacker1.orderTargetId = foe.id;
+  spinalDread.order = 'attack';
+  spinalDread.orderTargetId = foe.id;
+
+  // Step 10 seconds as attacker overtakes past defending anchor and Voran turns to engage
+  for (let i = 0; i < 200; i++) sim.step(0.05);
+
+  const anchorMove = Math.hypot(anchor.x - 2100, anchor.y - 2000);
+  assert.ok(anchorMove < 65, `Defending Mars should hold station instead of charging or being pushed by allies (moved ${anchorMove.toFixed(1)}px)`);
+
+  const toFoe = Math.atan2(foe.y - spinalDread.y, foe.x - spinalDread.x);
+  const bowOffset = Math.abs(normalizeAngle(spinalDread.angle - toFoe));
+  assert.ok(bowOffset < 0.45, `Spinal Voran dreadnought should aim bow-on toward foe (offset ${bowOffset.toFixed(2)} rad)`);
 });

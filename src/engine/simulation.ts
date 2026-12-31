@@ -55,6 +55,43 @@ function makeFactionRecord<T>(factory: () => T): Record<FactionId, T> {
     dronos: factory(),
   };
 }
+
+function getPreferredAttackHeading(
+  def: UnitDef,
+  currentAngle: number,
+  shipX: number,
+  shipY: number,
+  targetX: number,
+  targetY: number,
+  shipId: number,
+): number {
+  const toTarget = Math.atan2(targetY - shipY, targetX - shipX);
+  let spinalWeight = 0;
+  let broadsideWeight = 0;
+  for (let i = 0; i < def.hardpoints.length; i++) {
+    const hp = def.hardpoints[i];
+    const w = WEAPONS[hp.weaponId];
+    if (!w || w.kind === 'pointDefense' || w.kind === 'flak') continue;
+    const dps = (w.damage * w.burstCount) / Math.max(0.25, w.cooldown);
+    if (w.kind === 'supercannon' || hp.arc <= 90) {
+      spinalWeight += dps * (w.kind === 'supercannon' ? 2.4 : 1.0);
+    } else if (Math.abs(hp.y) >= 10 && hp.arc <= 250) {
+      broadsideWeight += dps;
+    }
+  }
+  if (spinalWeight > 0 && spinalWeight >= broadsideWeight * 0.65) {
+    return toTarget;
+  }
+  if (broadsideWeight > 0) {
+    const portHeading = normalizeAngle(toTarget + Math.PI * 0.5);
+    const stbdHeading = normalizeAngle(toTarget - Math.PI * 0.5);
+    return Math.abs(normalizeAngle(portHeading - currentAngle)) <= Math.abs(normalizeAngle(stbdHeading - currentAngle))
+      ? portHeading
+      : stbdHeading;
+  }
+  const obliqueSide = shipId % 2 === 0 ? 1 : -1;
+  return normalizeAngle(toTarget + obliqueSide * 0.42);
+}
 import {
   applyDamage,
   COMMAND_AURA_FIRE_RATE_BONUS,
@@ -3100,6 +3137,13 @@ export class BattleSimulation {
     let anyIdleCmd = false;
     let anyReconFighter = false;
 
+    const teamIdForFaction = (fac: FactionId): number => {
+      if (this.areFactionsAllied(fac, this.playerFaction)) return 0;
+      if (this.areFactionsAllied(fac, this.enemyFaction)) return 1;
+      if (this.thirdFaction && this.areFactionsAllied(fac, this.thirdFaction)) return 2;
+      return 3;
+    };
+
     for (let i = 0; i < this.ships.length; i++) {
       const s = this.ships[i];
       if (s.dyingTimer > 0) continue;
@@ -3122,6 +3166,7 @@ export class BattleSimulation {
         staticObstacles.push({
           id: String(s.id),
           faction: s.faction,
+          team: teamIdForFaction(s.faction),
           isFighter: false,
           rank: 10,
           x: s.x,
@@ -3154,6 +3199,7 @@ export class BattleSimulation {
         staticObstacles.push({
           id: `rock_${ti}_${ri}`,
           faction: 'thanaric',
+          team: -1,
           isFighter: false,
           rank: 10,
           x: rk.x,
@@ -3298,7 +3344,8 @@ export class BattleSimulation {
         def.id === 'revered' ||
         def.id === 'alpha' ||
         def.id === 'resolute' ||
-        def.id === 'striker';
+        def.id === 'striker' ||
+        maxRange >= 920;
       const standoff = isCarrierOrArtillery ? maxRange * 0.96 : def.shipClass === 'capital' || def.shipClass === 'cruiser' ? maxRange * 0.78 : maxRange * 0.68;
 
       // Starfighters automatically return to mother-ship patrol unless given an explicit order or recon sweep
@@ -3464,10 +3511,7 @@ export class BattleSimulation {
         }
       } else if ((s.order === 'attack' || s.order === 'idle' || s.order === 'defend') && target && target.dyingTimer <= 0) {
         const d = Math.hypot(target.x - s.x, target.y - s.y);
-        if (s.order === 'defend' && (target.x - s.orderX) ** 2 + (target.y - s.orderY) ** 2 > 960 * 960) {
-          targetX = s.orderX;
-          targetY = s.orderY;
-        } else if (def.isStarfighter) {
+        if (def.isStarfighter) {
           if (s.strafeTargetId !== target.id) {
             s.strafeTargetId = target.id;
             s.strafePhase = 'inbound';
@@ -3505,23 +3549,56 @@ export class BattleSimulation {
           s.strafeSide = sg.side;
           s.strafeBreakAngle = sg.breakAngle;
           desiredHeading = undefined;
-        } else {
+        } else if (s.order === 'defend') {
+          // Hold assigned defend/backline formation slot instead of surging forward into frontline allies!
           const awayAngle = Math.atan2(s.y - target.y, s.x - target.x);
-          // Broadside captains present their flank perpendicular to target once in standoff range!
-          const flankSide = s.id % 2 === 0 ? 1 : -1;
-          const broadsideHeading = Math.atan2(target.y - s.y, target.x - s.x) + flankSide * (Math.PI * 0.5);
-          if (d < standoff * 0.72) {
-            targetX = target.x + Math.cos(awayAngle + flankSide * 0.35) * standoff;
-            targetY = target.y + Math.sin(awayAngle + flankSide * 0.35) * standoff;
-          } else if (d > standoff * 1.06) {
-            targetX = target.x + Math.cos(awayAngle) * (standoff * 0.94);
-            targetY = target.y + Math.sin(awayAngle) * (standoff * 0.94);
+          if ((isCarrierOrArtillery || def.isCommandShip) && d < standoff * 0.56) {
+            const safeDist = Math.max(standoff * 0.86, d + 220);
+            targetX = Math.max(180, Math.min(this.worldW - 180, target.x + Math.cos(awayAngle) * safeDist));
+            targetY = Math.max(180, Math.min(this.worldH - 180, target.y + Math.sin(awayAngle) * safeDist));
           } else {
-            // Hold naval broadside station
+            targetX = s.orderX;
+            targetY = s.orderY;
+            if ((s.orderX - s.x) ** 2 + (s.orderY - s.y) ** 2 <= 140 * 140) {
+              desiredHeading = getPreferredAttackHeading(def, s.angle, s.x, s.y, target.x, target.y, s.id);
+            }
+          }
+        } else {
+          // Attacking or idle warship: fan across a wide engagement crescent with role-depth bands so fleets never pile single-file into allies
+          const awayAngle = Math.atan2(s.y - target.y, s.x - target.x);
+          const fanSpread = ((s.id % 9) - 4) * 0.14;
+          const slotFromTargetDist = Math.hypot(s.orderX - target.x, s.orderY - target.y);
+          const slotAngle =
+            s.order === 'attack' && slotFromTargetDist > 100
+              ? Math.atan2(s.orderY - target.y, s.orderX - target.x)
+              : awayAngle;
+          const angleDiff = normalizeAngle(slotAngle - awayAngle);
+          const clampedSlotBias = Math.max(-0.65, Math.min(0.65, angleDiff));
+          const approachAngle =
+            s.order === 'attack' && slotFromTargetDist > 100 && d > standoff * 1.15
+              ? awayAngle + clampedSlotBias * 0.72 + fanSpread * 0.35
+              : awayAngle + fanSpread;
+          const depthMult = isCarrierOrArtillery
+            ? 1.0
+            : def.shipClass === 'capital'
+              ? 0.88
+              : def.shipClass === 'cruiser'
+                ? 0.95
+                : 1.03;
+          const desiredStandoff = Math.min(maxRange * 0.96, standoff * depthMult);
+
+          if (d < standoff * 0.72) {
+            const kiteAngle = awayAngle + (s.id % 2 === 0 ? 0.32 : -0.32);
+            targetX = Math.max(160, Math.min(this.worldW - 160, target.x + Math.cos(kiteAngle) * standoff));
+            targetY = Math.max(160, Math.min(this.worldH - 160, target.y + Math.sin(kiteAngle) * standoff));
+          } else if (d > standoff * 1.06) {
+            targetX = Math.max(160, Math.min(this.worldW - 160, target.x + Math.cos(approachAngle) * desiredStandoff));
+            targetY = Math.max(160, Math.min(this.worldH - 160, target.y + Math.sin(approachAngle) * desiredStandoff));
+          } else {
+            // Hold firing station oriented for optimal broadside or spinal arc
             targetX = s.x;
             targetY = s.y;
-            desiredHeading =
-              def.id === 'imperator' ? Math.atan2(target.y - s.y, target.x - s.x) : broadsideHeading;
+            desiredHeading = getPreferredAttackHeading(def, s.angle, s.x, s.y, target.x, target.y, s.id);
           }
         }
       }
@@ -3544,6 +3621,7 @@ export class BattleSimulation {
       const body: MovementBody = {
         id: String(s.id),
         faction: s.faction,
+        team: teamIdForFaction(s.faction),
         isFighter: def.isStarfighter,
         rank: shipClassRank(def.shipClass),
         x: s.x,
