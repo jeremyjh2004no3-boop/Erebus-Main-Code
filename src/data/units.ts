@@ -2,6 +2,7 @@ import type { FactionId, UnitDef } from './types';
 import { CONCEPT_SHIPS } from './conceptShips';
 import { XYNTARIA_SHIPS } from './xyntariaShips';
 import { DRONOS_SHIPS } from './dronosShips';
+import { KURAX_SHIPS } from './kuraxShips';
 import { COMMAND_SHIPS } from './commandShips';
 import { FACTION_BALANCE, getFactionWeaponDamageMult } from './factionBalance';
 import { WEAPONS } from './weapons';
@@ -1445,6 +1446,9 @@ export const UNITS: Record<string, UnitDef> = {
   // Dronos Crusaders (30 asymmetrical industrial warships + Foundry-01 Base + Defense Station)
   ...DRONOS_SHIPS,
 
+  // Kurax Horde (30 secret extragalactic living vessels + Spore-Bloom Citadel + Bastion Dome)
+  ...KURAX_SHIPS,
+
   // Faction Admiral Command Ships (Total War-style General units, 0 supply, 0 upkeep)
   ...COMMAND_SHIPS,
 };
@@ -1538,6 +1542,8 @@ const PURE_CARRIER_IDS = new Set([
   'resolute',
   'swarm_hive',
   'car_28_forge',
+  'gor_trax',
+  'thrax_vec',
 ]);
 
 for (const u of Object.values(UNITS)) {

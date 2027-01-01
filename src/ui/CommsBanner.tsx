@@ -46,6 +46,7 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
   const isThanaric = message.faction === 'thanaric';
   const isXyntaria = message.faction === 'xyntaria';
   const isDronos = message.faction === 'dronos';
+  const isKurax = message.faction === 'kurax';
   const accentBorder = message.isHostile
     ? isThanaric
       ? 'border-red-500/80'
@@ -53,14 +54,18 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
         ? 'border-emerald-500/80'
         : isDronos
           ? 'border-orange-500/80'
-          : 'border-amber-400/80'
+          : isKurax
+            ? 'border-purple-500/80'
+            : 'border-amber-400/80'
     : isThanaric
       ? 'border-red-500/65'
       : isXyntaria
         ? 'border-emerald-400/75'
         : isDronos
           ? 'border-orange-400/75'
-          : 'border-sky-400/70';
+          : isKurax
+            ? 'border-purple-400/75'
+            : 'border-sky-400/70';
 
   const stripeColor = message.isHostile
     ? isThanaric
@@ -69,14 +74,18 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
         ? 'bg-emerald-400'
         : isDronos
           ? 'bg-orange-500'
-          : 'bg-amber-400'
+          : isKurax
+            ? 'bg-purple-500'
+            : 'bg-amber-400'
     : isThanaric
       ? 'bg-amber-400'
       : isXyntaria
         ? 'bg-emerald-400'
         : isDronos
           ? 'bg-orange-400'
-          : 'bg-sky-400';
+          : isKurax
+            ? 'bg-purple-400'
+            : 'bg-sky-400';
 
   const eyebrowColor = message.isHostile
     ? isThanaric
@@ -85,14 +94,18 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
         ? 'text-emerald-300'
         : isDronos
           ? 'text-orange-300'
-          : 'text-amber-300'
+          : isKurax
+            ? 'text-purple-300'
+            : 'text-amber-300'
     : isThanaric
       ? 'text-amber-300'
       : isXyntaria
         ? 'text-emerald-300'
         : isDronos
           ? 'text-orange-300'
-          : 'text-sky-300';
+          : isKurax
+            ? 'text-purple-300'
+            : 'text-sky-300';
 
   const frameBorder = isThanaric
     ? 'border-red-500/50'
@@ -100,7 +113,9 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
       ? 'border-emerald-400/55'
       : isDronos
         ? 'border-orange-400/55'
-        : 'border-sky-400/50';
+        : isKurax
+          ? 'border-purple-400/55'
+          : 'border-sky-400/50';
   const glowStyle = message.isHostile
     ? isThanaric
       ? 'shadow-[0_12px_32px_rgba(127,29,29,0.55)]'
@@ -108,14 +123,18 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
         ? 'shadow-[0_12px_32px_rgba(6,78,59,0.55)]'
         : isDronos
           ? 'shadow-[0_12px_32px_rgba(154,52,18,0.55)]'
-          : 'shadow-[0_12px_32px_rgba(120,53,15,0.45)]'
+          : isKurax
+            ? 'shadow-[0_12px_32px_rgba(88,28,135,0.58)]'
+            : 'shadow-[0_12px_32px_rgba(120,53,15,0.45)]'
     : isThanaric
       ? 'shadow-[0_10px_28px_rgba(15,23,42,0.75)]'
       : isXyntaria
         ? 'shadow-[0_10px_28px_rgba(6,78,59,0.5)]'
         : isDronos
           ? 'shadow-[0_10px_28px_rgba(154,52,18,0.48)]'
-          : 'shadow-[0_10px_28px_rgba(8,47,73,0.55)]';
+          : isKurax
+            ? 'shadow-[0_10px_28px_rgba(88,28,135,0.52)]'
+            : 'shadow-[0_10px_28px_rgba(8,47,73,0.55)]';
 
   const scanTint = message.isHostile
     ? 'hud-scan-hostile'
@@ -125,7 +144,9 @@ export const CommsBanner: React.FC<CommsBannerProps> = ({
         ? 'hud-scan-xyntaria'
         : isDronos
           ? 'hud-scan-dronos'
-          : 'hud-scan-vanati';
+          : isKurax
+            ? 'hud-scan-kurax'
+            : 'hud-scan-vanati';
 
   return (
     <div

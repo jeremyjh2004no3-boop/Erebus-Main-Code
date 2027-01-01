@@ -619,17 +619,19 @@ export function stepMovementBody(
       if (altDiff > 16) continue;
     }
 
-    const allied = isAlliedBody(body, other);
     const combinedSafety = body.isFighter
       ? body.safetyRadius + other.safetyRadius
       : body.safetyRadius + other.safetyRadius * 0.92;
     const maxCheck = combinedSafety + (body.maxSpeed + other.maxSpeed) * horizon * 0.75;
     const dx = body.x - other.x;
+    if (dx > maxCheck || dx < -maxCheck) continue;
     const dy = body.y - other.y;
+    if (dy > maxCheck || dy < -maxCheck) continue;
     const distSq = dx * dx + dy * dy;
     if (distSq > maxCheck * maxCheck) {
       continue;
     }
+    const allied = isAlliedBody(body, other);
     const currentDist = Math.sqrt(distSq);
 
     // Determine right-of-way: smaller ships yield strongly to larger ships.

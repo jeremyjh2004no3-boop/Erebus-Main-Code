@@ -129,6 +129,26 @@ export const FACTION_BALANCE: Record<FactionId, FactionBalanceProfile> = {
     hangarSquadronBonus: 0,
     carrierExtraSquadron: false,
   },
+  kurax: {
+    id: 'kurax',
+    costMult: 1.04,
+    alloyMult: 0.96,
+    upkeepMult: 0.98,
+    supplyMult: 1.0,
+    buildTimeMult: 0.90,
+    speedMult: 0.96,
+    turnRateMult: 1.02,
+    shieldMult: 1.02,
+    armorMult: 1.18,
+    hullMult: 1.16,
+    sizeMult: 1.04,
+    warshipDamageMult: 1.14,
+    starfighterDamageMult: 1.12,
+    hangarRebuildTimeMult: 0.78,
+    hangarRebuildCostMult: 0.82,
+    hangarSquadronBonus: 0,
+    carrierExtraSquadron: false,
+  },
 };
 
 export function getFactionWeaponDamageMult(faction: FactionId, isStarfighter: boolean): number {

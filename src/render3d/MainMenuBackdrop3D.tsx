@@ -26,6 +26,7 @@ const FACTION_THRUST_COLORS: Record<FactionId, { core: number; tail: number }> =
   xyntaria: { core: 0xc2ffe6, tail: 0x10d48a },
   vanati: { core: 0xe2f4ff, tail: 0x38bdf8 },
   dronos: { core: 0xffedd5, tail: 0xf97316 },
+  kurax: { core: 0xf3e8ff, tail: 0xa855f7 },
 };
 
 // Expansive 30-ship armada rosters per faction using real 3D hull builders
@@ -162,6 +163,20 @@ const MENU_FLEET_ROSTERS: Record<FactionId, FleetSlot[]> = {
     { unitId: 'crv_03_sentry', targetLength: 1.5, offsetX: -4.6, offsetY: -4.4, offsetZ: -6.2, arrivalDelay: 0.32, bobPhase: 1.95, bobAmp: 0.21 },
     { unitId: 'crv_04_striker', targetLength: 1.5, offsetX: 16.6, offsetY: -1.6, offsetZ: 4.8, arrivalDelay: 1.08, bobPhase: 2.75, bobAmp: 0.2 },
   ],
+  kurax: [
+    { unitId: 'kel_oss', targetLength: 6.4, offsetX: 0.0, offsetY: 0.3, offsetZ: 0.0, arrivalDelay: 0.0, bobPhase: 0.2, bobAmp: 0.1 },
+    { unitId: 'gor_maw', targetLength: 5.5, offsetX: 5.4, offsetY: 2.1, offsetZ: -5.2, arrivalDelay: 0.28, bobPhase: 1.1, bobAmp: 0.12 },
+    { unitId: 'gor_trax', targetLength: 5.3, offsetX: 6.6, offsetY: -1.9, offsetZ: 5.0, arrivalDelay: 0.42, bobPhase: 2.0, bobAmp: 0.11 },
+    { unitId: 'vor_oss', targetLength: 4.0, offsetX: -4.1, offsetY: -1.1, offsetZ: -3.7, arrivalDelay: 0.15, bobPhase: 2.8, bobAmp: 0.14 },
+    { unitId: 'mor_oss', targetLength: 3.9, offsetX: 2.2, offsetY: 3.0, offsetZ: 4.6, arrivalDelay: 0.5, bobPhase: 3.5, bobAmp: 0.13 },
+    { unitId: 'zul_trax', targetLength: 3.6, offsetX: 9.8, offsetY: 0.5, offsetZ: -2.4, arrivalDelay: 0.72, bobPhase: 4.15, bobAmp: 0.12 },
+    { unitId: 'vor_kath', targetLength: 2.6, offsetX: -6.8, offsetY: 1.4, offsetZ: 2.4, arrivalDelay: 0.12, bobPhase: 0.75, bobAmp: 0.18 },
+    { unitId: 'vex', targetLength: 2.5, offsetX: -2.5, offsetY: -2.7, offsetZ: 3.6, arrivalDelay: 0.34, bobPhase: 1.85, bobAmp: 0.18 },
+    { unitId: 'kel_vec', targetLength: 2.4, offsetX: 4.7, offsetY: -4.1, offsetZ: 2.0, arrivalDelay: 0.58, bobPhase: 5.15, bobAmp: 0.17 },
+    { unitId: 'kel_rak_corv', targetLength: 1.8, offsetX: -8.6, offsetY: 0.2, offsetZ: -2.1, arrivalDelay: 0.08, bobPhase: 3.15, bobAmp: 0.22 },
+    { unitId: 'thrax', targetLength: 1.75, offsetX: -5.4, offsetY: 3.1, offsetZ: -1.0, arrivalDelay: 0.22, bobPhase: 4.65, bobAmp: 0.21 },
+    { unitId: 'mor_vec', targetLength: 1.7, offsetX: -3.2, offsetY: 1.9, offsetZ: 6.3, arrivalDelay: 0.44, bobPhase: 1.05, bobAmp: 0.2 },
+  ],
 };
 
 // All real planetary sectors from the project (exclude star, black hole, asteroid belts)
@@ -180,6 +195,7 @@ const PLANET_CANDIDATES: Array<{
   };
 }).filter(
   (p) =>
+    !p.sector.isWormhole &&
     p.archetype !== 'star' &&
     p.archetype !== 'black_hole' &&
     p.archetype !== 'asteroid_belt'

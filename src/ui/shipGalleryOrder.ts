@@ -68,6 +68,15 @@ export const GALLERY_FACTION_META: Record<
     borderClass: 'border-[#f97316]',
     activeBtnClass: 'bg-orange-600 text-orange-50 font-semibold',
   },
+  kurax: {
+    name: 'Kurax Horde',
+    shortName: 'Kurax',
+    code: 'KRX',
+    accentHex: '#c084fc',
+    textClass: 'text-purple-300',
+    borderClass: 'border-[#c084fc]',
+    activeBtnClass: 'bg-purple-700 text-purple-50 font-semibold',
+  },
 };
 
 export interface GalleryClassMeta {
@@ -144,6 +153,7 @@ const FACTION_ORDER_INDEX: Record<FactionId, number> = {
   xyntaria: 1,
   vanati: 2,
   dronos: 3,
+  kurax: 4,
 };
 
 export function resolveGalleryClassTier(

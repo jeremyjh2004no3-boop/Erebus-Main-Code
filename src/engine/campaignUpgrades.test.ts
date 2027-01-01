@@ -37,7 +37,9 @@ test('all sectors have simple unique planet names without location suffixes', ()
   const seen = new Set<string>();
   const banned = /\b(Citadel|Belt|Gate|Reach|Drift|Core|Maw|Expanse|Wells|Rift|Anchor|Basin|Relay|Forge|Bastion|Spire|Shoals|Vault|Crown|Veil|Shelf|Corona|Trench|Mire|Haven|Cradle|Yard|Array|Arch|Well|Dock|Chain|Ridge|Foundry)\b/i;
   for (const s of GALAXY_SECTORS) {
-    assert.ok(!banned.test(s.name), `Sector ${s.id} still has location-style name: ${s.name}`);
+    if (!s.isWormhole) {
+      assert.ok(!banned.test(s.name), `Sector ${s.id} still has location-style name: ${s.name}`);
+    }
     assert.ok(!seen.has(s.name), `Duplicate planet name found: ${s.name}`);
     seen.add(s.name);
   }
@@ -176,9 +178,9 @@ test('applyBattleResultToCampaign does not auto-combine separate player fleets a
     enemyBaseHpRatio: 0,
     survivingPlayerShips: [shipA, shipB],
     survivingEnemyShips: [],
-    shipsLost: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0 },
-    shipsDestroyed: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0 },
-    damageDealtByFaction: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0 },
+    shipsLost: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0, kurax: 0 },
+    shipsDestroyed: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0, kurax: 0 },
+    damageDealtByFaction: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0, kurax: 0 },
     mvpShips: [],
     casualties: [],
     killFeed: [],

@@ -129,6 +129,7 @@ export function getDefaultCustomSkirmishFleets(): CustomSkirmishFleets {
     vanati: getDefaultSkirmishFleet('vanati'),
     xyntaria: getDefaultSkirmishFleet('xyntaria'),
     dronos: getDefaultSkirmishFleet('dronos'),
+    kurax: getDefaultSkirmishFleet('kurax'),
   };
 }
 
@@ -309,12 +310,21 @@ const DEFAULT_ALLY_AVATARS: Record<FactionId, string[]> = {
     'dronos_command_4',
     'dronos_command_5',
   ],
+  kurax: [
+    'kurax_command_0',
+    'kurax_command_1',
+    'kurax_command_2',
+    'kurax_command_3',
+    'kurax_command_4',
+    'kurax_command_5',
+  ],
 };
 
 export function getDefaultOpponentFaction(playerFaction: FactionId): FactionId {
   if (playerFaction === 'thanaric') return 'vanati';
   if (playerFaction === 'xyntaria') return 'thanaric';
   if (playerFaction === 'dronos') return 'xyntaria';
+  if (playerFaction === 'kurax') return 'thanaric';
   return 'thanaric';
 }
 

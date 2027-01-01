@@ -20,6 +20,7 @@ function factionAccentText(f: FactionId): string {
   if (f === 'thanaric') return 'text-amber-300';
   if (f === 'xyntaria') return 'text-emerald-300';
   if (f === 'dronos') return 'text-orange-400';
+  if (f === 'kurax') return 'text-purple-300';
   return 'text-sky-300';
 }
 
@@ -27,6 +28,7 @@ function factionDotBg(f: FactionId): string {
   if (f === 'thanaric') return 'bg-amber-400';
   if (f === 'xyntaria') return 'bg-emerald-400';
   if (f === 'dronos') return 'bg-orange-500';
+  if (f === 'kurax') return 'bg-purple-400';
   return 'bg-sky-400';
 }
 
@@ -213,7 +215,9 @@ export function GameOverModal({
                   ? 'hud-btn-primary-xyntaria'
                   : playerFaction === 'dronos'
                     ? 'hud-btn-primary-dronos'
-                    : 'hud-btn-primary-vanati'
+                    : playerFaction === 'kurax'
+                      ? 'hud-btn-primary-kurax'
+                      : 'hud-btn-primary-vanati'
             }`}
           >
             {isCampaignEnd

@@ -12,10 +12,10 @@ import {
 } from './comms';
 import { countTotalExpandedLines, getRivalSpecificLines } from './commsLinesExpansion';
 
-test('all 190 portraits exist on disk and match faction/role structure', () => {
-  assert.equal(PORTRAITS.length, 190);
+test('all 240 portraits exist on disk and match faction/role structure', () => {
+  assert.equal(PORTRAITS.length, 240);
   const roles: PortraitRole[] = ['command', 'pilot', 'soldier', 'admin', 'gov'];
-  for (const faction of ['vanati', 'thanaric', 'xyntaria', 'dronos'] as const) {
+  for (const faction of ['vanati', 'thanaric', 'xyntaria', 'dronos', 'kurax'] as const) {
     const expectedPerRole = faction === 'dronos' ? 8 : 10;
     for (const role of roles) {
       assert.equal(PORTRAITS_BY_FACTION_ROLE[faction][role].length, expectedPerRole);
@@ -23,7 +23,9 @@ test('all 190 portraits exist on disk and match faction/role structure', () => {
         const rx =
           faction === 'dronos'
             ? /^\/assets\/portraits\/dronos\/unit_\d{2}\.jpg$/
-            : new RegExp(`^/assets/portraits/${faction}/${role}_\\d\\.jpg$`);
+            : faction === 'kurax'
+              ? /^\/assets\/portraits\/kurax\/(brood_seer|carapace_warden|skitter_kin)\.jpg$/
+              : new RegExp(`^/assets/portraits/${faction}/${role}_\\d\\.jpg$`);
         assert.match(p.src, rx);
         const diskPath = path.join(process.cwd(), 'public', p.src.replace(/^\//, ''));
         assert.equal(fs.existsSync(diskPath), true, `Missing portrait asset: ${diskPath}`);

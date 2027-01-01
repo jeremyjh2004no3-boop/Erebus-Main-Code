@@ -30,11 +30,11 @@ import { UNITS } from '../data/units';
 import { TECH_TREE } from '../data/techTree';
 import { DEFAULT_SCROLL_SENSITIVITY, sanitizeGraphicsSettings } from '../render3d/graphicsSettings';
 
-test('all 190 portraits map to valid 5-tier Admiral profiles across all 4 factions', () => {
-  assert.equal(ADMIRALS.length, 190);
+test('all 240 portraits map to valid 5-tier Admiral profiles across all 5 factions', () => {
+  assert.equal(ADMIRALS.length, 240);
   assert.deepEqual(ADMIRAL_HIERARCHY_ORDER, ['soldier', 'pilot', 'admin', 'command', 'gov']);
 
-  for (const faction of ['thanaric', 'vanati', 'xyntaria', 'dronos'] as const) {
+  for (const faction of ['thanaric', 'vanati', 'xyntaria', 'dronos', 'kurax'] as const) {
     const list = getFactionAdmirals(faction);
     const expectedCount = faction === 'dronos' ? 40 : 50;
     assert.equal(list.length, expectedCount, `${faction} must have ${expectedCount} officers`);

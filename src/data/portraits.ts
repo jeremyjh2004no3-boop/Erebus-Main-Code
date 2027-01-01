@@ -262,10 +262,78 @@ const PORTRAIT_ROSTER: Record<FactionId, Record<PortraitRole, Array<[string, str
       ['BFR-689', 'Blast-Furnace Warden', '/assets/portraits/dronos/unit_46.jpg'],
     ],
   },
+  // Kurax Horde — 50 locked living identities (zero serial stamps on display names).
+  kurax: {
+    // 1. Brood-Seers (01–10) — Command & Rift-Navigation
+    gov: [
+      ['Qel’zabbath', 'Rift-Prophet', '/assets/portraits/kurax/brood_seer.jpg'],
+      ['Xylophrax', 'Deep-Lane Cartographer', '/assets/portraits/kurax/brood_seer.jpg'],
+      ['Morbuncles', 'Harmonic Choir-Weaver', '/assets/portraits/kurax/brood_seer.jpg'],
+      ['Ourobix', 'Sector Spore-Archivist', '/assets/portraits/kurax/brood_seer.jpg'],
+      ['Tzimiskal', 'Gravity-Well Augur', '/assets/portraits/kurax/brood_seer.jpg'],
+      ['Gorgonip', 'Truce-Mimic Envoy', '/assets/portraits/kurax/brood_seer.jpg'],
+      ['Phthisik', 'Tide-Scheduler', '/assets/portraits/kurax/brood_seer.jpg'],
+      ['Yggdrub', 'Relic-Graft Curator', '/assets/portraits/kurax/brood_seer.jpg'],
+      ['Cacodemonia', 'Void-Echo Listener', '/assets/portraits/kurax/brood_seer.jpg'],
+      ['Zygomancy', 'Reserve Rift-Binder', '/assets/portraits/kurax/brood_seer.jpg'],
+    ],
+    // 2. Carapace Wardens (11–20) — Line & Siege Command
+    command: [
+      ['Brontoth', 'Line-Warden', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Chitinor', 'Bombardment Caller', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Sclerop', 'Hull-Mender Overseer', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Mandibulax', 'Flank-Breaker', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Ossifrag', 'Citadel Anchor', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Ichorthal', 'Siege-Maw Spotter', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Gastropodius', 'Boarding Marshal', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Necroplinth', 'Attrition Tactician', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Osteonex', 'Bastion Sentinel', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Pyropleura', 'Counter-Battery Lead', '/assets/portraits/kurax/carapace_warden.jpg'],
+    ],
+    // Carapace Wardens (21–25) & Skitter-Kin Vanguard (26–30)
+    soldier: [
+      ['Hirudinox', 'Trench-Leech Commander', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Malleor', 'Breach-Warden', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Arterion', 'Fleet-Artery Guard', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Sporevult', 'Orbital-Drop Director', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Cystok', 'Veteran Cull-Master', '/assets/portraits/kurax/carapace_warden.jpg'],
+      ['Slagwump', 'Grazer-Drone', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Tarsiq', 'Latch-Skiff Pilot', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Pustulon', 'Spore-Layer', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Calixor', 'Weld-Leech', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Verminex', 'Breacher-Mite', '/assets/portraits/kurax/skitter_kin.jpg'],
+    ],
+    // 3. Skitter-Kin Scouts & Strike Operators (10)
+    pilot: [
+      ['Antennae-Pip', 'Pinger-Scout', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Chelicerae-Z', 'Wire-Gnawer', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Spiculon', 'Flak-Burrower', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Terebrax', 'Hull-Tapper', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Spinneret-V', 'Net-Spinner', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Cinderblight', 'Cinder-Runner', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Mimicrab', 'Decoy-Mimic', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Gillen', 'Pod-Navigator', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Saltator', 'Shock-Hopper', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Ommat', 'Sensor-Gnat', '/assets/portraits/kurax/skitter_kin.jpg'],
+    ],
+    // 3. Skitter-Kin Harvesters & Logistics (10)
+    admin: [
+      ['Bilebag', 'Slurry-Carrier', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Ruminox', 'Scrap-Chewer', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Miasm', 'Toxin-Sprayer', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Acarix', 'Anchor-Tick', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Pincerz', 'Conduit-Nibbler', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Ossu-Maw', 'Tomb-Forager', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Graftik', 'Graft-Runner', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Larvok', 'Siege-Grub', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Siftor', 'Slag-Sifter', '/assets/portraits/kurax/skitter_kin.jpg'],
+      ['Nulch', 'Expendable Vanguard', '/assets/portraits/kurax/skitter_kin.jpg'],
+    ],
+  },
 };
 
 const ROLES: PortraitRole[] = ['command', 'pilot', 'soldier', 'admin', 'gov'];
-const FACTIONS: FactionId[] = ['vanati', 'thanaric', 'xyntaria', 'dronos'];
+const FACTIONS: FactionId[] = ['vanati', 'thanaric', 'xyntaria', 'dronos', 'kurax'];
 
 export const PORTRAITS: PortraitEntry[] = [];
 export const PORTRAITS_BY_FACTION_ROLE: Record<FactionId, Record<PortraitRole, PortraitEntry[]>> = {
@@ -273,6 +341,7 @@ export const PORTRAITS_BY_FACTION_ROLE: Record<FactionId, Record<PortraitRole, P
   thanaric: { command: [], pilot: [], soldier: [], admin: [], gov: [] },
   xyntaria: { command: [], pilot: [], soldier: [], admin: [], gov: [] },
   dronos: { command: [], pilot: [], soldier: [], admin: [], gov: [] },
+  kurax: { command: [], pilot: [], soldier: [], admin: [], gov: [] },
 };
 
 for (const faction of FACTIONS) {
@@ -313,18 +382,30 @@ export function getRoleDisplayLabel(faction: FactionId, role: PortraitRole, isHo
         ? 'FEDERATION'
         : faction === 'dronos'
           ? 'CRUSADE'
-          : 'VANATI'
+          : faction === 'kurax'
+            ? 'KURAX HORDE'
+            : 'VANATI'
     : role === 'gov'
       ? faction === 'dronos'
         ? 'SIGNAL CORE'
-        : 'COUNCIL'
+        : faction === 'kurax'
+          ? 'BROOD-SEERS'
+          : 'COUNCIL'
       : role === 'admin'
-        ? 'LOGISTICS'
+        ? faction === 'kurax'
+          ? 'SKITTER-KIN'
+          : 'LOGISTICS'
         : role === 'pilot'
-          ? 'FLIGHT WING'
+          ? faction === 'kurax'
+            ? 'SKITTER-KIN'
+            : 'FLIGHT WING'
           : role === 'soldier'
-            ? 'INFANTRY'
-            : 'COMMAND';
+            ? faction === 'kurax'
+              ? 'WARDENS'
+              : 'INFANTRY'
+            : faction === 'kurax'
+              ? 'CARAPACE WARDENS'
+              : 'COMMAND';
   const roleLabel =
     role === 'gov'
       ? faction === 'thanaric'
@@ -333,7 +414,9 @@ export function getRoleDisplayLabel(faction: FactionId, role: PortraitRole, isHo
           ? 'Federation Senate'
           : faction === 'dronos'
             ? 'War Council'
-            : 'Republic Council'
+            : faction === 'kurax'
+              ? 'Brood-Seers'
+              : 'Republic Council'
       : ROLE_LABELS[role];
   return isHostile ? `HOSTILE · ${prefix} ${roleLabel.toUpperCase()}` : `COMMS · ${roleLabel.toUpperCase()}`;
 }

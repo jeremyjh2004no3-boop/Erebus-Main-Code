@@ -993,4 +993,228 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       unlocksUnits: [], effect: { shieldBonus: 0.06 },
     },
   ],
+
+  kurax: [
+    // --- LOGISTICS (Bio-Slag Vats, Spore Vaults, Metabolic Economy) ---
+    {
+      id: 'kr_spore_vaults_1', faction: 'kurax', name: 'Brood-Node Incubators I',
+      description: '+2,800 Credit cap & +1,000 Alloy cap via living spore-vaults.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 155, alloyCost: 30, researchTime: 13,
+      unlocksUnits: [], effect: { creditCapBonus: 2800, alloyCapBonus: 1000 },
+    },
+    {
+      id: 'kr_slag_digestion', faction: 'kurax', name: 'Slag-Digesting Siphons',
+      description: '-8% brood upkeep & +1,100 Credit cap from rendered battle-slag.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 170, alloyCost: 32, researchTime: 14,
+      unlocksUnits: [], effect: { upkeepReduction: 0.08, creditCapBonus: 1100 },
+    },
+    {
+      id: 'kr_auger_roots', faction: 'kurax', name: 'Auger-Root Extractors I',
+      description: '+1,600 Alloy cap & +9% hatchery growth speed.',
+      tier: 1, branch: 'logistics', prereqs: [], creditCost: 185, alloyCost: 38, researchTime: 15,
+      unlocksUnits: [], effect: { alloyCapBonus: 1600, buildSpeedBonus: 0.09 },
+    },
+    {
+      id: 'kr_spore_vaults_2', faction: 'kurax', name: 'Brood-Node Incubators II',
+      description: '+5,000 Credit cap & +2,100 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['kr_spore_vaults_1'], creditCost: 310, alloyCost: 68, researchTime: 21,
+      unlocksUnits: [], effect: { creditCapBonus: 5000, alloyCapBonus: 2100 },
+    },
+    {
+      id: 'kr_graft_tenders', faction: 'kurax', name: 'Ichor Graft-Mending',
+      description: '+26% hull regeneration & +1,100 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['kr_slag_digestion'], creditCost: 325, alloyCost: 78, researchTime: 22,
+      unlocksUnits: [], effect: { repairBonus: 0.26, alloyCapBonus: 1100 },
+    },
+    {
+      id: 'kr_rift_anchorage', faction: 'kurax', name: 'Rift-Anchor Conduits',
+      description: '+14 Fleet supply cap & -8% upkeep.',
+      tier: 2, branch: 'logistics', prereqs: ['kr_auger_roots'], creditCost: 330, alloyCost: 75, researchTime: 22,
+      unlocksUnits: [], effect: { fleetCapBonus: 14, upkeepReduction: 0.08 },
+    },
+    {
+      id: 'kr_maw_reservoir', faction: 'kurax', name: 'Abyssal Slurry Vats',
+      description: '+9,000 Credit cap, +3,600 Alloy cap, & +12% growth speed.',
+      tier: 3, branch: 'logistics', prereqs: ['kr_spore_vaults_2'], creditCost: 530, alloyCost: 135, researchTime: 29,
+      unlocksUnits: [], effect: { creditCapBonus: 9000, alloyCapBonus: 3600, buildSpeedBonus: 0.12 },
+    },
+    {
+      id: 'kr_swarm_logistics', faction: 'kurax', name: 'Endless Brood-Tide',
+      description: '+22 Fleet supply cap & -10% upkeep.',
+      tier: 3, branch: 'logistics', prereqs: ['kr_graft_tenders', 'kr_rift_anchorage'], creditCost: 565, alloyCost: 150, researchTime: 31,
+      unlocksUnits: [], effect: { fleetCapBonus: 22, upkeepReduction: 0.1 },
+    },
+    {
+      id: 'kr_rift_citadel_reserve', faction: 'kurax', name: 'Spore-Bloom Reserve',
+      description: '+15,500 Credit cap, +6,200 Alloy cap, & +28% graft repair.',
+      tier: 4, branch: 'logistics', prereqs: ['kr_maw_reservoir', 'kr_swarm_logistics'], creditCost: 850, alloyCost: 255, researchTime: 40,
+      unlocksUnits: [], effect: { creditCapBonus: 15500, alloyCapBonus: 6200, repairBonus: 0.28 },
+    },
+
+    // --- SYSTEMS (Membrane Sensors, Ossuary Shields, Bio-Thrusters) ---
+    {
+      id: 'kr_membrane_spires', faction: 'kurax', name: 'Membrane Sensor Spires',
+      description: '+14% Sensor range across translucent bio-telemetry sails.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 165, alloyCost: 28, researchTime: 13,
+      unlocksUnits: [], effect: { sensorBonus: 0.14 },
+    },
+    {
+      id: 'kr_ossuary_shields_1', faction: 'kurax', name: 'Ossuary Shield Relays I',
+      description: '+12% Violet harmonic shield capacity on Kurax broods.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 195, alloyCost: 42, researchTime: 15,
+      unlocksUnits: [], effect: { shieldBonus: 0.12 },
+    },
+    {
+      id: 'kr_rift_flutter', faction: 'kurax', name: 'Rift-Vent Propulsion',
+      description: '+14% Starfighter & interceptor velocity.',
+      tier: 1, branch: 'systems', prereqs: [], creditCost: 180, alloyCost: 34, researchTime: 14,
+      unlocksUnits: [], effect: { fighterSpeedBonus: 0.14 },
+    },
+    {
+      id: 'kr_void_echo_array', faction: 'kurax', name: 'Void-Echo Harmonics',
+      description: '+10% Weapon damage & +12% sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['kr_membrane_spires'], creditCost: 345, alloyCost: 85, researchTime: 22,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.1, sensorBonus: 0.12 },
+    },
+    {
+      id: 'kr_ossuary_shields_2', faction: 'kurax', name: 'Ossuary Shield Relays II',
+      description: '+17% Shield capacity & +12% repair rate.',
+      tier: 2, branch: 'systems', prereqs: ['kr_ossuary_shields_1'], creditCost: 370, alloyCost: 92, researchTime: 24,
+      unlocksUnits: [], effect: { shieldBonus: 0.17, repairBonus: 0.12 },
+    },
+    {
+      id: 'kr_sail_lattice', faction: 'kurax', name: 'Sail-Lattice Drift-Weir',
+      description: '+20% Sensor clarity & +10% swarm wing speed.',
+      tier: 3, branch: 'systems', prereqs: ['kr_void_echo_array', 'kr_rift_flutter'], creditCost: 520, alloyCost: 132, researchTime: 28,
+      unlocksUnits: [], effect: { sensorBonus: 0.2, fighterSpeedBonus: 0.1 },
+    },
+
+    // --- HULL EXPANSIONS (Basalt Chitin, Capitals) ---
+    {
+      id: 'kr_basalt_chitin', faction: 'kurax', name: 'Basalt-Bone Ossification',
+      description: '+14% Armor plating across all Kurax vessels.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 205, alloyCost: 48, researchTime: 16,
+      unlocksUnits: [], effect: { armorBonus: 0.14 },
+    },
+    {
+      id: 'kr_cathedral_keels', faction: 'kurax', name: 'Rib-Vault Metamorphosis',
+      description: 'Unlocks Vor-Oss, Kel-Rax, and Mor-Oss capital husks.',
+      tier: 3, branch: 'hull', prereqs: ['kr_chitin_cruisers', 'kr_basalt_chitin'], creditCost: 760, alloyCost: 225, researchTime: 40,
+      unlocksUnits: ['vor_oss', 'kel_rax', 'mor_oss'], effect: { armorBonus: 0.12 },
+    },
+    {
+      id: 'kr_ring_yards', faction: 'kurax', name: 'Calcification Ring Yards',
+      description: '+16% Build speed & +12 Fleet supply cap.',
+      tier: 3, branch: 'hull', prereqs: ['kr_chitin_cruisers'], creditCost: 540, alloyCost: 145, researchTime: 30,
+      unlocksUnits: [], effect: { buildSpeedBonus: 0.16, fleetCapBonus: 12 },
+    },
+
+    // --- ORDNANCE EXPANSIONS (Spore Barrage, Rift Beams, Siege Capitals) ---
+    {
+      id: 'kr_acid_glands', faction: 'kurax', name: 'Corrosive Spore Envelopes',
+      description: '+11% Weapon damage across all bio-ordnance.',
+      tier: 2, branch: 'ordnance', prereqs: ['kr_rift_strands'], creditCost: 355, alloyCost: 85, researchTime: 23,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.11 },
+    },
+    {
+      id: 'kr_violet_lances', faction: 'kurax', name: 'Focused Rift-Lances',
+      description: '+12% Weapon damage & +8% shield resistance.',
+      tier: 2, branch: 'ordnance', prereqs: ['kr_magma_ichor'], creditCost: 410, alloyCost: 102, researchTime: 25,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.12, shieldBonus: 0.08 },
+    },
+    {
+      id: 'kr_siege_capitals', faction: 'kurax', name: 'Apex Siege Metamorphs',
+      description: 'Unlocks Mal-Oss, Vex-Vec, and Sil-Rax dreadnoughts.',
+      tier: 3, branch: 'ordnance', prereqs: ['kr_magma_ichor', 'kr_violet_lances'], creditCost: 785, alloyCost: 235, researchTime: 42,
+      unlocksUnits: ['mal_oss', 'vex_vec', 'sil_rax'], effect: { weaponDamageBonus: 0.1 },
+    },
+
+    // --- COMMAND EXPANSIONS (Brood-Seer & Warden Castes) ---
+    {
+      id: 'kr_admiral_pilot', faction: 'kurax', name: 'Skitter-Kin Instincts',
+      description: 'Unlocks Rank 2 Latch-Pilots (24 Command Pts, +wing & fleet speed).',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 180, alloyCost: 30, researchTime: 14,
+      unlocksUnits: [], unlocksAdmiralRole: 'pilot', effect: { fighterSpeedBonus: 0.06 },
+    },
+    {
+      id: 'kr_admiral_admin', faction: 'kurax', name: 'Spore-Archivist Synapses',
+      description: 'Unlocks Rank 3 Brood-Curators (34 Command Pts, shield & upkeep reduction).',
+      tier: 2, branch: 'command', prereqs: ['kr_admiral_pilot'], creditCost: 310, alloyCost: 65, researchTime: 20,
+      unlocksUnits: [], unlocksAdmiralRole: 'admin', effect: { upkeepReduction: 0.05 },
+    },
+    {
+      id: 'kr_admiral_command', faction: 'kurax', name: 'Carapace Warden Choir',
+      description: 'Unlocks Rank 4 Carapace Wardens (46 Command Pts, high firepower & sensors).',
+      tier: 3, branch: 'command', prereqs: ['kr_admiral_admin'], creditCost: 520, alloyCost: 120, researchTime: 28,
+      unlocksUnits: [], unlocksAdmiralRole: 'command', effect: { weaponDamageBonus: 0.06 },
+    },
+    {
+      id: 'kr_admiral_gov', faction: 'kurax', name: 'Brood-Seer Prescience',
+      description: 'Unlocks Rank 5 Brood-Seers (64 Command Pts, elite fleet bonuses).',
+      tier: 4, branch: 'command', prereqs: ['kr_admiral_command'], creditCost: 820, alloyCost: 220, researchTime: 36,
+      unlocksUnits: [], unlocksAdmiralRole: 'gov', effect: { shieldBonus: 0.06, armorBonus: 0.06 },
+    },
+
+    // --- MINOR DOCTRINE NODES (2 per branch) ---
+    {
+      id: 'kr_minor_hull_1', faction: 'kurax', name: 'Calcified Rib-Bracing',
+      description: 'Minor upgrade: +5% Armor on all living hulls.',
+      tier: 1, branch: 'hull', prereqs: [], creditCost: 105, alloyCost: 20, researchTime: 9,
+      unlocksUnits: [], effect: { armorBonus: 0.05 },
+    },
+    {
+      id: 'kr_minor_hull_2', faction: 'kurax', name: 'Rapid Shedding Jigs',
+      description: 'Minor upgrade: +6% Growth speed & +4% armor.',
+      tier: 2, branch: 'hull', prereqs: ['kr_minor_hull_1'], creditCost: 195, alloyCost: 40, researchTime: 12,
+      unlocksUnits: [], effect: { buildSpeedBonus: 0.06, armorBonus: 0.04 },
+    },
+    {
+      id: 'kr_minor_ord_1', faction: 'kurax', name: 'Pressurized Ichor Sacs',
+      description: 'Minor upgrade: +4% Weapon damage.',
+      tier: 1, branch: 'ordnance', prereqs: [], creditCost: 110, alloyCost: 22, researchTime: 9,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.04 },
+    },
+    {
+      id: 'kr_minor_ord_2', faction: 'kurax', name: 'Barbed Spine Tips',
+      description: 'Minor upgrade: +5% Weapon damage & +4% wing speed.',
+      tier: 2, branch: 'ordnance', prereqs: ['kr_minor_ord_1'], creditCost: 200, alloyCost: 42, researchTime: 12,
+      unlocksUnits: [], effect: { weaponDamageBonus: 0.05, fighterSpeedBonus: 0.04 },
+    },
+    {
+      id: 'kr_minor_cmd_1', faction: 'kurax', name: 'Harmonic Pheromone Sync',
+      description: 'Minor upgrade: +5 Fleet supply cap.',
+      tier: 1, branch: 'command', prereqs: [], creditCost: 105, alloyCost: 18, researchTime: 9,
+      unlocksUnits: [], effect: { fleetCapBonus: 5 },
+    },
+    {
+      id: 'kr_minor_cmd_2', faction: 'kurax', name: 'Choir Node Resonance',
+      description: 'Minor upgrade: +6 Fleet supply cap & +5% sensor range.',
+      tier: 2, branch: 'command', prereqs: ['kr_minor_cmd_1'], creditCost: 190, alloyCost: 38, researchTime: 12,
+      unlocksUnits: [], effect: { fleetCapBonus: 6, sensorBonus: 0.05 },
+    },
+    {
+      id: 'kr_minor_log_1', faction: 'kurax', name: 'Expanded Slurry Bladders',
+      description: 'Minor upgrade: +1,000 Credit cap & +400 Alloy cap.',
+      tier: 2, branch: 'logistics', prereqs: ['kr_spore_vaults_1'], creditCost: 180, alloyCost: 34, researchTime: 12,
+      unlocksUnits: [], effect: { creditCapBonus: 1000, alloyCapBonus: 400 },
+    },
+    {
+      id: 'kr_minor_log_2', faction: 'kurax', name: 'Siphoned Bio-Filaments',
+      description: 'Minor upgrade: -4% upkeep & +9% repair rate.',
+      tier: 3, branch: 'logistics', prereqs: ['kr_minor_log_1'], creditCost: 280, alloyCost: 62, researchTime: 15,
+      unlocksUnits: [], effect: { upkeepReduction: 0.04, repairBonus: 0.09 },
+    },
+    {
+      id: 'kr_minor_sys_1', faction: 'kurax', name: 'Acoustic Tendril Array',
+      description: 'Minor upgrade: +8% Sensor range.',
+      tier: 2, branch: 'systems', prereqs: ['kr_membrane_spires'], creditCost: 185, alloyCost: 35, researchTime: 12,
+      unlocksUnits: [], effect: { sensorBonus: 0.08 },
+    },
+    {
+      id: 'kr_minor_sys_2', faction: 'kurax', name: 'Harmonic Bone Capacitors',
+      description: 'Minor upgrade: +6% Shield capacity.',
+      tier: 3, branch: 'systems', prereqs: ['kr_minor_sys_1'], creditCost: 300, alloyCost: 68, researchTime: 15,
+      unlocksUnits: [], effect: { shieldBonus: 0.06 },
+    },
+  ],
 };

@@ -836,7 +836,9 @@ export function getRivalSpecificLines(
           ? 'Vanati'
           : targetFaction === 'xyntaria'
             ? 'Federation'
-            : 'Dronos';
+            : targetFaction === 'kurax'
+              ? 'Kurax'
+              : 'Dronos';
     return [
       `Confirmed kill on the ${targetName} {unit}! Shifting guns to the next priority hull.`,
       `Hostile ${targetName} {unit} just broke apart! Keep pressure on their line.`,
@@ -847,6 +849,7 @@ export function getRivalSpecificLines(
 }
 
 export function getExpandedLines(eventType: CommsEventType, faction: FactionId): string[] {
+  if (faction === 'kurax') return [];
   const bank =
     faction === 'thanaric'
       ? TH_EVENT_BANK
@@ -859,6 +862,7 @@ export function getExpandedLines(eventType: CommsEventType, faction: FactionId):
 }
 
 export function countTotalExpandedLines(faction: FactionId): number {
+  if (faction === 'kurax') return 0;
   const bank =
     faction === 'thanaric'
       ? TH_EVENT_BANK

@@ -21,8 +21,8 @@ test('all Codex unit, sector, and tech references resolve to real game definitio
   assert.equal(result.valid, true);
 });
 
-test('all four faction dossiers contain full lore, doctrines, leaders with portraits, and command ships', () => {
-  assert.deepEqual(CODEX_FACTION_ORDER, ['thanaric', 'xyntaria', 'vanati', 'dronos']);
+test('all five faction dossiers contain full lore, doctrines, leaders with portraits, and command ships', () => {
+  assert.deepEqual(CODEX_FACTION_ORDER, ['thanaric', 'xyntaria', 'vanati', 'dronos', 'kurax']);
 
   for (const fid of CODEX_FACTION_ORDER) {
     const d = CODEX_FACTIONS[fid];

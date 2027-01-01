@@ -8,8 +8,8 @@ import {
   techNodeBoxesOverlap,
 } from './techTreeLayout';
 
-test('hexagonal tech tree layout produces zero node/label collisions for all 4 factions', () => {
-  const factions: FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos'];
+test('hexagonal tech tree layout produces zero node/label collisions for all 5 factions', () => {
+  const factions: FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos', 'kurax'];
   for (const faction of factions) {
     const nodes = TECH_TREE[faction];
     const layout = computeTechConstellationLayout(nodes);

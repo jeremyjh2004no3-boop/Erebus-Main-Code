@@ -17,6 +17,8 @@
     --xyntaria-accent: #34d399;
     --dronos-primary: #ea580c;
     --dronos-accent: #f97316;
+    --kurax-primary: #7e22ce;
+    --kurax-accent: #c084fc;
   }
 
   * {
@@ -121,6 +123,17 @@
 .hud-btn-primary-dronos:hover:not(:disabled) {
   background: rgba(234, 88, 12, 0.98);
   border-color: rgba(253, 186, 116, 0.96);
+}
+
+.hud-btn-primary-kurax {
+  background: rgba(126, 34, 206, 0.94);
+  border: 1px solid rgba(192, 132, 252, 0.82);
+  color: #faf5ff;
+}
+
+.hud-btn-primary-kurax:hover:not(:disabled) {
+  background: rgba(147, 51, 234, 0.98);
+  border-color: rgba(216, 180, 254, 0.96);
 }
 
 .hud-scroll {
@@ -229,6 +242,10 @@
 
 .hud-scan-dronos {
   --scan-rgb: 249, 115, 22;
+}
+
+.hud-scan-kurax {
+  --scan-rgb: 192, 132, 252;
 }
 
 .hud-scan-hostile {

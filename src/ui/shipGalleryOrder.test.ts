@@ -21,8 +21,13 @@ test('all playable ships resolve to a valid gallery class tier and preserve all 
     counts.corvette +
     counts.strike;
   assert.equal(sumTiers, counts.all);
-  assert.equal(counts.command, 8); // 4 command ships + 4 home starbases
-  assert.equal(counts.capital, 16); // Strictly 4 Capitals per faction across 4 factions
+  assert.equal(counts.command, 10); // 5 command ships + 5 home starbases
+  const defaultCounts = getGalleryClassCounts(
+    allPlayable.filter((u) => u.faction !== 'kurax'),
+    'all',
+    '',
+  );
+  assert.equal(defaultCounts.capital, 16); // Strictly 4 Capitals per default faction across 4 factions
 });
 
 test('gallery ordering organizes ships strictly by class tier and faction rather than file insertion order', () => {
@@ -34,7 +39,7 @@ test('gallery ordering organizes ships strictly by class tier and faction rather
     ['command', 'capital', 'cruiser', 'frigate', 'corvette', 'strike'],
   );
 
-  // Command ships & starbases are first, ordered thanaric -> xyntaria -> vanati -> dronos
+  // Command ships & starbases are first, ordered thanaric -> xyntaria -> vanati -> dronos -> kurax
   const cmdSection = sections[0];
   assert.deepEqual(
     cmdSection.units.map((u) => u.id),
@@ -47,6 +52,8 @@ test('gallery ordering organizes ships strictly by class tier and faction rather
       'vanati_base',
       'dronos_command_ship',
       'dronos_base',
+      'kurax_command_ship',
+      'kurax_base',
     ],
   );
 

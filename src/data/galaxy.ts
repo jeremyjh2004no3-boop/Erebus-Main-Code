@@ -631,6 +631,22 @@ export const GALAXY_SECTORS: SectorDef[] = [
     planetHue: 30,
     nebulaTint: 'rgba(249, 115, 22, 0.22)',
   },
+  // --- Kurax Horde Secret Origin (Far Outer-Rim Wormhole) ---
+  {
+    id: 'kurax_wormhole',
+    name: 'Kurax Rift',
+    x: -240,
+    y: -220,
+    neighbors: ['erebus_core', 'helios_drift'],
+    income: 16,
+    buildSlots: 4,
+    richness: 'medium',
+    description: 'An unstable violet wormhole yawning far beyond the edge of Erebus. Connects directly into Erebus and Helios—the sole breachhead of the Kurax Horde.',
+    planetHue: 278,
+    nebulaTint: 'rgba(168, 85, 247, 0.28)',
+    isWormhole: true,
+    hiddenUnlessDevMode: true,
+  },
 ];
 
 // Guarantee strictly symmetric bidirectional hyperlane adjacency across all 46 worlds
@@ -711,6 +727,7 @@ export const SECTOR_SYSTEM_POSITIONS: Record<string, SystemCoords3D> = {
   kepler_ridge: { x: 516, y: -22, z: 62 },
   xyntaria_prime: { x: 14, y: -48, z: 472 },
   dronos_prime: { x: -6, y: 50, z: -474 },
+  kurax_wormhole: { x: -1180, y: 115, z: -1080 },
 };
 
 export function getSectorSystemPos(sectorId: string): SystemCoords3D {

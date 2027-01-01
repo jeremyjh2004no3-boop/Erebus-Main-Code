@@ -144,6 +144,16 @@ function factionTheme(f: FactionId) {
       accentHex: '#f97316',
     };
   }
+  if (f === 'kurax') {
+    return {
+      text: 'text-purple-200',
+      border: 'border-purple-500/75',
+      ring: 'border-purple-400 shadow-[0_0_24px_rgba(168,85,247,0.5)]',
+      bar: 'bg-gradient-to-r from-purple-800 via-purple-500 to-fuchsia-400',
+      banner: 'bg-purple-950/60 border-purple-500/50',
+      accentHex: '#c084fc',
+    };
+  }
   return {
     text: 'text-sky-200',
     border: 'border-sky-500/70',

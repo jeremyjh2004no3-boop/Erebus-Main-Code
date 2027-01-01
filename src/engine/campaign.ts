@@ -18,7 +18,7 @@ import {
   getUnitEffectiveCost,
   isCapitalShip,
 } from '../data/economyConfig';
-import { FACTION_IDS, FACTIONS } from '../data/factions';
+import { ALL_FACTION_IDS, FACTIONS } from '../data/factions';
 import { GALAXY_SECTORS, getSectorDistance, SECTOR_BY_ID } from '../data/galaxy';
 import { getMoonsForSector, MOON_BY_ID, MOONS } from '../data/moons';
 import { STRUCTURES } from '../data/structures';
@@ -31,6 +31,7 @@ function makeFactionRecord<T>(factory: () => T): Record<FactionId, T> {
     vanati: factory(),
     xyntaria: factory(),
     dronos: factory(),
+    kurax: factory(),
   };
 }
 import {
@@ -237,6 +238,8 @@ export function createInitialCampaign(
     const isVanatiHome = s.id === 'vanati_prime';
     const isXyntariaHome = s.id === 'xyntaria_prime';
     const isDronosHome = s.id === 'dronos_prime';
+    const isKuraxActive = playerFaction === 'kurax';
+    const isKuraxHome = isKuraxActive && s.id === 'kurax_wormhole';
     const owner: FactionId | null = isThanaricHome
       ? 'thanaric'
       : isVanatiHome
@@ -245,7 +248,9 @@ export function createInitialCampaign(
           ? 'xyntaria'
           : isDronosHome
             ? 'dronos'
-            : null;
+            : isKuraxHome
+              ? 'kurax'
+              : null;
     sectors[s.id] = {
       id: s.id,
       owner,
@@ -254,11 +259,12 @@ export function createInitialCampaign(
         vanati: isVanatiHome || SECTOR_BY_ID['vanati_prime'].neighbors.includes(s.id),
         xyntaria: isXyntariaHome || (SECTOR_BY_ID['xyntaria_prime']?.neighbors.includes(s.id) ?? false),
         dronos: isDronosHome || (SECTOR_BY_ID['dronos_prime']?.neighbors.includes(s.id) ?? false),
+        kurax: isKuraxHome || (isKuraxActive && (SECTOR_BY_ID['kurax_wormhole']?.neighbors.includes(s.id) ?? false)),
       },
-      structures: isThanaricHome || isVanatiHome || isXyntariaHome || isDronosHome ? ['mining_station'] : [],
+      structures: isThanaricHome || isVanatiHome || isXyntariaHome || isDronosHome || isKuraxHome ? ['mining_station'] : [],
       captureProgress: 0,
       capturingFaction: null,
-      hasBase: isThanaricHome || isVanatiHome || isXyntariaHome || isDronosHome,
+      hasBase: isThanaricHome || isVanatiHome || isXyntariaHome || isDronosHome || isKuraxHome,
       baseUnitId: isThanaricHome
         ? 'thanaric_base'
         : isVanatiHome
@@ -267,7 +273,9 @@ export function createInitialCampaign(
             ? 'xyntaria_base'
             : isDronosHome
               ? 'dronos_base'
-              : null,
+              : isKuraxHome
+                ? 'kurax_base'
+                : null,
       baseHpRatio: 1,
     };
   }
@@ -299,6 +307,7 @@ export function createInitialCampaign(
   const defV = getDefaultAdmiralId('vanati', 0);
   const defX = getDefaultAdmiralId('xyntaria', 0);
   const defD = getDefaultAdmiralId('dronos', 0);
+  const defK = getDefaultAdmiralId('kurax', 0);
 
   const fleets: StrategicFleet[] = [
     {
@@ -353,6 +362,23 @@ export function createInitialCampaign(
       admiralId: defD,
       admiralIds: [defD],
     },
+    ...(playerFaction === 'kurax'
+      ? [
+          {
+            id: uid('flt_k'),
+            faction: 'kurax' as FactionId,
+            sectorId: 'kurax_wormhole',
+            ships: buildFleetShips('kurax', defK),
+            originSectorId: null,
+            movingToSectorId: null,
+            travelProgress: 0,
+            travelDuration: 6.0,
+            patrolMoonId: null,
+            admiralId: defK,
+            admiralIds: [defK],
+          },
+        ]
+      : []),
   ];
 
   const homeSectorId =
@@ -362,7 +388,9 @@ export function createInitialCampaign(
         ? 'xyntaria_prime'
         : playerFaction === 'dronos'
           ? 'dronos_prime'
-          : 'vanati_prime';
+          : playerFaction === 'kurax'
+            ? 'kurax_wormhole'
+            : 'vanati_prime';
 
   return {
     difficulty,
@@ -398,6 +426,7 @@ export function createInitialCampaign(
       vanati: [defV],
       xyntaria: [defX],
       dronos: [defD],
+      kurax: [defK],
     },
   };
 }
@@ -564,10 +593,11 @@ export function loadCampaignFromStorage(slot?: CampaignSlotIndex): CampaignState
         const exploredByV = s.neighbors.some((nb) => parsed.sectors[nb]?.owner === 'vanati');
         const exploredByX = s.neighbors.some((nb) => parsed.sectors[nb]?.owner === 'xyntaria');
         const exploredByD = s.neighbors.some((nb) => parsed.sectors[nb]?.owner === 'dronos');
+        const exploredByK = s.neighbors.some((nb) => parsed.sectors[nb]?.owner === 'kurax');
         parsed.sectors[s.id] = {
           id: s.id,
           owner: null,
-          exploredBy: { thanaric: exploredByT, vanati: exploredByV, xyntaria: exploredByX, dronos: exploredByD },
+          exploredBy: { thanaric: exploredByT, vanati: exploredByV, xyntaria: exploredByX, dronos: exploredByD, kurax: exploredByK },
           structures: [],
           captureProgress: 0,
           capturingFaction: null,
@@ -577,13 +607,16 @@ export function loadCampaignFromStorage(slot?: CampaignSlotIndex): CampaignState
         };
       } else {
         if (!parsed.sectors[s.id].exploredBy) {
-          parsed.sectors[s.id].exploredBy = { thanaric: false, vanati: false, xyntaria: false, dronos: false };
+          parsed.sectors[s.id].exploredBy = { thanaric: false, vanati: false, xyntaria: false, dronos: false, kurax: false };
         } else {
           if (parsed.sectors[s.id].exploredBy.xyntaria === undefined) {
             parsed.sectors[s.id].exploredBy.xyntaria = false;
           }
           if (parsed.sectors[s.id].exploredBy.dronos === undefined) {
             parsed.sectors[s.id].exploredBy.dronos = false;
+          }
+          if (parsed.sectors[s.id].exploredBy.kurax === undefined) {
+            parsed.sectors[s.id].exploredBy.kurax = false;
           }
         }
       }
@@ -594,7 +627,7 @@ export function loadCampaignFromStorage(slot?: CampaignSlotIndex): CampaignState
     if (!parsed.buildQueues) parsed.buildQueues = makeFactionRecord(() => []);
     if (!parsed.constructionPaused) parsed.constructionPaused = makeFactionRecord(() => false);
     if (!parsed.completedResearch) parsed.completedResearch = makeFactionRecord(() => []);
-    for (const f of FACTION_IDS) {
+    for (const f of ALL_FACTION_IDS) {
       if (parsed.credits[f] === undefined) parsed.credits[f] = ECONOMY_CONFIG.startingCredits;
       if (parsed.alloys[f] === undefined) parsed.alloys[f] = ECONOMY_CONFIG.startingAlloys;
       if (!Array.isArray(parsed.buildQueues[f])) parsed.buildQueues[f] = [];
@@ -631,7 +664,7 @@ export function loadCampaignFromStorage(slot?: CampaignSlotIndex): CampaignState
     if (!parsed.hiredAdmirals) {
       parsed.hiredAdmirals = makeFactionRecord(() => []);
     }
-    for (const f of FACTION_IDS) {
+    for (const f of ALL_FACTION_IDS) {
       if (!Array.isArray(parsed.hiredAdmirals[f])) parsed.hiredAdmirals[f] = [];
     }
 
@@ -1676,7 +1709,7 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
   });
 
   // Income, Alloys & Upkeep — clamp to storage caps & pause construction if depleted!
-  for (const faction of FACTION_IDS) {
+  for (const faction of ALL_FACTION_IDS) {
     const inc = calculateFactionIncomeBreakdown(state, faction);
     const caps = calculateFactionStorageCaps(state, faction);
     state.alloys[faction] = Math.min(caps.alloyCap, (state.alloys[faction] ?? 0) + inc.alloys * dt);
@@ -1716,7 +1749,7 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
   }
 
   // Advance build queues (paused if upkeep exhausted credits!)
-  for (const faction of FACTION_IDS) {
+  for (const faction of ALL_FACTION_IDS) {
     if (state.constructionPaused[faction]) continue;
     const q = state.buildQueues[faction] ?? [];
     if (q.length === 0) continue;
@@ -1965,7 +1998,7 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
   }
 
   // Keep permanent exploration memory updated whenever live sensors/scouts illuminate a sector
-  for (const faction of FACTION_IDS) {
+  for (const faction of ALL_FACTION_IDS) {
     const intel = computeSectorVisibility(state, faction);
     for (const s of GALAXY_SECTORS) {
       if (intel.visibility[s.id] === 'visible' && state.sectors[s.id]) {
@@ -2027,15 +2060,17 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
       vanati: state.fleets.filter((f) => f.faction === 'vanati' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
       xyntaria: state.fleets.filter((f) => f.faction === 'xyntaria' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
       dronos: state.fleets.filter((f) => f.faction === 'dronos' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
+      kurax: state.fleets.filter((f) => f.faction === 'kurax' && f.sectorId === secDef.id && !f.movingToSectorId && f.ships.length > 0),
     };
     const fleetByFaction: Record<FactionId, StrategicFleet | undefined> = {
       thanaric: fleetsByFaction.thanaric[0],
       vanati: fleetsByFaction.vanati[0],
       xyntaria: fleetsByFaction.xyntaria[0],
       dronos: fleetsByFaction.dronos[0],
+      kurax: fleetsByFaction.kurax[0],
     };
 
-    const presentFactions = FACTION_IDS.filter((f) => {
+    const presentFactions = ALL_FACTION_IDS.filter((f) => {
       const hasStatic = sec.owner === f && (sec.hasBase || sec.structures.includes('defense_station'));
       return fleetsByFaction[f].length > 0 || hasStatic;
     });
@@ -2129,7 +2164,7 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
       continue;
     }
 
-    const solo: FactionId | null = FACTION_IDS.find((f) => Boolean(fleetByFaction[f])) ?? null;
+    const solo: FactionId | null = ALL_FACTION_IDS.find((f) => Boolean(fleetByFaction[f])) ?? null;
 
     // Unified planet capture (neutral & undefended enemy planets capture the exact same way:
     // hover a fleet in orbit; enemy fleets arriving trigger battle to challenge capture)
@@ -2232,7 +2267,7 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
   state.convoySpawnTimer -= dt;
   if (state.convoySpawnTimer <= 0) {
     state.convoySpawnTimer = ECONOMY_CONFIG.trade.convoyDispatchIntervalSec;
-    for (const faction of FACTION_IDS) {
+    for (const faction of ALL_FACTION_IDS) {
       const activeCount = state.tradeConvoys.filter((c) => c.faction === faction).length;
       if (activeCount >= ECONOMY_CONFIG.trade.maxActiveConvoysPerFaction) continue;
       const candidates: Array<{ fromId: string; toId: string; score: number; creditValue: number; alloyValue: number }> = [];

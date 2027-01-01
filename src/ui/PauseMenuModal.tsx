@@ -1497,7 +1497,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                   <div>
                     <div className="text-xs font-bold uppercase tracking-wider text-rose-100">Enable Dev Mode</div>
                     <div className="text-[11px] text-slate-400">
-                      Unlocks Spawn Ship menu, fog reveal, resource grants, and telemetry tools.
+                      Unlocks secret faction <span className="text-purple-300 font-semibold">Kurax Horde</span> in Campaign &amp; Skirmish, plus Spawn Ship menu, fog reveal, resource grants, and telemetry tools.
                     </div>
                   </div>
                 </div>

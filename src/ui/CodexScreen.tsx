@@ -28,6 +28,7 @@ import thanaricHeroImg from '../assets/images/codex_thanaric_citadel_17984822136
 import xyntariaHeroImg from '../assets/images/codex_xyntaria_bastion_1798482212270.jpg';
 import vanatiHeroImg from '../assets/images/codex_vanati_shipyard_1798482212816.jpg';
 import dronosHeroImg from '../assets/images/codex_dronos_foundry_1798638229391.jpg';
+import kuraxHeroImg from '../assets/images/kurax_bastion_dome_1798824211260.jpg';
 
 export type CodexViewTab = CodexTabId;
 
@@ -37,10 +38,12 @@ const HERO_IMAGES: Record<CodexTabId, string> = {
   xyntaria: xyntariaHeroImg,
   vanati: vanatiHeroImg,
   dronos: dronosHeroImg,
+  kurax: kuraxHeroImg,
 };
 
 interface CodexScreenProps {
   initialTab?: CodexTabId;
+  devModeEnabled?: boolean;
   onOpenGallery?: (faction?: FactionId, unitId?: string) => void;
   onBack: () => void;
 }
@@ -89,6 +92,13 @@ const ACCENT_STYLES: Record<
     bar: 'bg-orange-400',
     subtleBg: 'bg-[#1c100a]/75',
     scrimColor: 'rgba(54, 20, 8, 0.78)',
+  },
+  kurax: {
+    text: 'text-purple-300',
+    border: 'border-purple-400',
+    bar: 'bg-purple-400',
+    subtleBg: 'bg-[#190a24]/75',
+    scrimColor: 'rgba(42, 12, 68, 0.80)',
   },
 };
 
@@ -621,9 +631,14 @@ function FactionDossierView({
 
 function OverviewArchiveView({
   onSelectFaction,
+  devModeEnabled = false,
 }: {
   onSelectFaction: (f: FactionId) => void;
+  devModeEnabled?: boolean;
 }) {
+  const visibleFactions = devModeEnabled
+    ? CODEX_FACTION_ORDER
+    : CODEX_FACTION_ORDER.filter((fid) => fid !== 'kurax');
   return (
     <div className="space-y-14 pb-16">
       {/* Chapter 01 — Survey */}
@@ -660,9 +675,9 @@ function OverviewArchiveView({
           </footer>
         </blockquote>
 
-        {/* Three Power Quick Dossier Switcher */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {CODEX_FACTION_ORDER.map((fid) => {
+        {/* Power Quick Dossier Switcher */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {visibleFactions.map((fid) => {
             const d = CODEX_FACTIONS[fid];
             const style = ACCENT_STYLES[fid];
             return (
@@ -812,10 +827,12 @@ function OverviewArchiveView({
 
 export function CodexScreen({
   initialTab = 'overview',
+  devModeEnabled = false,
   onOpenGallery,
   onBack,
 }: CodexScreenProps) {
-  const [activeTab, setActiveTab] = useState<CodexTabId>(initialTab);
+  const safeInitialTab: CodexTabId = !devModeEnabled && initialTab === 'kurax' ? 'overview' : initialTab;
+  const [activeTab, setActiveTab] = useState<CodexTabId>(safeInitialTab);
   const [activeChapter, setActiveChapter] = useState<CodexChapterId>('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [readProgress, setReadProgress] = useState(0);
@@ -824,12 +841,16 @@ export function CodexScreen({
     xyntaria: CODEX_FACTIONS.xyntaria.doctrines[0].id,
     vanati: CODEX_FACTIONS.vanati.doctrines[0].id,
     dronos: CODEX_FACTIONS.dronos.doctrines[0].id,
+    kurax: CODEX_FACTIONS.kurax.doctrines[0].id,
   });
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const searchResults = useMemo(() => searchCodexEntries(searchQuery), [searchQuery]);
+  const searchResults = useMemo(() => {
+    const raw = searchCodexEntries(searchQuery);
+    return devModeEnabled ? raw : raw.filter((r) => r.tab !== 'kurax');
+  }, [searchQuery, devModeEnabled]);
 
   const chapters: { id: CodexChapterId; index: string; label: string }[] =
     activeTab === 'overview'
@@ -891,6 +912,7 @@ export function CodexScreen({
       if (e.key === '3') switchTab('xyntaria');
       if (e.key === '4') switchTab('vanati');
       if (e.key === '5') switchTab('dronos');
+      if (e.key === '6' && devModeEnabled) switchTab('kurax');
       if (e.key === '/') {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -898,7 +920,7 @@ export function CodexScreen({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onBack, searchQuery]);
+  }, [onBack, searchQuery, devModeEnabled]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -958,6 +980,7 @@ export function CodexScreen({
               { id: 'xyntaria', label: 'Xyntaria Federation' },
               { id: 'vanati', label: 'Vanati Directorate' },
               { id: 'dronos', label: 'Dronos Crusaders' },
+              ...(devModeEnabled ? [{ id: 'kurax' as CodexTabId, label: 'Kurax Horde' }] : []),
             ] as { id: CodexTabId; label: string }[]
           ).map((item) => {
             const isActive = activeTab === item.id;
@@ -1019,6 +1042,7 @@ export function CodexScreen({
             { id: 'xyntaria', label: 'Xyntaria' },
             { id: 'vanati', label: 'Vanati' },
             { id: 'dronos', label: 'Dronos' },
+            ...(devModeEnabled ? [{ id: 'kurax' as CodexTabId, label: 'Kurax' }] : []),
           ] as { id: CodexTabId; label: string }[]
         ).map((item) => (
           <button
@@ -1156,6 +1180,7 @@ export function CodexScreen({
           <div className="max-w-[1100px] mx-auto">
             {activeTab === 'overview' ? (
               <OverviewArchiveView
+                devModeEnabled={devModeEnabled}
                 onSelectFaction={(fid) => switchTab(fid, 'overview')}
               />
             ) : (

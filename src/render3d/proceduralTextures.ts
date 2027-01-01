@@ -620,7 +620,7 @@ export function getShipHullMaps(anisotropy = 4): HullTextureSet {
 
 const decalCache = new Map<string, THREE.CanvasTexture>();
 
-export type DecalFaction = 'thanaric' | 'vanati' | 'xyntaria' | 'dronos';
+export type DecalFaction = 'thanaric' | 'vanati' | 'xyntaria' | 'dronos' | 'kurax';
 export type FactionDecalVariant = 'emblem' | 'stripe' | 'hazard';
 
 function finalizeDecalTex(canvas: HTMLCanvasElement, anisotropy = 4): THREE.CanvasTexture {

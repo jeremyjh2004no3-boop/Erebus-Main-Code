@@ -68,7 +68,9 @@ export function FormationPresetMenu({
         ? '#10b981'
         : playerFaction === 'dronos'
           ? '#f97316'
-          : '#38bdf8';
+          : playerFaction === 'kurax'
+            ? '#c084fc'
+            : '#38bdf8';
 
   const allPresets = useMemo(
     () => [...BUILT_IN_FORMATION_PRESETS, ...customPresets],
@@ -183,7 +185,9 @@ export function FormationPresetMenu({
         ? 'hud-scan-xyntaria'
         : playerFaction === 'dronos'
           ? 'hud-scan-dronos'
-          : 'hud-scan-vanati';
+          : playerFaction === 'kurax'
+            ? 'hud-scan-kurax'
+            : 'hud-scan-vanati';
 
   return (
     <div

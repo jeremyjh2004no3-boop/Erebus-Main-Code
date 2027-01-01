@@ -444,6 +444,7 @@ export function calculateFactionIncomeBreakdown(
     vanati: 0,
     xyntaria: 0,
     dronos: 0,
+    kurax: 0,
   };
   for (const s of Object.values(campaign.sectors)) {
     if (s.owner) ownedSectorCounts[s.owner] = (ownedSectorCounts[s.owner] ?? 0) + 1;
@@ -461,6 +462,7 @@ export function calculateFactionIncomeBreakdown(
       ownedSectorCounts.vanati,
       ownedSectorCounts.xyntaria,
       ownedSectorCounts.dronos,
+      ownedSectorCounts.kurax,
     );
     const deficit = maxOwned - ownedCount;
     if (deficit > 0) {
@@ -739,6 +741,7 @@ export function checkCampaignWinner(campaign: CampaignState): FactionId | null {
     vanati: 'vanati_prime',
     xyntaria: 'xyntaria_prime',
     dronos: 'dronos_prime',
+    kurax: 'kurax_wormhole',
   };
   const alive = (Object.keys(homeByFaction) as FactionId[]).filter((f) => {
     const home = campaign.sectors[homeByFaction[f]];

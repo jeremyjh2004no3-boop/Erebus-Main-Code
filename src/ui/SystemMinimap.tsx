@@ -114,9 +114,11 @@ export function SystemMinimap({ campaign, targetingFleetId, onFocusSector }: Sys
                   ? '#22c55e'
                   : state?.owner === 'dronos'
                     ? '#ff7a1a'
-                    : state?.owner === 'vanati'
-                      ? '#3b82f6'
-                      : '#94a3b8';
+                    : state?.owner === 'kurax'
+                      ? '#a855f7'
+                      : state?.owner === 'vanati'
+                        ? '#3b82f6'
+                        : '#94a3b8';
           } else if (vis === 'shrouded') {
             color =
               state?.owner === 'thanaric'
@@ -125,9 +127,11 @@ export function SystemMinimap({ campaign, targetingFleetId, onFocusSector }: Sys
                   ? '#14532d'
                   : state?.owner === 'dronos'
                     ? '#7c2d12'
-                    : state?.owner === 'vanati'
-                      ? '#1e3a8a'
-                      : '#475569';
+                    : state?.owner === 'kurax'
+                      ? '#581c87'
+                      : state?.owner === 'vanati'
+                        ? '#1e3a8a'
+                        : '#475569';
           }
 
           const hasPlayerFleet = campaign.fleets.some(
@@ -160,7 +164,9 @@ export function SystemMinimap({ campaign, targetingFleetId, onFocusSector }: Sys
                         ? 'rgba(52,211,153,0.48)'
                         : pf === 'dronos'
                           ? 'rgba(234,108,36,0.50)'
-                          : 'rgba(56,189,248,0.42)'
+                          : pf === 'kurax'
+                            ? 'rgba(192,132,252,0.50)'
+                            : 'rgba(56,189,248,0.42)'
                   }
                   strokeWidth={0.75}
                   strokeDasharray="2 2"

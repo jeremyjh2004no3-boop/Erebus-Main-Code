@@ -21,6 +21,7 @@ import { UNITS, PLAYABLE_UNIT_IDS } from '../data/units';
 import { WEAPONS } from '../data/weapons';
 import { GALAXY_SECTORS } from '../data/galaxy';
 import { STRUCTURES } from '../data/structures';
+import type { FactionId } from '../data/types';
 import { ECONOMY_CONFIG, getUnitBuildTime, getUnitEffectiveCost } from '../data/economyConfig';
 import { isUnitUnlocked, STARTER_UNLOCKED_UNITS, TECH_TREE } from '../data/techTree';
 import { TECH_TREE_EXPANSION } from '../data/techTreeExpansion';
@@ -38,8 +39,8 @@ import {
 } from './campaign';
 import type { CampaignState } from '../data/types';
 
-test('all 121 playable units across 4 factions have valid weapon, hangar, and stat references', () => {
-  assert.equal(PLAYABLE_UNIT_IDS.length, 121);
+test('all 153 playable units across 5 factions have valid weapon, hangar, and stat references', () => {
+  assert.equal(PLAYABLE_UNIT_IDS.length, 153);
   for (const id of PLAYABLE_UNIT_IDS) {
     const u = UNITS[id];
     assert.ok(u, `Missing unit ${id}`);
@@ -183,7 +184,7 @@ test('sector capture completes after holding an uncontested sector', () => {
 });
 
 test('galaxy connectivity, halved credit economy, upkeep, alloys, and fleet cap match economyConfig', () => {
-  assert.equal(GALAXY_SECTORS.length, 48);
+  assert.equal(GALAXY_SECTORS.length, 49);
   assert.equal(areSectorsConnected('thanaric_prime', 'iron_gate'), true);
   assert.equal(areSectorsConnected('thanaric_prime', 'vanati_prime'), false);
 
@@ -527,18 +528,20 @@ test('all weapon categories, charging weapons, and unique per-ship loadouts are 
   ] as const;
 
   const equippedKinds = new Set<string>();
-  const chargingWeaponsByFaction: Record<'thanaric' | 'vanati' | 'xyntaria' | 'dronos', Set<string>> = {
+  const chargingWeaponsByFaction: Record<FactionId, Set<string>> = {
     thanaric: new Set(),
     vanati: new Set(),
     xyntaria: new Set(),
     dronos: new Set(),
+    kurax: new Set(),
   };
 
-  const loadoutSignaturesByFaction: Record<'thanaric' | 'vanati' | 'xyntaria' | 'dronos', Map<string, string>> = {
+  const loadoutSignaturesByFaction: Record<FactionId, Map<string, string>> = {
     thanaric: new Map(),
     vanati: new Map(),
     xyntaria: new Map(),
     dronos: new Map(),
+    kurax: new Map(),
   };
 
   for (const id of PLAYABLE_UNIT_IDS) {
@@ -558,7 +561,7 @@ test('all weapon categories, charging weapons, and unique per-ship loadouts are 
     }
   }
 
-  for (const baseId of ['thanaric_base', 'vanati_base', 'xyntaria_base', 'dronos_base']) {
+  for (const baseId of ['thanaric_base', 'vanati_base', 'xyntaria_base', 'dronos_base', 'kurax_base']) {
     const b = UNITS[baseId];
     for (const hp of b.hardpoints) {
       const w = WEAPONS[hp.weaponId];

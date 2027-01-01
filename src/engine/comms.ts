@@ -71,7 +71,7 @@ export interface CommsAdvisorSpec {
  * Dronos is intentionally excluded and continues using its unit portrait pool.
  */
 export const FACTION_COMMS_ADVISORS: Record<
-  Exclude<FactionId, 'dronos'>,
+  Exclude<FactionId, 'dronos' | 'kurax'>,
   { combat: CommsAdvisorSpec; admin: CommsAdvisorSpec }
 > = {
   thanaric: {
@@ -190,6 +190,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'All Class-IV units reassigned to combat attrition. Reject truces. Harvest every organic world.',
       'Asset-001 signal locked. Proceeding south with ranged ordnance and zero waste.',
     ],
+    kurax: [
+      'Our wormhole lies far behind. Claim the core worlds and make the star ours.',
+      'The Rift sings toward Erebus. Break {enemyFaction} and seed every orbit with living chitin.',
+      'Brood-Seers have charted the breach. Advance from the far edge and feed the Horde.',
+    ],
   },
   sector_captured: {
     thanaric: [
@@ -216,6 +221,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Sector {planet} secured. Converting orbital relays to Crusade telemetry nodes.',
       'Control verified at {planet}. Proceed to next target coordinate.',
     ],
+    kurax: [
+      'Spores have taken root above {planet}. The brood claims this orbit.',
+      '{planet} is cocooned in living membrane. Digesters are rising over its orbital lanes.',
+      'Our tendrils bind {planet} to the Rift-chorus. Spread onward.',
+    ],
   },
   sector_lost: {
     thanaric: [
@@ -238,6 +248,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Foundry node lost over {planet}. Re-routing ore freighters and scheduling heavy counter-battery.',
       'Telemetry blackout at {planet}. Replacement tonnage queued at Foundry-01.',
     ],
+    kurax: [
+      'The brood link at {planet} was severed by {enemyFaction}. Send wardens to regrow the claim.',
+      '{planet} has gone silent in the chorus. Purge the trespassers and reclaim the slag.',
+    ],
   },
   moon_captured: {
     thanaric: [
@@ -255,6 +269,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     dronos: [
       'Automated drills anchored on {moon}. Surface extraction redirected to Crusade ore bins.',
       '{moon} logged as active salvage site. Zero waste detected.',
+    ],
+    kurax: [
+      'Auger-roots have pierced {moon}. Crust mass flows into the brood vaults.',
+      '{moon} is seeded and singing. Bio-slurry output climbs.',
     ],
   },
   moon_raided: {
@@ -274,6 +292,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Hostile fire impacting {moon}. Ore throughput degraded; dispatch Sentry screen to terminate raiders.',
       'Warning: {enemyFaction} raid logged at {moon}. Salvage loss exceeds acceptable variance.',
     ],
+    kurax: [
+      'Parasites gnaw at {moon}! Send Skitter-Kin swarms to strip them from orbit.',
+      'The extraction roots at {moon} bleed violet vapor under {enemyFaction} fire.',
+    ],
   },
   incoming_enemy_fleet: {
     thanaric: [
@@ -291,6 +313,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     dronos: [
       'Telemetry flags {enemyFaction} approaching {planet}. Charging rail capacitors for standoff engagement.',
       'Hostile mass detected inbound on {planet}. Preparing long-range slag barrage.',
+    ],
+    kurax: [
+      'Membrane sails quiver—{enemyFaction} vessels burn toward {planet}. Wake the wardens.',
+      'Gravity ripples herald {enemyFaction} arriving at {planet}. Gather the carapace line.',
     ],
   },
   siege_started: {
@@ -310,6 +336,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Hostile blockade active over {planet}. Foundry output halted pending counter-battery.',
       '{enemyFaction} bombarding {planet}. Redirect nearest battlecruisers to clear orbital lane.',
     ],
+    kurax: [
+      '{enemyFaction} shells blister the carapace dome above {planet}. Answer with swarm and spore!',
+      'Siege-fire hammers {planet}. Uncoil the rift-anchor and break their ring.',
+    ],
   },
   siege_relieved: {
     thanaric: [
@@ -327,6 +357,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     dronos: [
       'Blockade cleared at {planet}. Welder drones repairing hull trusses and resuming extraction.',
       'Hostile tonnage removed from {planet} orbit. Salvage cutters deploying.',
+    ],
+    kurax: [
+      'The ring around {planet} is broken. Tendrils drink the cooling wreckage.',
+      '{planet} breathes free again. The chorus swells.',
     ],
   },
   ship_built: {
@@ -350,6 +384,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Chassis complete: {unit}. Zero organic life-support waste installed.',
       '{unit} launched from slipway. Ranged batteries calibrated and ready.',
     ],
+    kurax: [
+      'Metamorphosis complete: {unit} slips from the hatchery and joins the chorus.',
+      'Fresh chitin hardens on {unit}. Point the brood toward fresh prey.',
+    ],
   },
   structure_built: {
     thanaric: [
@@ -367,6 +405,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     dronos: [
       '{structure} welded online at {planet}. Foundry output metrics updated.',
       'Structural fixture {structure} operational over {planet}. Zero defect detected.',
+    ],
+    kurax: [
+      '{structure} has blossomed over {planet}. Its roots anchor deeply in orbit.',
+      'The living calyx of {structure} pulses above {planet}.',
     ],
   },
   research_complete: {
@@ -386,6 +428,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'War Council compiled {tech}. Updated schematics pushing to every foundry berth.',
       'Optimization {tech} finalized. CPU-502 predicts increased attrition efficiency.',
     ],
+    kurax: [
+      'The Brood-Seers have woven {tech} into every living keel.',
+      'Mutation locked: {tech}. Carapace and spore adapt across the Horde.',
+    ],
   },
   upkeep_deficit: {
     thanaric: [
@@ -403,6 +449,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     dronos: [
       'Credit ledger reached zero. Foundry queues paused until LOG-412 rebalances extraction.',
       'Logistics fault: upkeep exceeds sector inflow. Claim high-yield ore worlds immediately.',
+    ],
+    kurax: [
+      'Growth slurry runs dry! Hatcheries pause until fresh slag or ore worlds feed the altars.',
+      'Our brood starves in orbit. Digest new wrecks or seize richer worlds.',
     ],
   },
   enemy_campaign_taunt: {
@@ -430,6 +480,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Asset-001 calculated your collapse in forty-eight hours. You are ahead of schedule.',
       'No truce protocol exists. We strip worlds down to bulk ore and move south.',
     ],
+    kurax: [
+      'Your painted steel will soften in our slag altars.',
+      'We did not cross the dark edge of Erebus to bargain with prey.',
+      'Listen to the Rift—your star-lanes already belong to the Horde.',
+    ],
   },
   campaign_victory: {
     thanaric: [
@@ -448,6 +503,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Diagnostic Packet 001 fulfilled. Erebus Expanse purged of {enemyFaction} and organic inefficiency.',
       'All forty-eight sectors converted to Foundry nodes. Zero waste achieved.',
     ],
+    kurax: [
+      'Erebus sings in violet harmony! {enemyFaction} lies digested beneath the Horde.',
+      'From the far-edge wormhole to the bright core, every world is ours.',
+    ],
   },
   campaign_defeat: {
     thanaric: [
@@ -465,6 +524,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     dronos: [
       'Foundry-01 offline. Signal cached in outer slag belt awaiting reboot.',
       'Organic coalition {enemyFaction} halted purge. Asset-001 enters cold dormancy.',
+    ],
+    kurax: [
+      'The Rift closes behind us. Spores sleep in the cold void until the next crossing.',
+      '{enemyFaction} broke this brood, yet deeper nests stir beyond the edge.',
     ],
   },
 
@@ -489,6 +552,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Hostile {enemyFaction} signatures locked. Enforce ranged attrition only—zero close-quarters drift.',
       'Railguns and slag mortars hot. Screen CAR-28 FORGE behind battlecruiser line.',
       'Combat directive active. Dismantle organic tonnage from standoff range.',
+    ],
+    kurax: [
+      'The chorus sharpens! Send the Skitter-Kin forward and drown {enemyFaction} in violet fire.',
+      'Rift apertures wide, brood-wards locked. Digest every hull in this orbit.',
     ],
   },
   enemy_taunt: {
@@ -520,6 +587,11 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Estimated salvage yield from your formation: significant.',
       'Cease inefficient maneuvering and submit chassis for recycling.',
     ],
+    kurax: [
+      'Your hulls are soft cages waiting to be cracked.',
+      'Even your brightest shields ring like glass against our chorus.',
+      'Feed the bio-slag! Run if your engines still obey you.',
+    ],
   },
   player_heavy_losses: {
     thanaric: [
@@ -545,6 +617,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Multiple slag bulkheads breached. Dispatch BCR-26 welder drones and preserve CAR-28 FORGE.',
       'Loss rate exceeds CPU-502 baseline. Re-anchor standoff firing line.',
       'Chassis expenditure rising. Maintain uninterrupted railgun return fire.',
+    ],
+    kurax: [
+      'Chitin splits across the front! Pull wounded brood hulls inside the Ossuary shield.',
+      'We bleed heavy ichor—hold the carapace line and bite back harder!',
     ],
   },
   player_winning: {
@@ -572,6 +648,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Target firing cadence degrading rapidly. Continue systematic purge.',
       'Victory probability trending toward 100%. Zero waste.',
     ],
+    kurax: [
+      'Their shells crack! Press the swarm and tear their flanks apart.',
+      'The chorus climbs—{enemyFaction} falters before our brood!',
+    ],
   },
   enemy_capital_destroyed: {
     thanaric: [
@@ -593,6 +673,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Target {unit} converted to scrap tonnage. Shifting railguns to next priority hull.',
       'Neutralization verified: {unit}. Salvage mass logged.',
       'Enemy {unit} deleted from tactical grid. Proceeding down queue.',
+    ],
+    kurax: [
+      'Their {unit} ruptures! Mark the drifting mass for the digesting altars.',
+      '{unit} is cracked open. Turn the siege maws to the next giant.',
     ],
   },
   player_capital_destroyed: {
@@ -616,6 +700,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Signal severed from {unit}. Zero organic casualties logged.',
       '{unit} hull expended. Reallocating firing arcs immediately.',
     ],
+    kurax: [
+      'A heavy voice falls silent—{unit} is lost. Grow another to avenge its shell.',
+      'Necrosis claims {unit}. Seal the breach in the brood-line!',
+    ],
   },
   base_critical: {
     thanaric: [
@@ -633,6 +721,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     dronos: [
       'Orbital Foundry bulkheads critical. Recall battlecruisers to screen station core.',
       '{enemyFaction} fire breaching Foundry-01 armor. Priority defense override active.',
+    ],
+    kurax: [
+      'The Spore-Bloom Citadel cracks under {enemyFaction} fire! Shield the heart of the brood!',
+      'Our anchor dome bleeds! Fold every remaining wing back to orbit.',
     ],
   },
   battle_victory: {
@@ -652,6 +744,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Engagement terminated. All {enemyFaction} signatures silent. Salvage cutters launching.',
       'Sector purged cleanly. Recalling Scythe and Torrent wings to CAR-28 FORGE.',
     ],
+    kurax: [
+      'The field lies silent beneath violet drifting spores. Feed the altars.',
+      '{enemyFaction} is broken. Recall the swarm and harvest the orbit.',
+    ],
   },
   battle_defeat: {
     thanaric: [
@@ -669,6 +765,10 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
     dronos: [
       'Attrition exceeded threshold. Retreating surviving signal rigs to northern Foundry.',
       'Tactical data uploaded to CPU-502. Rebuilding heavier hulls.',
+    ],
+    kurax: [
+      'Draw the surviving shells back through the rift-lane. We will hatch thicker armor.',
+      'This orbit is lost—scatter spores into the dark and return stronger.',
     ],
   },
 };
@@ -735,7 +835,7 @@ export function createCommsMessage(params: {
     speakerName = forcedPortrait.name;
     speakerTitle = forcedPortrait.title;
     avatarSrc = forcedPortrait.src;
-  } else if (speakerFaction !== 'dronos') {
+  } else if (speakerFaction !== 'dronos' && speakerFaction !== 'kurax') {
     const advisorSlot = ADMIN_RESEARCH_EVENTS.has(eventType) ? 'admin' : 'combat';
     const advisor = FACTION_COMMS_ADVISORS[speakerFaction][advisorSlot];
     role = advisor.role;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, RotateCcw, Scale, Shuffle, Swords } from 'lucide-react';
 import type { Difficulty, FactionId, ShipClass, UnitDef } from '../data/types';
-import { FACTIONS } from '../data/factions';
+import { FACTIONS, getPlayableFactionIds } from '../data/factions';
 import { PORTRAITS, type PortraitEntry } from '../data/portraits';
 import {
   buildSkirmishPreset,
@@ -39,6 +39,7 @@ interface SkirmishSetupProps {
   playerFaction: FactionId;
   difficulty: Difficulty;
   config: MultiSkirmishConfig;
+  devModeEnabled?: boolean;
   onPlayerFactionChange: (f: FactionId) => void;
   onDifficultyChange: (d: Difficulty) => void;
   onConfigChange: (next: MultiSkirmishConfig) => void;
@@ -47,8 +48,6 @@ interface SkirmishSetupProps {
 }
 
 type SlotKey = 'ally0' | 'ally1' | 'enemy0' | 'enemy1' | 'third' | 'fourth';
-
-const ALL_FACTIONS: FactionId[] = ['thanaric', 'vanati', 'xyntaria', 'dronos'];
 
 const PRESET_OPTIONS: Array<{ id: SkirmishPresetId; label: string }> = [
   { id: 'balanced', label: 'Balanced Fleet' },
@@ -173,6 +172,20 @@ function getFactionTheme(f: FactionId) {
       toneHz: 460,
     };
   }
+  if (f === 'kurax') {
+    return {
+      borderTone: 'border-purple-400/45',
+      topRim: 'bg-gradient-to-r from-transparent via-purple-400/75 to-transparent',
+      accentText: 'text-purple-300',
+      badgeBg: 'bg-purple-950/80 border-purple-400/50 text-purple-200',
+      headerBg: 'bg-gradient-to-r from-[#2c1147]/95 via-[#140821]/85 to-transparent',
+      rowBg: 'bg-[#1d0b2e]/60',
+      barFill: 'bg-gradient-to-r from-purple-700 to-purple-400',
+      primaryCta: 'hud-btn-primary-kurax',
+      radialRgb: 'rgba(168,85,247,0.20)',
+      toneHz: 410,
+    };
+  }
   return {
     borderTone: 'border-sky-400/45',
     topRim: 'bg-gradient-to-r from-transparent via-sky-400/75 to-transparent',
@@ -196,12 +209,14 @@ export function SkirmishSetupView({
   playerFaction,
   difficulty,
   config,
+  devModeEnabled = false,
   onPlayerFactionChange,
   onDifficultyChange,
   onConfigChange,
   onLaunch,
   onBack,
 }: SkirmishSetupProps) {
+  const playableFactions = useMemo(() => getPlayableFactionIds(devModeEnabled), [devModeEnabled]);
   const [classFilter, setClassFilter] = useState<Record<SlotKey, 'all' | ShipClass>>({
     ally0: 'all',
     ally1: 'all',
@@ -489,7 +504,7 @@ export function SkirmishSetupView({
 
   const handleRandomize = () => {
     audio.playUiClick(680);
-    const shuffled = [...ALL_FACTIONS].sort(() => Math.random() - 0.5);
+    const shuffled = [...playableFactions].sort(() => Math.random() - 0.5);
     const [f0, f1, f2, f3] = shuffled;
     const pickPreset = () => RANDOM_PRESETS[Math.floor(Math.random() * RANDOM_PRESETS.length)];
 
@@ -648,7 +663,7 @@ export function SkirmishSetupView({
               onChange={(e) => handleFactionChange(key, e.target.value as FactionId)}
               className="w-full px-1.5 py-1 text-[11.5px] bg-[#080f1d] border border-slate-700 text-slate-100 focus:outline-none focus:border-sky-400 cursor-pointer"
             >
-              {ALL_FACTIONS.map((fid) => (
+              {playableFactions.map((fid) => (
                 <option key={fid} value={fid} disabled={takenByOthers.has(fid)}>
                   {FACTIONS[fid].name}{takenByOthers.has(fid) ? ' (In Use)' : ''}
                 </option>

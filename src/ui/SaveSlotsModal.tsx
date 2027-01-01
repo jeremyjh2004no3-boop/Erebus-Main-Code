@@ -53,6 +53,11 @@ const FACTION_ACCENT: Record<FactionId, { bar: string; text: string; badge: stri
     text: 'text-orange-300',
     badge: 'bg-orange-950/60 border-orange-500/40 text-orange-200',
   },
+  kurax: {
+    bar: 'border-l-purple-400',
+    text: 'text-purple-300',
+    badge: 'bg-purple-950/60 border-purple-500/40 text-purple-200',
+  },
 };
 
 function formatElapsed(sec: number): string {

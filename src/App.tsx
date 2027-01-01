@@ -111,7 +111,7 @@ const EMPTY_HUD: BattleHUDSnapshot = {
   activeFormationParams: getDefaultFormationParams('line_of_battle'),
   targetPriority: 'balanced',
   killFeed: [],
-  damageDealtByFaction: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0 },
+  damageDealtByFaction: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0, kurax: 0 },
   enemyFaction: 'vanati',
   playerAdmiralId: null,
   playerAdmiralIds: [],
@@ -759,12 +759,15 @@ export default function App() {
             ? 'xyntaria_command_0'
             : fac === 'dronos'
               ? 'dronos_command_0'
-              : 'vanati_command_2';
+              : fac === 'kurax'
+                ? 'kurax_command_0'
+                : 'vanati_command_2';
       const avatarMap: Record<FactionId, string> = {
         thanaric: defaultAvatar('thanaric'),
         vanati: defaultAvatar('vanati'),
         xyntaria: defaultAvatar('xyntaria'),
         dronos: defaultAvatar('dronos'),
+        kurax: defaultAvatar('kurax'),
       };
       for (const s of [...cfg.allies, ...cfg.enemies, cfg.thirdFactionSlot, cfg.fourthFactionSlot]) {
         if (s && s.avatarId) avatarMap[s.faction] = s.avatarId;
@@ -2104,6 +2107,7 @@ export default function App() {
           saveSlots={saveSlots}
           activeSlot={activeSlot}
           settingsOpen={pauseMenuOpen}
+          devModeEnabled={devModeEnabled}
           onSubmenuActiveChange={(active) => {
             titleSubmenuOpenRef.current = active;
           }}
@@ -2493,6 +2497,7 @@ export default function App() {
       {screen === 'codex' && (
         <CodexScreen
           initialTab={codexInitialTab}
+          devModeEnabled={devModeEnabled}
           onOpenGallery={(fac, unitId) => {
             setGalleryInitialFilter(fac ?? 'all');
             setGalleryInitialUnitId(unitId);
@@ -2520,6 +2525,7 @@ export default function App() {
         <ShipGallery
           initialFilter={galleryInitialFilter}
           initialUnitId={galleryInitialUnitId}
+          devModeEnabled={devModeEnabled}
           onOpenCodex={(fac) => {
             setCodexInitialTab(fac ?? 'overview');
             setScreen('codex');

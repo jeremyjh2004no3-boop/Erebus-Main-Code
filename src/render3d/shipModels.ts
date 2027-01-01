@@ -31,6 +31,7 @@ import {
   getXyntariaEscortExpansionTurretDeckY,
 } from './xyntariaExpansionEscorts';
 import { DRONOS_SHIP_BUILDERS, getDronosShipTurretDeckY } from './dronosShipModels';
+import { KURAX_SHIP_BUILDERS, getKuraxShipTurretDeckY } from './kuraxShipModels';
 import { COMMAND_SHIP_BUILDERS, getCommandShipTurretDeckY } from './commandShipModels';
 import { applyUniqueShipArchitecture } from './shipArchetypeDetail';
 
@@ -3890,6 +3891,7 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
   else if (unitId === 'mantis') buildMantisCorvette(rawUnit, body, mats, engineGlows);
   else if (
     DRONOS_SHIP_BUILDERS[unitId] ||
+    KURAX_SHIP_BUILDERS[unitId] ||
     XYNTARIA_SHIP_BUILDERS[unitId] ||
     XYNTARIA_CAPITAL_EXPANSION_BUILDERS[unitId] ||
     XYNTARIA_ESCORT_EXPANSION_BUILDERS[unitId] ||
@@ -3922,6 +3924,8 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
     };
     if (DRONOS_SHIP_BUILDERS[unitId]) {
       DRONOS_SHIP_BUILDERS[unitId](rawUnit, body, mats, engineGlows, heroKit);
+    } else if (KURAX_SHIP_BUILDERS[unitId]) {
+      KURAX_SHIP_BUILDERS[unitId](rawUnit, body, mats, engineGlows, heroKit);
     } else if (XYNTARIA_SHIP_BUILDERS[unitId]) {
       XYNTARIA_SHIP_BUILDERS[unitId](rawUnit, body, mats, engineGlows, heroKit);
     } else if (XYNTARIA_CAPITAL_EXPANSION_BUILDERS[unitId]) {
@@ -3940,6 +3944,7 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
   const conceptTurretY =
     getCommandShipTurretDeckY(unitId) ??
     getDronosShipTurretDeckY(unitId) ??
+    getKuraxShipTurretDeckY(unitId) ??
     getXyntariaShipTurretDeckY(unitId) ??
     getXyntariaCapitalExpansionTurretDeckY(unitId) ??
     getXyntariaEscortExpansionTurretDeckY(unitId) ??
@@ -4059,7 +4064,8 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       Boolean(COMMAND_SHIP_BUILDERS[unitId]) ||
       Boolean(CONCEPT_SHIP_BUILDERS[unitId]) ||
       faction === 'xyntaria' ||
-      faction === 'dronos';
+      faction === 'dronos' ||
+      faction === 'kurax';
     if (!heroWithDecals && unit.shipClass !== 'base' && unit.shipClass !== 'structure') {
       const dFac: DecalFaction = faction;
       const roleCrest = getShipRoleEmblemTexture(getHullRole(unitId), dFac);

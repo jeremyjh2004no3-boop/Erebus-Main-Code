@@ -40,6 +40,7 @@ interface TitleScreenProps {
   saveSlots: CampaignSlotSummary[];
   activeSlot: CampaignSlotIndex;
   settingsOpen?: boolean;
+  devModeEnabled?: boolean;
   onSubmenuActiveChange?: (active: boolean) => void;
   onFactionChange: (f: FactionId) => void;
   onDifficultyChange: (d: Difficulty) => void;
@@ -129,6 +130,21 @@ const POSTER_CAST: Record<
       'Awakened labor machines unified by PROPHET PR-1-M3. Overwhelms rivals with cheap, fast-forged industrial hulls and relentless long-range railguns.',
     traits: ['Fast Build', 'Swarms', 'Ranged'],
   },
+  kurax: {
+    primary: {
+      src: '/assets/portraits/kurax/brood_seer.jpg',
+      name: 'Qel’zabbath',
+      title: 'Brood-Seer Conclave',
+    },
+    leftFlank: { src: '/assets/portraits/kurax/carapace_warden.jpg', name: 'Brontoth' },
+    rightFlank: { src: '/assets/portraits/kurax/skitter_kin.jpg', name: 'Slagwump' },
+    watermark: 'HORDE',
+    eyebrow: 'Bio-Swarm · Rift-Born',
+    headline: 'Kurax Horde',
+    subline:
+      'An extragalactic brood emerging from a far-edge wormhole beyond Erebus. Grows living carapace vessels from bio-slag and overwhelms corridors through rift breaches.',
+    traits: ['Bio-Hulls', 'Bio-Slag', 'Rift'],
+  },
 };
 
 const ALL_PORTRAIT_SRCS: string[] = (['thanaric', 'xyntaria', 'vanati', 'dronos'] as FactionId[]).flatMap(
@@ -158,6 +174,7 @@ export function TitleScreen({
   saveSlots,
   activeSlot,
   settingsOpen = false,
+  devModeEnabled = false,
   onSubmenuActiveChange,
   onFactionChange,
   onDifficultyChange,
@@ -298,6 +315,7 @@ export function TitleScreen({
         playerFaction={faction}
         difficulty={difficulty}
         config={skirmishConfig}
+        devModeEnabled={devModeEnabled}
         onPlayerFactionChange={(nextFac) => {
           onFactionChange(nextFac);
           setSkirmishConfig((prev) => {
@@ -650,6 +668,20 @@ export function TitleScreen({
         focusRing: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-orange-300/80',
         ctaClass: 'hud-btn-primary-dronos',
       },
+      kurax: {
+        origin: 'Rift-Born · Kurax Rift',
+        baseBg:
+          'linear-gradient(180deg, #14081d 0%, #2a0f40 34%, #14071d 62%, #06030a 100%)',
+        halo: 'radial-gradient(ellipse 90% 62% at 50% 30%, rgba(168,85,247,0.50) 0%, rgba(88,28,135,0.28) 46%, transparent 78%)',
+        hoverGlow:
+          'radial-gradient(ellipse 88% 58% at 50% 30%, rgba(192,132,252,0.32) 0%, rgba(126,34,206,0.24) 45%, transparent 78%)',
+        tintHex: '#6b21a8',
+        edgeHex: '#06030a',
+        accentText: 'text-purple-300',
+        dividerGlow: 'linear-gradient(180deg, transparent 0%, rgba(192,132,252,0.55) 35%, rgba(147,51,234,0.28) 72%, transparent 100%)',
+        focusRing: 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-300/80',
+        ctaClass: 'hud-btn-primary-kurax',
+      },
     };
 
     const renderPortraitImg = (src: string, alt: string, fallbackBg: string, imgClass = 'object-cover object-[50%_18%]') => {
@@ -893,6 +925,7 @@ export function TitleScreen({
           {renderPosterSide('xyntaria', 1)}
           {renderPosterSide('vanati', 2)}
           {renderPosterSide('dronos', 3)}
+          {devModeEnabled && renderPosterSide('kurax', 4)}
         </div>
 
         {/* Top Overlay Header */}

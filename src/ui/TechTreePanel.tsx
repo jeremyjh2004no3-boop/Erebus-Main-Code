@@ -47,6 +47,7 @@ function factionColor(f: FactionId): string {
   if (f === 'thanaric') return '#f59e0b';
   if (f === 'xyntaria') return '#34d399';
   if (f === 'dronos') return '#f97316';
+  if (f === 'kurax') return '#c084fc';
   return '#38bdf8';
 }
 

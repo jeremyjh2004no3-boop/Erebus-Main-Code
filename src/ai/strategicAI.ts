@@ -759,9 +759,15 @@ export class StrategicAI {
         continue;
       }
 
+      const showKuraxWormhole = state.playerFaction === 'kurax' || Boolean(state.sectors.kurax_wormhole?.owner);
       const allowedNeighbors = secDef.neighbors
         .map((id) => SECTOR_BY_ID[id])
-        .filter((nb): nb is SectorDef => Boolean(nb) && canMoveFleetAlongLane(state, aiFaction, fleet.sectorId, nb.id).allowed);
+        .filter(
+          (nb): nb is SectorDef =>
+            Boolean(nb) &&
+            (!nb.hiddenUnlessDevMode || showKuraxWormhole) &&
+            canMoveFleetAlongLane(state, aiFaction, fleet.sectorId, nb.id).allowed
+        );
 
       if (allowedNeighbors.length === 0) continue;
 

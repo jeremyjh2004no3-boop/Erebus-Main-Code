@@ -1,4 +1,4 @@
-export type FactionId = 'thanaric' | 'vanati' | 'xyntaria' | 'dronos';
+export type FactionId = 'thanaric' | 'vanati' | 'xyntaria' | 'dronos' | 'kurax';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -351,6 +351,10 @@ export interface SectorDef {
   description: string;
   planetHue: number;
   nebulaTint: string;
+  /** True for extragalactic wormhole breach nodes (rendered as swirling violet rift instead of a planet). */
+  isWormhole?: boolean;
+  /** Hidden from galaxy map unless Dev Mode is enabled or the player is playing its faction. */
+  hiddenUnlessDevMode?: boolean;
 }
 
 export interface FleetComposition {

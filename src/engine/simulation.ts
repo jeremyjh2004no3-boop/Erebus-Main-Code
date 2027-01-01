@@ -67,6 +67,7 @@ function makeFactionRecord<T>(factory: () => T): Record<FactionId, T> {
     vanati: factory(),
     xyntaria: factory(),
     dronos: factory(),
+    kurax: factory(),
   };
 }
 import {
@@ -2712,6 +2713,7 @@ export class BattleSimulation {
       vanati: [],
       xyntaria: [],
       dronos: [],
+      kurax: [],
     };
     for (const fac of FACTION_IDS) {
       this.factionDetectedShipIds[fac].clear();
@@ -3173,6 +3175,7 @@ export class BattleSimulation {
       vanati: false,
       xyntaria: false,
       dronos: false,
+      kurax: false,
     };
     const supplyAnchors: ShipEntity[] = [];
     const fightersTargetingCount = new Map<number, number>();
@@ -3568,12 +3571,14 @@ export class BattleSimulation {
       vanati: [],
       xyntaria: [],
       dronos: [],
+      kurax: [],
     };
     const allAliveByFaction: Record<FactionId, ShipEntity[]> = {
       thanaric: [],
       vanati: [],
       xyntaria: [],
       dronos: [],
+      kurax: [],
     };
     if (anyIdleCmd || anyReconFighter) {
       for (let i = 0; i < this.ships.length; i++) {
@@ -5845,6 +5850,7 @@ export class BattleSimulation {
         vanati: Math.round(this.damageDealtByFaction.vanati),
         xyntaria: Math.round(this.damageDealtByFaction.xyntaria),
         dronos: Math.round(this.damageDealtByFaction.dronos),
+        kurax: Math.round(this.damageDealtByFaction.kurax),
       },
       mvpShips,
       casualties,

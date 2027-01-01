@@ -33,6 +33,7 @@ export interface ShipGalleryProps {
   initialFilter?: GalleryFactionFilter;
   initialClassFilter?: GalleryClassTier;
   initialUnitId?: string;
+  devModeEnabled?: boolean;
 }
 
 function ShipThumb3D({
@@ -91,15 +92,25 @@ export function ShipGallery({
   initialFilter = 'all',
   initialClassFilter = 'all',
   initialUnitId,
+  devModeEnabled = false,
 }: ShipGalleryProps) {
-  const [filter, setFilter] = useState<GalleryFactionFilter>(initialFilter);
+  const safeInitialFilter: GalleryFactionFilter =
+    !devModeEnabled && initialFilter === 'kurax' ? 'all' : initialFilter;
+  const [filter, setFilter] = useState<GalleryFactionFilter>(safeInitialFilter);
   const [classFilter, setClassFilter] = useState<GalleryClassTier>(initialClassFilter);
   const [shipSearch, setShipSearch] = useState<string>('');
   const [zoom, setZoom] = useState<number>(1.0);
 
+  const visibleFactions = useMemo<FactionId[]>(
+    () => (devModeEnabled ? [...GALLERY_FACTION_ORDER, 'kurax'] : GALLERY_FACTION_ORDER),
+    [devModeEnabled],
+  );
+
   const playableUnits = useMemo(
-    () => PLAYABLE_UNIT_IDS.map((id) => UNITS[id]).filter((u): u is UnitDef => Boolean(u)),
-    [],
+    () =>
+      PLAYABLE_UNIT_IDS.map((id) => UNITS[id])
+        .filter((u): u is UnitDef => Boolean(u) && (devModeEnabled || u.faction !== 'kurax')),
+    [devModeEnabled],
   );
 
   const sections = useMemo(
@@ -136,6 +147,7 @@ export function ShipGallery({
       xyntaria: 0,
       vanati: 0,
       dronos: 0,
+      kurax: 0,
     };
     for (const u of playableUnits) {
       out[u.faction]++;
@@ -239,7 +251,7 @@ export function ShipGallery({
             >
               All Factions ({playableUnits.length})
             </button>
-            {GALLERY_FACTION_ORDER.map((fid) => {
+            {visibleFactions.map((fid) => {
               const meta = GALLERY_FACTION_META[fid];
               const isActive = filter === fid;
               return (

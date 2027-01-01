@@ -48,7 +48,7 @@ export function DebugPanel({
         )}
       </div>
 
-      <div className="grid grid-cols-4 border-b border-slate-800">
+      <div className="grid grid-cols-5 border-b border-slate-800">
         <button
           type="button"
           onClick={() => setFaction('thanaric')}
@@ -85,6 +85,15 @@ export function DebugPanel({
         >
           Dronos
         </button>
+        <button
+          type="button"
+          onClick={() => setFaction('kurax')}
+          className={`py-1.5 text-[10px] uppercase tracking-wider cursor-pointer ${
+            faction === 'kurax' ? 'bg-purple-900/60 text-purple-200 font-semibold' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Kurax
+        </button>
       </div>
 
       <div className="flex-1 overflow-y-auto hud-scroll p-2 space-y-1">
@@ -94,7 +103,7 @@ export function DebugPanel({
             type="button"
             onClick={() => {
               audio.playUiClick(
-                faction === 'thanaric' ? 520 : faction === 'xyntaria' ? 600 : faction === 'dronos' ? 460 : 680,
+                faction === 'thanaric' ? 520 : faction === 'xyntaria' ? 600 : faction === 'dronos' ? 460 : faction === 'kurax' ? 410 : 680,
               );
               onSpawnUnit(u.id, faction);
             }}

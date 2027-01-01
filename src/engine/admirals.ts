@@ -144,6 +144,7 @@ export function getCommandShipUnitId(faction: FactionId): string {
   if (faction === 'thanaric') return 'thanaric_command_ship';
   if (faction === 'xyntaria') return 'xyntaria_command_ship';
   if (faction === 'dronos') return 'dronos_command_ship';
+  if (faction === 'kurax') return 'kurax_command_ship';
   return 'vanati_command_ship';
 }
 

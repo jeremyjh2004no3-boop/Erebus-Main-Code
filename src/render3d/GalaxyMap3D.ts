@@ -229,6 +229,7 @@ interface LaneRig {
   b: string;
   laneKey: string;
   curve: THREE.CatmullRomCurve3;
+  tube: THREE.Mesh;
   tubeMat: THREE.MeshBasicMaterial;
   pulses: THREE.Mesh[];
   blockadeRing: THREE.Mesh;
@@ -570,7 +571,7 @@ export class GalaxyMap3D {
     this.controls.minPolarAngle = 0.14;
     this.controls.maxPolarAngle = 1.38;
     this.controls.minDistance = 12;
-    this.controls.maxDistance = 2400;
+    this.controls.maxDistance = 3200;
     this.controls.touches = {
       ONE: THREE.TOUCH.PAN,
       TWO: THREE.TOUCH.DOLLY_ROTATE,
@@ -1118,7 +1119,61 @@ export class GalaxyMap3D {
       const satellites: Array<{ mesh: THREE.Object3D; orbit: number; speed: number; phase: number; yOffset: number; tilt: number }> = [];
       const beaconLights: Array<{ mat: THREE.MeshBasicMaterial; phase: number; baseOpacity: number }> = [];
 
-      if (archetype === 'black_hole') {
+      if (s.isWormhole) {
+        const core = new THREE.Mesh(
+          new THREE.SphereGeometry(radius * 0.92, 24, 24),
+          new THREE.MeshBasicMaterial({ color: 0x090414 })
+        );
+        planetGroup.add(core);
+        const outerSwirl = new THREE.Mesh(
+          new THREE.TorusGeometry(radius * 2.15, radius * 0.38, 12, 48),
+          new THREE.MeshBasicMaterial({
+            color: 0xa855f7,
+            transparent: true,
+            opacity: 0.78,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          })
+        );
+        outerSwirl.rotation.x = Math.PI * 0.42;
+        planetGroup.add(outerSwirl);
+        const innerSwirl = new THREE.Mesh(
+          new THREE.TorusGeometry(radius * 1.48, radius * 0.18, 10, 40),
+          new THREE.MeshBasicMaterial({
+            color: 0xd8b4fe,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          })
+        );
+        innerSwirl.rotation.x = -Math.PI * 0.32;
+        planetGroup.add(innerSwirl);
+        const riftHalo = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowTex,
+            color: 0x9333ea,
+            transparent: true,
+            opacity: 0.72,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        riftHalo.scale.setScalar(radius * 6.8);
+        planetGroup.add(riftHalo);
+        const riftLight = new THREE.PointLight(0xa855f7, 14, 70, 1.3);
+        planetGroup.add(riftLight);
+        bhUpdate = (t: number) => {
+          outerSwirl.rotation.z = t * 0.75;
+          outerSwirl.rotation.y = t * 0.25;
+          innerSwirl.rotation.z = -t * 1.45;
+          innerSwirl.rotation.x = -Math.PI * 0.32 + Math.sin(t * 0.8) * 0.22;
+          const p = 1 + Math.sin(t * 2.2) * 0.08;
+          riftHalo.scale.setScalar(radius * 6.8 * p);
+        };
+      } else if (archetype === 'black_hole') {
         const bh = createBlackHoleGroup(radius * 0.85);
         planetGroup.add(bh.group);
         bhUpdate = bh.update;
@@ -1929,7 +1984,7 @@ export class GalaxyMap3D {
     const node = this.nodes.get(sectorId);
     if (!node) return;
     const colHex =
-      faction === 'thanaric' ? 0xfbbf24 : faction === 'xyntaria' ? 0x34d399 : faction === 'dronos' ? 0xff7a1a : 0x38bdf8;
+      faction === 'thanaric' ? 0xfbbf24 : faction === 'xyntaria' ? 0x34d399 : faction === 'dronos' ? 0xff7a1a : faction === 'kurax' ? 0xa855f7 : 0x38bdf8;
     const ringMat = new THREE.MeshBasicMaterial({
       color: colHex,
       transparent: true,
@@ -2013,6 +2068,7 @@ export class GalaxyMap3D {
           b: nb,
           laneKey: key,
           curve,
+          tube,
           tubeMat,
           pulses,
           blockadeRing,
@@ -2076,7 +2132,9 @@ export class GalaxyMap3D {
           ? 'xyntaria_prime'
           : pf === 'dronos'
             ? 'dronos_prime'
-            : 'vanati_prime');
+            : pf === 'kurax'
+              ? 'kurax_wormhole'
+              : 'vanati_prime');
     const targetingFleet = this.targetingFleetId
       ? campaign.fleets.find((f) => f.id === this.targetingFleetId && f.faction === pf) ?? null
       : null;
@@ -2089,9 +2147,15 @@ export class GalaxyMap3D {
       if (b.kind !== 'deep_space') battleSectors.add(b.sectorId);
     }
 
+    const showSecretWormhole = pf === 'kurax' || Boolean(campaign.sectors?.kurax_wormhole?.owner);
     for (const [id, rig] of this.nodes.entries()) {
       const st = campaign.sectors?.[id];
       if (!st) continue;
+      if (rig.sector.hiddenUnlessDevMode && !showSecretWormhole) {
+        rig.group.visible = false;
+        continue;
+      }
+      rig.group.visible = true;
       const intelState = intel.visibility[id] ?? (st.exploredBy?.[pf] ? 'shrouded' : 'unexplored');
       const explored = intelState !== 'unexplored';
       const isLive = intelState === 'visible';
@@ -2181,6 +2245,17 @@ export class GalaxyMap3D {
         rig.ownerHaloMat.color.setHex(0xf97316);
         rig.ownerHaloMat.opacity = (isLive ? 0.23 : 0.10) * auraBoost;
         rig.ownerHalo.visible = true;
+      } else if (st.owner === 'kurax') {
+        // Wide steady violet-purple territory aura for Kurax-owned worlds
+        const auraBoost = rig.hasSensorSource ? 1.2 : 1.0;
+        rig.ownerRingMat.color.setHex(0xa855f7);
+        rig.ownerRingMat.opacity = isLive ? 0.94 : 0.50;
+        rig.ownerDiscMat.color.setHex(0x7e22ce);
+        rig.ownerDiscMat.opacity = (isLive ? 0.26 : 0.12) * auraBoost;
+        rig.ownerDisc.visible = true;
+        rig.ownerHaloMat.color.setHex(0xc084fc);
+        rig.ownerHaloMat.opacity = (isLive ? 0.24 : 0.11) * auraBoost;
+        rig.ownerHalo.visible = true;
       } else if (st.owner === 'vanati') {
         // Wide steady blue territory aura for Vanati-owned worlds (stronger on sensor-source planets)
         const auraBoost = rig.hasSensorSource ? 1.2 : 1.0;
@@ -2217,6 +2292,9 @@ export class GalaxyMap3D {
         } else if (explored && ms.owner === 'dronos') {
           mRef.ownerRingMat.color.setHex(0xff7a1a);
           mRef.ownerRingMat.opacity = isLive ? 0.92 : 0.44;
+        } else if (explored && ms.owner === 'kurax') {
+          mRef.ownerRingMat.color.setHex(0xa855f7);
+          mRef.ownerRingMat.opacity = isLive ? 0.92 : 0.44;
         } else if (explored && ms.owner === 'vanati') {
           mRef.ownerRingMat.color.setHex(0x3b82f6);
           mRef.ownerRingMat.opacity = isLive ? 0.90 : 0.42;
@@ -2243,7 +2321,9 @@ export class GalaxyMap3D {
               ? 0x34d399
               : st.capturingFaction === 'dronos'
                 ? 0xff7a1a
-                : 0x38bdf8;
+                : st.capturingFaction === 'kurax'
+                  ? 0xa855f7
+                  : 0x38bdf8;
         (rig.captureArc.material as THREE.MeshBasicMaterial).color.setHex(arcColor);
       } else {
         rig.captureArc.visible = false;
@@ -2274,6 +2354,15 @@ export class GalaxyMap3D {
 
     const blockadedLanes = getBlockadedLanes(campaign);
     for (const lane of this.lanes) {
+      const hiddenLane =
+        (SECTOR_BY_ID[lane.a]?.hiddenUnlessDevMode || SECTOR_BY_ID[lane.b]?.hiddenUnlessDevMode) &&
+        !showSecretWormhole;
+      lane.tube.visible = !hiddenLane;
+      if (hiddenLane) {
+        lane.blockadeRing.visible = false;
+        for (const orb of lane.pulses) orb.visible = false;
+        continue;
+      }
       const reachable = Boolean(
         targetingFleet &&
           !targetingFleet.movingToSectorId &&
@@ -2299,7 +2388,7 @@ export class GalaxyMap3D {
         lane.tubeMat.opacity = visA || visB ? 0.64 : 0.38;
       } else if (visA && visB) {
         lane.tubeMat.color.setHex(
-          pf === 'thanaric' ? 0x9aaec9 : pf === 'xyntaria' ? 0x4eab82 : pf === 'dronos' ? 0xea580c : 0x6ea8dc
+          pf === 'thanaric' ? 0x9aaec9 : pf === 'xyntaria' ? 0x4eab82 : pf === 'dronos' ? 0xea580c : pf === 'kurax' ? 0xa855f7 : 0x6ea8dc
         );
         lane.tubeMat.opacity = 0.36;
       } else if (visA || visB) {
@@ -2331,7 +2420,7 @@ export class GalaxyMap3D {
         }
         const g = new THREE.Group();
         const hullHex =
-          c.faction === 'thanaric' ? 0xfbbf24 : c.faction === 'xyntaria' ? 0x34d399 : c.faction === 'dronos' ? 0xff7a1a : 0x38bdf8;
+          c.faction === 'thanaric' ? 0xfbbf24 : c.faction === 'xyntaria' ? 0x34d399 : c.faction === 'dronos' ? 0xff7a1a : c.faction === 'kurax' ? 0xa855f7 : 0x38bdf8;
         const body = new THREE.Mesh(
           new THREE.BoxGeometry(0.95, 0.48, 1.85),
           new THREE.MeshBasicMaterial({ color: hullHex })
@@ -2402,14 +2491,18 @@ export class GalaxyMap3D {
               ? 0xa3e635
               : f.faction === 'dronos'
                 ? 0xfde047
-                : 0x2dd4bf
+                : f.faction === 'kurax'
+                  ? 0xe879f9
+                  : 0x2dd4bf
           : f.faction === 'thanaric'
             ? 0xfbbf24
             : f.faction === 'xyntaria'
               ? 0x34d399
               : f.faction === 'dronos'
                 ? 0xff7a1a
-                : 0x38bdf8;
+                : f.faction === 'kurax'
+                  ? 0xa855f7
+                  : 0x38bdf8;
 
         let delegatedHalo: THREE.Mesh | undefined;
         if (isDelegated) {
@@ -2492,14 +2585,18 @@ export class GalaxyMap3D {
               ? 0xa3e635
               : f.faction === 'dronos'
                 ? 0xfde047
-                : 0x2dd4bf
+                : f.faction === 'kurax'
+                  ? 0xe879f9
+                  : 0x2dd4bf
           : f.faction === 'thanaric'
             ? 0xfbbf24
             : f.faction === 'xyntaria'
               ? 0x34d399
               : f.faction === 'dronos'
                 ? 0xff7a1a
-                : 0x38bdf8;
+                : f.faction === 'kurax'
+                  ? 0xa855f7
+                  : 0x38bdf8;
         const routeKey = `${f.sectorId}->${f.movingToSectorId}|${fleetAccentHex}`;
         const existingTraj = this.fleetTrajectories.get(f.id);
         if (!existingTraj || existingTraj.routeKey !== routeKey) {
@@ -2590,9 +2687,11 @@ export class GalaxyMap3D {
           ? 0x34d399
           : owner === 'dronos'
             ? 0xff7a1a
-            : owner === 'vanati'
-              ? 0x38bdf8
-              : 0x94a3b8;
+            : owner === 'kurax'
+              ? 0xa855f7
+              : owner === 'vanati'
+                ? 0x38bdf8
+                : 0x94a3b8;
     const hullMat = () =>
       new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.78, roughness: 0.32 });
     const accentMat = () =>
@@ -3007,6 +3106,7 @@ export class GalaxyMap3D {
         : undefined;
 
     for (const [id, rig] of this.nodes.entries()) {
+      if (!rig.group.visible) continue;
       const st = this.campaign.sectors?.[id];
       if (!st) continue;
       const intelState = intel.visibility[id] ?? (st.exploredBy?.[pf] ? 'shrouded' : 'unexplored');
@@ -3077,7 +3177,7 @@ export class GalaxyMap3D {
       const isSelected = selectedId === id;
       const isHovered = this.hoveredSectorId === id;
       const isHome =
-        id === 'thanaric_prime' || id === 'vanati_prime' || id === 'xyntaria_prime' || id === 'dronos_prime';
+        id === 'thanaric_prime' || id === 'vanati_prime' || id === 'xyntaria_prime' || id === 'dronos_prime' || id === 'kurax_wormhole';
       const hasActiveBattle = activeBattleSectors.has(id);
       const isUrgent = isSelected || isMoveTarget || isHovered || isCapturing || incomingEnemy || hasRaidedMoon || hasActiveBattle;
 
@@ -3123,7 +3223,7 @@ export class GalaxyMap3D {
     const getPriority = (l: GalaxyProjectedLabel): number => {
       if (l.isSelected || l.isMoveTarget) return 4;
       if (l.incomingEnemy || l.hasRaidedMoon) return 3;
-      if (l.id === 'thanaric_prime' || l.id === 'vanati_prime' || l.id === 'xyntaria_prime' || l.id === 'dronos_prime') return 2;
+      if (l.id === 'thanaric_prime' || l.id === 'vanati_prime' || l.id === 'xyntaria_prime' || l.id === 'dronos_prime' || l.id === 'kurax_wormhole') return 2;
       if (l.playerShips > 0 || l.enemyShips > 0) return 1;
       return 0;
     };
@@ -3407,9 +3507,11 @@ export class GalaxyMap3D {
               ? 0x34d399
               : owner === 'dronos'
                 ? 0xff7a1a
-                : owner === 'vanati'
-                  ? 0x38bdf8
-                  : 0x94a3b8;
+                : owner === 'kurax'
+                  ? 0xa855f7
+                  : owner === 'vanati'
+                    ? 0x38bdf8
+                    : 0x94a3b8;
         if (ship.tailMat.color.getHex() !== tailHex) {
           ship.tailMat.color.setHex(tailHex);
           ship.bodyMat.color.setHex(
@@ -3419,9 +3521,11 @@ export class GalaxyMap3D {
                 ? 0xd1fae5
                 : owner === 'dronos'
                   ? 0xffedd5
-                  : owner === 'vanati'
-                    ? 0xe0f2fe
-                    : 0xe2e8f0
+                  : owner === 'kurax'
+                    ? 0xf3e8ff
+                    : owner === 'vanati'
+                      ? 0xe0f2fe
+                      : 0xe2e8f0
           );
         }
       }
@@ -3488,6 +3592,7 @@ export class GalaxyMap3D {
 
       // Animate worlds, stars, black hole, rings, moons & orbiting structures (skip hidden details on fogged/off-screen worlds)
       for (const rig of this.nodes.values()) {
+        if (!rig.group.visible) continue;
         // Smooth dynamic fog-of-war drift & opacity transition
         const fogDiff = rig.fogTargetOpacity - rig.fogCurrentOpacity;
         const fogChanged = Math.abs(fogDiff) > 0.0015;
@@ -3620,16 +3725,17 @@ export class GalaxyMap3D {
               const isTh = f.faction === 'thanaric';
               const isXy = f.faction === 'xyntaria';
               const isDr = f.faction === 'dronos';
+              const isKr = f.faction === 'kurax';
               const isDel = Boolean(f.delegated);
               const cr = isDel
-                ? (isTh ? 0.91 : isXy ? 0.64 : isDr ? 0.96 : 0.18)
-                : (isTh ? 1.0 : isXy ? 0.22 : isDr ? 0.92 : 0.26);
+                ? (isTh ? 0.91 : isXy ? 0.64 : isDr ? 0.96 : isKr ? 0.91 : 0.18)
+                : (isTh ? 1.0 : isXy ? 0.22 : isDr ? 0.92 : isKr ? 0.66 : 0.26);
               const cg = isDel
-                ? (isTh ? 0.47 : isXy ? 0.90 : isDr ? 0.62 : 0.83)
-                : (isTh ? 0.74 : isXy ? 0.92 : isDr ? 0.42 : 0.82);
+                ? (isTh ? 0.47 : isXy ? 0.90 : isDr ? 0.62 : isKr ? 0.47 : 0.83)
+                : (isTh ? 0.74 : isXy ? 0.92 : isDr ? 0.42 : isKr ? 0.33 : 0.82);
               const cb = isDel
-                ? (isTh ? 0.28 : isXy ? 0.21 : isDr ? 0.08 : 0.75)
-                : (isTh ? 0.28 : isXy ? 0.48 : isDr ? 0.14 : 1.0);
+                ? (isTh ? 0.28 : isXy ? 0.21 : isDr ? 0.08 : isKr ? 0.98 : 0.75)
+                : (isTh ? 0.28 : isXy ? 0.48 : isDr ? 0.14 : isKr ? 0.97 : 1.0);
               const sparkCount = Math.min(6, Math.max(2, Math.ceil(rig.shipCount / 4)));
               const spread = Math.max(1.6, rig.formationRadius * 0.62);
               for (let k = 0; k < sparkCount; k++) {

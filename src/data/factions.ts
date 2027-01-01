@@ -230,6 +230,75 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
       },
     ],
   },
+  kurax: {
+    id: 'kurax',
+    name: 'Kurax Horde',
+    shortName: 'Kurax',
+    tagline: 'Extragalactic bio-armadas breaching Erebus from a far-edge wormhole with living bone-and-violet hulls.',
+    baseUnitId: 'kurax_base',
+    baseName: 'Spore-Bloom Citadel',
+    primaryColor: '#7e22ce',
+    secondaryColor: '#272033',
+    accentColor: '#c084fc',
+    engineColor: '#a855f7',
+    shieldColor: '#d8b4fe',
+    weaponColor: '#c084fc',
+    productionSpeedMult: 1.15,
+    skirmishFleet: [
+      { unitId: 'vor_oss', count: 1 },
+      { unitId: 'zul_trax', count: 1 },
+      { unitId: 'gor_eth', count: 1 },
+      { unitId: 'vor_kath', count: 2 },
+      { unitId: 'kel_rak_corv', count: 2 },
+    ],
+    campaignStartFleet: [
+      { unitId: 'vor_kath', count: 1 },
+      { unitId: 'vex', count: 1 },
+      { unitId: 'kel_rak_corv', count: 1 },
+      { unitId: 'thrax', count: 1 },
+      { unitId: 'vor_ket', count: 2 },
+    ],
+    research: [
+      {
+        id: 'kurax_chitin',
+        faction: 'kurax',
+        name: 'Calcified Ossuary Plating',
+        description: '+22% Armor across all living Kurax hulls.',
+        cost: 360,
+        researchTime: 20,
+        effect: { armorBonus: 0.22 },
+      },
+      {
+        id: 'kurax_ichor',
+        faction: 'kurax',
+        name: 'Magma-Ichor Glands',
+        description: '+16% Weapon damage across all bio-ordnance.',
+        cost: 410,
+        researchTime: 22,
+        effect: { weaponDamageBonus: 0.16 },
+      },
+      {
+        id: 'kurax_rift_veil',
+        faction: 'kurax',
+        name: 'Harmonic Spore-Membranes',
+        description: '+22% Shield capacity and +15% sensor range.',
+        cost: 380,
+        researchTime: 20,
+        effect: { shieldBonus: 0.22, sensorBonus: 0.15 },
+      },
+    ],
+  },
 };
 
 export const FACTION_IDS: FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos'];
+export const ALL_FACTION_IDS: FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos', 'kurax'];
+export const SECRET_FACTION_IDS: readonly FactionId[] = ['kurax'];
+
+export function isSecretFaction(faction: FactionId): boolean {
+  return faction === 'kurax';
+}
+
+export function getPlayableFactionIds(devModeEnabled: boolean): FactionId[] {
+  return devModeEnabled ? [...ALL_FACTION_IDS] : [...FACTION_IDS];
+}
+

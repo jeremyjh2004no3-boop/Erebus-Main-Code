@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ALL_FACTION_IDS,
+  FACTION_IDS,
+  FACTIONS,
+  getPlayableFactionIds,
+  isSecretFaction,
+} from '../data/factions';
+import { KURAX_SHIPS } from '../data/kuraxShips';
+import { PORTRAITS } from '../data/portraits';
+import { SECTOR_BY_ID, SECTOR_SYSTEM_POSITIONS } from '../data/galaxy';
+import { TECH_TREE, STARTER_UNLOCKED_UNITS } from '../data/techTree';
+import { UNITS } from '../data/units';
+import { createInitialCampaign } from './campaign';
+import { getCommandShipUnitId } from './admirals';
+
+test('Kurax Horde is secret and gated behind Dev Mode', () => {
+  assert.equal(isSecretFaction('kurax'), true);
+  assert.equal(isSecretFaction('thanaric'), false);
+  assert.equal(FACTION_IDS.includes('kurax'), false);
+  assert.equal(ALL_FACTION_IDS.includes('kurax'), true);
+  assert.equal(getPlayableFactionIds(false).includes('kurax'), false);
+  assert.equal(getPlayableFactionIds(true).includes('kurax'), true);
+  assert.equal(FACTIONS.kurax.name, 'Kurax Horde');
+  assert.equal(getCommandShipUnitId('kurax'), 'kurax_command_ship');
+  assert.ok(UNITS.kurax_command_ship, 'kurax_command_ship must exist in UNITS');
+});
+
+test('Kurax Horde has 30 living vessels plus base and defense station, all accounted for in tech tree', () => {
+  const ids = Object.keys(KURAX_SHIPS);
+  const livingIds = ids.filter((id) => id !== 'kurax_base' && id !== 'defense_station_kurax');
+  assert.equal(livingIds.length, 30, `Expected 30 living Kurax vessels, got ${livingIds.length}`);
+  assert.ok(UNITS.kurax_base, 'kurax_base missing from UNITS');
+  assert.ok(UNITS.defense_station_kurax, 'defense_station_kurax missing from UNITS');
+
+  const unlockedSet = new Set<string>(STARTER_UNLOCKED_UNITS.kurax);
+  for (const node of TECH_TREE.kurax) {
+    for (const uid of node.unlocksUnits ?? []) {
+      unlockedSet.add(uid);
+    }
+  }
+  const missing = livingIds.filter((id) => !unlockedSet.has(id));
+  assert.deepEqual(missing, [], `Kurax vessels missing from starter/tech tree: ${missing.join(', ')}`);
+});
+
+test('Kurax Horde has 50 named identities with zero serial codes in display names', () => {
+  const kuraxPortraits = PORTRAITS.filter((p) => p.faction === 'kurax');
+  assert.equal(kuraxPortraits.length, 50, `Expected 50 Kurax portraits, got ${kuraxPortraits.length}`);
+
+  const serialPattern = /\b(?:BR|SR|CW|SK)-\d+/i;
+  for (const p of kuraxPortraits) {
+    assert.equal(serialPattern.test(p.name), false, `Serial code leaked into Kurax display name: ${p.name}`);
+    assert.ok(p.src.startsWith('/assets/portraits/kurax/'), `Unexpected Kurax portrait path: ${p.src}`);
+  }
+});
+
+test('Kurax Rift wormhole sits on far edge connected directly to Erebus and Helios', () => {
+  const rift = SECTOR_BY_ID.kurax_wormhole;
+  assert.ok(rift, 'kurax_wormhole sector missing');
+  assert.equal(rift.isWormhole, true);
+  assert.equal(rift.hiddenUnlessDevMode, true);
+  assert.ok(rift.neighbors.includes('erebus_core'), 'Kurax Rift must connect to erebus_core');
+  assert.ok(rift.neighbors.includes('helios_drift'), 'Kurax Rift must connect to helios_drift');
+
+  const pos = SECTOR_SYSTEM_POSITIONS.kurax_wormhole;
+  assert.ok(pos, 'kurax_wormhole 3D position missing');
+  const distFromCore = Math.hypot(pos.x, pos.z);
+  assert.ok(distFromCore > 1200, `Expected far-edge wormhole distance > 1200, got ${distFromCore}`);
+});
+
+test('Kurax campaign spawns at Kurax Rift with base and fleet; non-Kurax campaigns leave it dormant', () => {
+  const kuraxCamp = createInitialCampaign('kurax', 'normal');
+  assert.equal(kuraxCamp.sectors.kurax_wormhole.owner, 'kurax');
+  assert.equal(kuraxCamp.sectors.kurax_wormhole.hasBase, true);
+  assert.equal(kuraxCamp.sectors.kurax_wormhole.baseUnitId, 'kurax_base');
+  const kuraxFleets = kuraxCamp.fleets.filter((f) => f.faction === 'kurax');
+  assert.ok(kuraxFleets.length >= 1, 'Kurax should start with at least 1 fleet');
+  assert.equal(kuraxFleets[0].sectorId, 'kurax_wormhole');
+
+  const thanaricCamp = createInitialCampaign('thanaric', 'normal');
+  assert.equal(thanaricCamp.sectors.kurax_wormhole.owner, null);
+  assert.equal(thanaricCamp.fleets.some((f) => f.faction === 'kurax'), false);
+});
