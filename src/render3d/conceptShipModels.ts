@@ -167,7 +167,7 @@ export function getConceptShipTurretDeckY(unitId: string): number | null {
     case 'krell': return 6.6;
     case 'tarkan': return 5.2;
     case 'skaar': return 7.2;
-    case 'voran': return 7.9;
+    case 'voran': return 9.1;
     default: return null;
   }
 }
@@ -760,75 +760,248 @@ export const CONCEPT_SHIP_BUILDERS: Record<string, BuilderFn> = {
   },
 
   meridian: (_u, body, mats, glows, kit) => {
-    // Apex CELESTIAL HALO-RING Super-Dreadnought — iconic Vanati Republic masterpiece!
+    // Apex BATTLESHIP-CARRIER HYBRID — Armored Celestial Halo Super-Dreadnought!
     const center = new THREE.Mesh(
       kit.makeExtrudedSymHull(
         [
-          [86, 0],
-          [66, 8.2],
-          [24, 13.8],
-          [-56, 14.8],
-          [-76, 9.4],
-          [-78, 0],
+          [88, 0],
+          [68, 9.2],
+          [26, 15.6],
+          [-58, 16.4],
+          [-78, 10.6],
+          [-80, 0],
         ],
-        9.4,
-        1.4,
-        1.15,
+        10.4,
+        1.5,
+        1.25,
       ),
       mats.hull,
     );
     body.add(center);
 
-    // Massive luminous horizontal Vanati GRAVITY-LENS HALO RING framing outside both outer super-nacelles!
-    const ringHull = new THREE.Mesh(new THREE.TorusGeometry(49.0, 2.0, 12, 64), mats.hullDark);
-    ringHull.rotation.x = Math.PI / 2;
-    ringHull.position.set(0, 0.2, 0);
-    body.add(ringHull);
+    // Layered stepped armored battleship carapace breaking up the central hull
+    const upperCarapace = new THREE.Mesh(
+      kit.makeExtrudedSymHull(
+        [
+          [72, 0],
+          [52, 7.6],
+          [18, 12.2],
+          [-54, 13.0],
+          [-68, 7.4],
+          [-70, 0],
+        ],
+        2.6,
+        0.55,
+        0.45,
+      ),
+      mats.accent,
+    );
+    upperCarapace.position.y = 5.4;
+    body.add(upperCarapace);
 
-    const ringGlow = new THREE.Mesh(new THREE.TorusGeometry(49.0, 0.95, 10, 64), mats.energyAccent);
+    // Armored solid midship wing-bridges firmly anchoring both outer carrier nacelles
+    // (also forms thick solid gun-deck plating directly beneath ion & plasma turrets!)
+    const wingDeckF = box(40, 6.2, 62, 4, 0.2, 0, mats.hullDark, body);
+    wingDeckF.name = 'meridian_wing_fwd';
+    box(36, 1.8, 56, -20, 4.4, 0, mats.hullDark, body);
+    box(16, 1.2, 64, 10, 5.4, 0, mats.hull, body);
+    box(16, 1.2, 64, -18, 5.4, 0, mats.hull, body);
+
+    // === HERO CENTERPIECE: Recessed Armored PRISM REACTOR CORE (mid-bow!) ===
+    box(24, 5.4, 17.5, 11, 4.2, 0, mats.hullDark, body);
+    box(20, 1.2, 13.5, 11, 6.2, 0, mats.deck, body);
+    const coreCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(4.8, 1), mats.energyAccent);
+    coreCrystal.position.set(11, 8.6, 0);
+    body.add(coreCrystal);
+    glows.push(coreCrystal);
+    const coreRingA = new THREE.Mesh(new THREE.TorusGeometry(6.6, 0.55, 10, 32), mats.trim);
+    coreRingA.position.set(11, 8.6, 0);
+    coreRingA.rotation.x = Math.PI / 2;
+    body.add(coreRingA);
+    const coreRingB = new THREE.Mesh(new THREE.TorusGeometry(6.0, 0.52, 8, 28), mats.energyAccent);
+    coreRingB.position.set(11, 8.6, 0);
+    coreRingB.rotation.y = Math.PI / 2;
+    body.add(coreRingB);
+    glows.push(coreRingB);
+    const coreWellRim = new THREE.Mesh(new THREE.TorusGeometry(7.2, 0.45, 8, 24), mats.energyAccent);
+    coreWellRim.rotation.x = Math.PI / 2;
+    coreWellRim.position.set(11, 7.2, 0);
+    body.add(coreWellRim);
+    glows.push(coreWellRim);
+    for (const cx of [3, 19]) {
+      for (const s of [-1, 1] as const) {
+        box(3.2, 5.8, 3.0, cx, 7.6, s * 7.6, mats.turretMetal, body);
+        const clampArm = box(4.6, 1.6, 2.2, cx + (cx < 11 ? 2.4 : -2.4), 10.6, s * 5.8, mats.hullDark, body);
+        clampArm.rotation.y = s * (cx < 11 ? -0.6 : 0.6);
+      }
+    }
+
+    // Heavy segmented armored Gravity-Lens HALO RING with 8 clamping bulkhead nodes
+    const ringHull = new THREE.Mesh(new THREE.TorusGeometry(49.0, 2.8, 12, 64), mats.hullDark);
+    ringHull.rotation.x = Math.PI / 2;
+    ringHull.position.set(-2, 0.2, 0);
+    body.add(ringHull);
+    const ringArmor = new THREE.Mesh(new THREE.TorusGeometry(51.4, 1.1, 8, 64), mats.hull);
+    ringArmor.rotation.x = Math.PI / 2;
+    ringArmor.position.set(-2, 0.9, 0);
+    body.add(ringArmor);
+    const ringGlow = new THREE.Mesh(new THREE.TorusGeometry(49.0, 1.15, 10, 64), mats.energyAccent);
     ringGlow.rotation.x = Math.PI / 2;
-    ringGlow.position.set(0, 1.8, 0);
+    ringGlow.position.set(-2, 2.3, 0);
     body.add(ringGlow);
     glows.push(ringGlow);
-
-    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(24.0, 0.58, 10, 44), mats.trim);
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(26.0, 0.72, 10, 44), mats.trim);
     innerRing.rotation.x = Math.PI / 2;
-    innerRing.position.set(0, 4.4, 0);
+    innerRing.position.set(-2, 5.2, 0);
     body.add(innerRing);
-
-    for (const s of [-1, 1] as const) {
-      const ringStrut = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.5, 12.0), mats.hullDark);
-      ringStrut.position.set(0, 0.4, s * 43.0);
-      body.add(ringStrut);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const clampNode = box(
+        5.8, 4.4, 7.4,
+        -2 + Math.cos(a) * 49.0, 1.0, Math.sin(a) * 49.0,
+        i % 2 === 0 ? mats.turretMetal : mats.hullDark,
+        body,
+      );
+      clampNode.rotation.y = -a;
+      const nodeGlow = box(
+        2.0, 1.2, 7.8,
+        -2 + Math.cos(a) * 49.0, 3.0, Math.sin(a) * 49.0,
+        mats.energyAccent,
+        body,
+      );
+      nodeGlow.rotation.y = -a;
+      glows.push(nodeGlow);
     }
 
-    // Twin colossal outer super-nacelles anchoring the halo ring
+    // Twin colossal ARMORED CARRIER-BATTLESHIP OUTRIGGER NACelles with glowing flight bays!
     for (const s of [-1, 1] as const) {
-      addVanatiOutrigger(body, mats, glows, kit, s, s * 33.0, 56, -72, 6.4, 6.6, 26, -40, s * 12.8, true);
-      kit.addBroadsideCasemates(body, -34, 34, 2.6, 39.4, 5, 1.15);
-      kit.addRadiatorFin(body, -52, 5.6, s * 24.5, 26, 7.0);
-      kit.addDecalPlate(body, kit.getFactionDecal('emblem'), 9.8, 9.8, -8, 4.0, s * 33.0);
-      kit.addDecalPlate(body, kit.getHullId('SBB-01', 'MERIDIAN'), 13.5, 6.0, 24, 4.0, s * 33.0);
-      kit.addSideDecalPlate(body, kit.getHullId('SBB-01', 'MERIDIAN'), 16, 5.4, 14, 1.4, s * 39.8, s);
+      addVanatiOutrigger(body, mats, glows, kit, s, s * 33.5, 58, -74, 7.2, 7.4, 28, -42, s * 13.5, true);
+      // Heavy outer armor skirt & beveled side ribs making the pods look tanky
+      box(98, 2.6, 3.2, -6, 1.2, s * 41.2, mats.hullDark, body);
+      for (const rx of [-44, -22, 0, 22, 42]) {
+        box(4.2, 8.2, 2.6, rx, 2.0, s * 41.4, mats.turretMetal, body);
+        box(3.4, 1.4, 12.2, rx, 6.2, s * 33.5, mats.hullDark, body);
+      }
+      // Illuminated carrier launch flight deck runway strips!
+      const deckStrip = kit.addDecalPlate(
+        body,
+        kit.getRunwayTex(s > 0 ? 'BAY-A' : 'BAY-B'),
+        52, 8.2, -8, 6.85, s * 33.5,
+      );
+      deckStrip.renderOrder = 3;
+      const launchEdge = box(54, 0.5, 0.7, -8, 6.95, s * 38.0, mats.energyAccent, body);
+      glows.push(launchEdge);
+      const launchEdgeIn = box(54, 0.5, 0.7, -8, 6.95, s * 29.0, mats.energyAccent, body);
+      glows.push(launchEdgeIn);
+
+      // Diagonal heavy armor ring-struts tying hull -> nacelle -> halo ring
+      const strutF = box(4.6, 2.6, 16.0, 20, 0.4, s * 42.0, mats.hullDark, body);
+      strutF.rotation.y = s * -0.4;
+      const strutA = box(4.6, 2.6, 16.0, -24, 0.4, s * 42.0, mats.hullDark, body);
+      strutA.rotation.y = s * 0.4;
+
+      // Dorsal armored spine rails, heavy bow cheek plates & illuminated forward blade seams
+      box(56, 1.2, 2.4, 34, 6.6, s * 9.0, mats.trim, body);
+      box(18, 6.8, 3.6, 62, 1.0, s * 9.6, mats.hullDark, body);
+      const bowCheek = box(24, 1.8, 3.4, 54, 6.0, s * 6.8, mats.hullDark, body);
+      bowCheek.rotation.y = s * -0.22;
+      const bowGlow = box(20, 0.9, 1.1, 56, 6.6, s * 5.8, mats.energyAccent, body);
+      bowGlow.rotation.y = s * -0.22;
+      glows.push(bowGlow);
+      // Aft flank carapace armor rib
+      box(28, 2.0, 3.2, -52, 6.4, s * 11.4, mats.hullDark, body);
+
+      // Armored bridge-side capacitor fins
+      const capFin = box(22, 6.0, 2.4, -34, 8.8, s * 14.5, mats.hullDark, body);
+      capFin.rotation.x = s * -0.25;
+      const capGlow = box(18, 1.0, 0.9, -34, 11.4, s * 15.2, mats.energyAccent, body);
+      glows.push(capGlow);
+
+      kit.addBroadsideCasemates(body, -38, 38, 2.6, 40.2, 6, 1.2);
+      kit.addRadiatorFin(body, -54, 5.8, s * 24.5, 28, 7.6);
+      kit.addDecalPlate(body, kit.getFactionDecal('emblem'), 9.8, 9.8, 42, 6.9, s * 33.5);
+      kit.addDecalPlate(body, kit.getHullId('SBB-01', 'MERIDIAN'), 13.5, 6.0, -48, 6.9, s * 33.5);
+      kit.addSideDecalPlate(body, kit.getHullId('SBB-01', 'MERIDIAN'), 16, 5.4, 14, 1.4, s * 42.2, s);
     }
 
-    // Forward suspended prism-core lance accelerator
-    const prism = new THREE.Mesh(new THREE.OctahedronGeometry(5.8, 0), mats.energyAccent);
-    prism.scale.set(1.8, 0.75, 0.75);
-    prism.position.set(66, 2.2, 0);
+    // Forward suspended prism-core lance accelerator with armored focus-ring jaws
+    const prism = new THREE.Mesh(new THREE.OctahedronGeometry(6.4, 0), mats.energyAccent);
+    prism.scale.set(1.9, 0.8, 0.8);
+    prism.position.set(70, 2.0, 0);
     body.add(prism);
     glows.push(prism);
-    addTwinForkSpinalChannel(body, mats, glows, 18, 62, 1.0, 4.8, 5);
+    for (const fx of [42, 54, 66]) {
+      const fRing = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.48, 8, 20), mats.turretMetal);
+      fRing.rotation.y = Math.PI / 2;
+      fRing.position.set(fx, 2.0, 0);
+      body.add(fRing);
+    }
+    addTwinForkSpinalChannel(body, mats, glows, 22, 66, 1.2, 5.6, 6);
 
-    kit.addVentralKeel(body, 102, 5.4, 16, -10, -4.8);
-    kit.addEngine(body, -78.5, 0.4, -7.5, 4.4, 10.2);
-    kit.addEngine(body, -78.5, 0.4, 0, 5.8, 12.0);
-    kit.addEngine(body, -78.5, 0.4, 7.5, 4.4, 10.2);
+    // Reinforced turret barbette ring under forward heavy railgun (30, 0)
+    const barbette = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.8, 2.2, 10), mats.turretMetal);
+    barbette.position.set(30, 6.2, 0);
+    body.add(barbette);
 
-    // Towering sovereign holo-dome command citadel
-    addVanatiHoloDome(body, mats, glows, -26, 5.4, 0, 1.85, true, true);
-    kit.addRadarDish(body, -58, 5.4, 0, 1.2);
-    kit.addDecalPlate(body, kit.getRoleCrest('dreadnought'), 11.8, 11.8, 22, 5.5, 0);
+    // Armored stern engine hood & 5-nozzle Vanati propulsion cluster
+    box(16, 4.2, 26, -76, 5.4, 0, mats.hullDark, body);
+    kit.addVentralKeel(body, 112, 3.4, 18, -10, -5.2);
+    // === VENTRAL UNDERSIDE: Downward Prism Core Lens, Belly Cross-Ribs & Nacelle Drop Bays ===
+    box(24, 4.2, 19.5, 11, -7.2, 0, mats.hullDark, body);
+    const vCoreRing = new THREE.Mesh(new THREE.TorusGeometry(6.4, 0.78, 8, 24), mats.trim);
+    vCoreRing.rotation.x = Math.PI / 2;
+    vCoreRing.position.set(11, -9.4, 0);
+    body.add(vCoreRing);
+    const vCore = new THREE.Mesh(new THREE.OctahedronGeometry(4.9, 1), mats.energyAccent);
+    vCore.scale.set(1.0, 0.58, 1.0);
+    vCore.position.set(11, -9.2, 0);
+    body.add(vCore);
+    glows.push(vCore);
+    // Transverse armored belly ribs tying center hull to both carrier outrigger nacelles
+    for (const rx of [-44, -22, -2, 20, 40]) {
+      box(4.6, 3.8, 66, rx, -6.4, 0, mats.hullDark, body);
+      if (rx < 25) {
+        const bellySlit = box(2.2, 1.4, 14, rx, -8.5, 0, mats.energyAccent, body);
+        glows.push(bellySlit);
+      }
+    }
+    // Ventral glowing keel plasma rail & armored bow chin skeg
+    const vSpine = box(86, 1.4, 2.8, -14, -9.0, 0, mats.energyAccent, body);
+    glows.push(vSpine);
+    box(26, 4.2, 11.0, 56, -5.4, 0, mats.turretMetal, body);
+    for (const s of [-1, 1] as const) {
+      // Ventral carrier nacelle armored bay doors, ribs & glowing launch-guide strips
+      box(68, 2.0, 12.2, -8, -4.2, s * 33.5, mats.hullDark, body);
+      const vBayRail = box(54, 1.1, 1.6, -8, -5.2, s * 36.2, mats.energyAccent, body);
+      glows.push(vBayRail);
+      const vBayRailIn = box(54, 1.1, 1.6, -8, -5.2, s * 30.8, mats.energyAccent, body);
+      glows.push(vBayRailIn);
+      for (const rx of [-36, -16, 4, 24]) {
+        box(3.4, 2.4, 14.0, rx, -4.8, s * 33.5, mats.turretMetal, body);
+      }
+      // Forward & aft broadside flank armor ribs & glowing sensor trench
+      box(28, 3.6, 2.8, 54, -0.4, s * 11.4, mats.hullDark, body);
+      const bowSideSlit = box(22, 1.4, 1.2, 54, -0.2, s * 12.6, mats.energyAccent, body);
+      glows.push(bowSideSlit);
+      for (const bx of [44, 56, 68]) {
+        box(2.6, 8.2, 2.2, bx, 0.2, s * 10.6, mats.turretMetal, body);
+      }
+      box(22, 6.2, 2.4, -64, -0.2, s * 14.8, mats.hullDark, body);
+    }
+
+    kit.addEngine(body, -80.5, 0.6, -10.5, 4.0, 10.2);
+    kit.addEngine(body, -80.5, 0.6, -5.2, 4.6, 11.2);
+    kit.addEngine(body, -80.5, 0.6, 0, 6.2, 12.8);
+    kit.addEngine(body, -80.5, 0.6, 5.2, 4.6, 11.2);
+    kit.addEngine(body, -80.5, 0.6, 10.5, 4.0, 10.2);
+
+    // Towering sovereign holo-dome command citadel inside an armored bastion collar
+    const bastionBase = new THREE.Mesh(new THREE.CylinderGeometry(13.0, 15.2, 4.2, 8), mats.hullDark);
+    bastionBase.position.set(-28, 7.6, 0);
+    body.add(bastionBase);
+    addVanatiHoloDome(body, mats, glows, -28, 8.8, 0, 1.92, true, true);
+    kit.addRadarDish(body, -60, 6.8, 0, 1.25);
+    kit.addDecalPlate(body, kit.getRoleCrest('dreadnought'), 11.4, 11.4, 42, 6.85, 0);
   },
 
   // ======================= THANARIC EMPIRE =======================
@@ -1110,14 +1283,12 @@ export const CONCEPT_SHIP_BUILDERS: Record<string, BuilderFn> = {
     }
 
     const crest = kit.getRoleCrest('battlecruiser');
-    const emblem = kit.getFactionDecal('emblem');
     const pennant = kit.getStrip('pennant');
     const id = kit.getHullId('BC-09', 'GORATH');
     kit.addDecalPlate(body, crest, 10.5, 10.5, 6, 7.0, 0);
     for (const s of [-1, 1]) {
       kit.addDecalPlate(body, id, 11.8, 5.6, 36, 6.65, s * 11.4);
       kit.addDecalPlate(body, pennant, 28, 3.8, -18, 6.65, s * 18.0);
-      kit.addDecalPlate(body, emblem, 8.0, 8.0, -48, 5.5, s * 21.0);
       kit.addSideDecalPlate(body, id, 14.5, 5.2, 24, 1.8, s * 24.4, s as 1 | -1);
     }
   },
@@ -1340,64 +1511,132 @@ export const CONCEPT_SHIP_BUILDERS: Record<string, BuilderFn> = {
   },
 
   voran: (_u, body, mats, glows, kit) => {
-    // Monumental Sovereign Super-Dreadnought — Imperial Crown Flagship
+    // MONSTROUS Sovereign Super-Dreadnought — Horned Twin-Jaw Imperial Leviathan
     for (const s of [-1, 1]) {
+      // Widened, brutal swept twin-jaw hull with jagged shoulder flare
       const fork = new THREE.Mesh(
         kit.makeExtrudedPolyXZ(
           [
-            [92, s * 5.6],
-            [86, s * 15.6],
-            [30, s * 30.0],
-            [-42, s * 37.5],
-            [-76, s * 31.0],
-            [-82, s * 16.5],
-            [-80, s * 4.8],
+            [104, s * 5.0],
+            [94, s * 17.5],
+            [40, s * 34.0],
+            [-46, s * 42.5],
+            [-86, s * 34.0],
+            [-92, s * 18.0],
+            [-90, s * 4.5],
           ],
-          13.8,
+          14.6,
           1.9,
         ),
         mats.hull,
       );
       body.add(fork);
 
+      // Raised crimson-accent upper armor carapace supporting all turret batteries cleanly
       const plate = new THREE.Mesh(
         kit.makeExtrudedPolyXZ(
           [
-            [78, s * 8.4],
-            [26, s * 23.8],
-            [-36, s * 29.8],
-            [-50, s * 13.8],
-            [14, s * 10.2],
+            [86, s * 8.2],
+            [30, s * 28.5],
+            [-40, s * 36.5],
+            [-76, s * 26.0],
+            [-74, s * 10.5],
+            [18, s * 9.6],
           ],
           3.0,
           0.7,
         ),
         mats.accent,
       );
-      plate.position.y = 7.1;
+      plate.position.y = 7.6;
       body.add(plate);
-      box(68, 1.3, 2.4, 34, 8.8, s * 14.0, mats.trim, body);
+      box(78, 1.4, 2.6, 36, 9.4, s * 15.2, mats.trim, body);
 
-      // Massive armored citadel flanks & prow ram blades
-      box(56, 9.2, 9.8, -18, 4.6, s * 33.4, mats.hullDark, body);
-      box(26, 2.2, 1.8, -18, 9.4, s * 34.0, mats.trim, body);
-      box(16, 7.6, 4.8, 92, -0.4, s * 10.8, mats.turretMetal, body);
-      kit.addRadiatorFin(body, -60, 6.6, s * 24.5, 26, 8.0);
-      kit.addWindowStrip(body, 28, 3.2, s * 28.8, 60, 10, 0.9);
+      // Savage prow ram-blades & glowing jaw mandibles framing the Extinction Siege Lance
+      box(26, 9.6, 7.6, 100, -0.4, s * 10.6, mats.hullDark, body);
+      const tusk = new THREE.Mesh(new THREE.ConeGeometry(5.8, 22, 4), mats.turretMetal);
+      tusk.rotation.z = -Math.PI / 2;
+      tusk.rotation.x = Math.PI / 4;
+      tusk.scale.set(1.0, 1.15, 0.92);
+      tusk.position.set(112, -0.2, s * 10.6);
+      body.add(tusk);
+      const jawGlow = box(76, 2.2, 1.8, 62, 1.2, s * 5.6, mats.energyAccent, body);
+      glows.push(jawGlow);
+
+      // Brutal flared armored shoulder buttresses & dark-iron flank ribs with magma vents
+      box(68, 11.4, 11.4, -18, 4.8, s * 39.2, mats.hullDark, body);
+      box(34, 2.6, 2.2, -18, 10.6, s * 40.2, mats.trim, body);
+      const flankMagma = box(54, 2.2, 1.8, -18, 4.2, s * 44.6, mats.energyAccent, body);
+      glows.push(flankMagma);
+      for (const rx of [-44, -22, 0, 22]) {
+        box(4.8, 12.6, 3.8, rx, 3.8, s * 39.6, mats.turretMetal, body);
+      }
+
+      // Swept demonic crown-horn armor fins flaring tall and proud beside the citadel bridge
+      const horn = box(32, 22.0, 4.8, -58, 21.0, s * 19.8, mats.hullDark, body);
+      horn.rotation.z = 0.36;
+      horn.rotation.x = s * 0.32;
+      const hornEdge = box(28, 2.0, 1.6, -54, 28.0, s * 21.6, mats.energyAccent, body);
+      hornEdge.rotation.z = 0.36;
+      hornEdge.rotation.x = s * 0.32;
+      glows.push(hornEdge);
+
+      kit.addRadiatorFin(body, -68, 7.6, s * 28.5, 30, 9.6);
+      kit.addWindowStrip(body, 28, 3.4, s * 33.4, 68, 12, 1.0);
     }
 
-    box(114, 12.2, 19, -30, -0.5, 0, mats.hullDark, body);
-    addTwinForkSpinalChannel(body, mats, glows, 0, 88, 1.2, 7.8, 7);
-    kit.addVentralKeel(body, 118, 6.2, 24, -12, -6.2);
-    kit.addBroadsideCasemates(body, -40, 48, 2.8, 32.0, 6, 1.3);
+    // Colossal spinal keel, armored deck rib arches spanning the Extinction Lance canyon
+    box(134, 13.6, 21.5, -30, -0.6, 0, mats.hullDark, body);
+    addTwinForkSpinalChannel(body, mats, glows, 4, 98, 1.4, 8.8, 9);
+    // Segmented dreadnought spinal ribcage bridging the molten lance trench
+    for (const ax of [18, 42, 66]) {
+      box(5.6, 2.8, 22.0, ax, 8.4, 0, mats.hullDark, body);
+      box(3.2, 0.9, 23.0, ax, 9.9, 0, mats.trim, body);
+    }
+    const muzzleCore = box(10, 6.2, 8.4, 92, 0.8, 0, mats.energyAccent, body);
+    glows.push(muzzleCore);
+    kit.addVentralKeel(body, 142, 4.0, 28, -10, -7.2);
+    // === VENTRAL UNDERSIDE: Dreadnought Ribcage Belly, Glowing Extinction Trench & Bow Chin Keel ===
+    const vLanceTrench = box(116, 2.2, 5.2, 8, -11.4, 0, mats.energyAccent, body);
+    glows.push(vLanceTrench);
+    box(28, 5.4, 18.0, 74, -8.4, 0, mats.turretMetal, body);
+    for (const rx of [-58, -32, -6, 20, 46, 70]) {
+      box(5.8, 5.2, rx > 35 ? 36 : 56, rx, -9.2, 0, mats.hullDark, body);
+      box(2.8, 1.4, rx > 35 ? 34 : 52, rx, -11.9, 0, mats.trim, body);
+    }
+    for (const s of [-1, 1] as const) {
+      // Ventral magma radiator vents & armored flank strake ribs
+      box(52, 2.8, 9.6, -18, -7.8, s * 24.5, mats.hullDark, body);
+      const vMagma = box(40, 1.6, 3.2, -18, -9.4, s * 24.5, mats.energyAccent, body);
+      glows.push(vMagma);
+      // Forward broadside armored belt, vertical ribs & magma slit covering previously bare bow flank
+      box(54, 4.2, 4.0, 52, -3.2, s * 26.8, mats.hullDark, body);
+      const bowBeltGlow = box(44, 1.8, 1.6, 52, -1.2, s * 28.6, mats.energyAccent, body);
+      glows.push(bowBeltGlow);
+      for (const rx of [28, 48, 68]) {
+        box(3.8, 11.4, 3.6, rx, -0.4, s * 26.0, mats.turretMetal, body);
+      }
+      // Lower rear armored skirt strake
+      box(66, 3.2, 4.8, -28, -5.2, s * 39.2, mats.turretMetal, body);
+    }
+    kit.addBroadsideCasemates(body, -46, 54, 3.0, 38.2, 7, 1.4);
 
-    // Towering Imperial Cathedral Command Citadel
-    kit.addBridgeTower(body, -52, 7.4, 0, 38, 27, 22.0);
-    kit.addRadarDish(body, -18, 9.2, 20, 1.25);
-    kit.addRadarDish(body, -18, 9.2, -20, 1.25);
+    // Towering Imperial Dread-Cathedral Citadel Spire & dorsal spine blades
+    kit.addBridgeTower(body, -54, 8.4, 0, 44, 30, 27.0);
+    for (const sx of [-18, -32, -46]) {
+      const spine = box(10, 6.2, 2.8, sx, 11.4, 0, mats.hullDark, body);
+      spine.rotation.z = -0.35;
+    }
+    const bridgeVisor = box(4.2, 2.4, 16.0, -32.5, 29.0, 0, mats.energyAccent, body);
+    glows.push(bridgeVisor);
+    kit.addRadarDish(body, -20, 10.0, 22, 1.35);
+    kit.addRadarDish(body, -20, 10.0, -22, 1.35);
 
-    for (const z of [-26, -13, 0, 13, 26]) {
-      kit.addEngine(body, -82, 0.6, z, Math.abs(z) < 14 ? 5.9 : 4.9, 11.8);
+    // Armored overhanging stern engine cowling hood & oversized 6-nozzle engine bank
+    box(20, 5.4, 66, -86, 7.6, 0, mats.hullDark, body);
+    box(16, 1.2, 62, -86, 10.5, 0, mats.trim, body);
+    for (const z of [-28, -17, -6, 6, 17, 28]) {
+      kit.addEngine(body, -92, 0.8, z, Math.abs(z) < 12 ? 6.2 : 5.1, 13.4);
     }
 
     const crest = kit.getRoleCrest('dreadnought');
@@ -1406,12 +1645,12 @@ export const CONCEPT_SHIP_BUILDERS: Record<string, BuilderFn> = {
     const warn = kit.getStrip('reactor_warn');
     const id = kit.getHullId('SBB-02', 'VORAN');
     for (const s of [-1, 1]) {
-      kit.addDecalPlate(body, crest, 16, 16, 18, 8.9, s * 18.8);
-      kit.addDecalPlate(body, id, 15, 7.2, 54, 8.9, s * 12.4);
-      kit.addDecalPlate(body, pennant, 36, 4.8, -32, 8.9, s * 24.8);
-      kit.addDecalPlate(body, warn, 74, 2.6, 38, 7.35, s * 7.2);
-      kit.addDecalPlate(body, emblem, 11.2, 11.2, -64, 7.35, s * 26.2);
-      kit.addSideDecalPlate(body, id, 19, 6.8, 30, 2.4, s * 29.6, s as 1 | -1);
+      kit.addDecalPlate(body, crest, 18, 18, 20, 9.85, s * 20.4);
+      kit.addDecalPlate(body, id, 16, 7.6, 58, 9.85, s * 13.5);
+      kit.addDecalPlate(body, pennant, 40, 5.2, -34, 9.85, s * 27.2);
+      kit.addDecalPlate(body, warn, 82, 2.8, 42, 7.95, s * 7.6);
+      kit.addDecalPlate(body, emblem, 12.0, 12.0, -70, 7.95, s * 29.4);
+      kit.addSideDecalPlate(body, id, 21, 7.4, 34, 2.6, s * 34.4, s as 1 | -1);
     }
   },
 };

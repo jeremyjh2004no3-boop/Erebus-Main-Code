@@ -522,78 +522,281 @@ function buildXyntariaCommandShip(
   kit.addEngine(body, -hl * 0.92, 0.6, hw * 0.68, 2.2, 5.6);
 }
 
+function addCyl(
+  parent: THREE.Object3D,
+  rTop: number,
+  rBot: number,
+  h: number,
+  segs: number,
+  x: number,
+  y: number,
+  z: number,
+  mat: THREE.Material,
+  rotZ = 0,
+  rotX = 0,
+  rotY = 0,
+): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, segs), mat);
+  m.position.set(x, y, z);
+  if (rotZ) m.rotation.z = rotZ;
+  if (rotX) m.rotation.x = rotX;
+  if (rotY) m.rotation.y = rotY;
+  m.castShadow = true;
+  m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
 function buildDronosCommandShip(
   unit: UnitDef,
   body: THREE.Group,
   mats: CommandShipMaterialPack,
   kit: HeroBuilderKit,
 ): void {
-  const L = unit.length;
-  const W = unit.width;
-  const hl = L * 0.5;
-  const hw = W * 0.5;
+  const L = unit.length; // 38 unscaled
+  const W = unit.width; // 18 unscaled
+  const hl = L * 0.5; // 19
+  const hw = W * 0.5; // 9
 
   const toXZ = (pts: [number, number][]): [number, number][] =>
     pts.map(([x, z]): [number, number] => [x, -z]).reverse();
 
-  // Asymmetric gunmetal telemetry barge hull welded from stripped ore haulers
-  const mainPts: [number, number][] = [
-    [hl * 0.92, -hw * 0.14],
-    [hl * 0.68, hw * 0.58],
-    [-hl * 0.14, hw * 0.86],
-    [-hl * 0.88, hw * 0.72],
-    [-hl * 0.96, -hw * 0.52],
-    [-hl * 0.24, -hw * 0.92],
-    [hl * 0.56, -hw * 0.68],
+  const hazardStrip = (w: number, h: number, d: number, x: number, y: number, z: number, stripes = 3) => {
+    addBox(body, w, h, d, x, y, z, mats.accent);
+    for (let i = 0; i < stripes; i++) {
+      const t = stripes === 1 ? 0 : i / (stripes - 1) - 0.5;
+      addBox(body, w / (stripes * 2.1), h + 0.08, d + 0.08, x + t * w * 0.72, y, z, mats.hullDark);
+    }
+  };
+
+  const latticeGirder = (x: number, y: number, z: number, len: number, h: number, d: number, bays: number) => {
+    const railT = Math.max(0.32, Math.min(h, d) * 0.16);
+    for (const sy of [-0.5, 0.5]) {
+      for (const sz of [-0.5, 0.5]) {
+        addBox(body, len, railT, railT, x, y + sy * (h - railT), z + sz * (d - railT), mats.trim);
+      }
+    }
+    const segLen = len / bays;
+    const diagLen = Math.hypot(segLen, h - railT);
+    const diagAng = Math.atan2(h - railT, segLen);
+    for (let i = 0; i <= bays; i++) {
+      const bx = x - len * 0.5 + i * segLen;
+      addBox(body, railT * 0.9, h, d, bx, y, z, mats.hullDark);
+      if (i < bays) {
+        const mx = bx + segLen * 0.5;
+        const sign = i % 2 === 0 ? 1 : -1;
+        for (const sz of [-0.5, 0.5]) {
+          const brace = addBox(body, diagLen, railT * 0.68, railT * 0.68, mx, y, z + sz * (d - railT), mats.hullDark);
+          brace.rotation.z = sign * diagAng;
+        }
+      }
+    }
+  };
+
+  const tankDrum = (x: number, y: number, z: number, len: number, r: number) => {
+    addCyl(body, r, r, len, 8, x, y, z, mats.trim, -Math.PI / 2);
+    addCyl(body, r * 0.72, r, Math.max(0.45, r * 0.55), 8, x + len * 0.5 + r * 0.2, y, z, mats.hullDark, -Math.PI / 2);
+    addCyl(body, r, r * 0.72, Math.max(0.45, r * 0.55), 8, x - len * 0.5 - r * 0.2, y, z, mats.hullDark, -Math.PI / 2);
+    for (const cx of [-len * 0.28, len * 0.28]) {
+      addCyl(body, r * 1.16, r * 1.16, Math.max(0.45, len * 0.11), 8, x + cx, y, z, mats.accent, -Math.PI / 2);
+    }
+  };
+
+  const salvageCrate = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+    addBox(body, w, h, d, x, y, z, mats.hullDark);
+    for (const fx of [-w * 0.34, 0, w * 0.34]) {
+      addBox(body, Math.max(0.32, w * 0.09), h * 1.06, d * 1.06, x + fx, y, z, mats.hull);
+    }
+    addBox(body, w * 0.86, h * 0.22, d * 1.08, x, y + h * 0.24, z, mats.accent);
+  };
+
+  const pipeRun = (x: number, y: number, z: number, len: number, r: number) => {
+    addCyl(body, r, r, len, 6, x, y, z, mats.trim, -Math.PI / 2);
+    for (const t of [-0.36, 0, 0.36]) {
+      addBox(body, Math.max(0.45, r * 1.6), r * 2.4, r * 2.4, x + t * len, y, z, mats.hullDark);
+    }
+  };
+
+  const smelter = (x: number, y: number, z: number, r: number, h: number) => {
+    addCyl(body, r * 0.82, r * 1.18, h, 8, x, y + h * 0.5, z, mats.hullDark);
+    addCyl(body, r * 1.24, r * 1.24, Math.max(0.45, h * 0.15), 8, x, y + h * 0.76, z, mats.accent);
+    addCyl(body, r * 1.06, r * 1.06, Math.max(0.35, h * 0.11), 8, x, y + h * 0.34, z, mats.trim);
+    addCyl(body, r * 1.12, r * 0.86, Math.max(0.4, h * 0.14), 8, x, y + h * 0.95, z, mats.hullDark);
+    addCyl(body, r * 0.62, r * 0.62, Math.max(0.3, h * 0.12), 8, x, y + h + 0.04, z, mats.energyAccent);
+  };
+
+  // 1. Twin asymmetrical salvaged ore-barge hulls joined by open midship lattice truss spine
+  const aftBargePts: [number, number][] = [
+    [-hl * 0.03, hw * 0.82],
+    [-hl * 0.42, hw * 0.94],
+    [-hl * 0.92, hw * 0.74],
+    [-hl * 0.97, -hw * 0.58],
+    [-hl * 0.48, -hw * 0.94],
+    [-hl * 0.02, -hw * 0.86],
   ];
-  const mainHull = new THREE.Mesh(kit.makeExtrudedPolyXZ(toXZ(mainPts), 6.2, 0.9), mats.hull);
-  mainHull.castShadow = true;
-  mainHull.receiveShadow = true;
-  body.add(mainHull);
+  const aftBarge = new THREE.Mesh(kit.makeExtrudedPolyXZ(toXZ(aftBargePts), 4.2, 0.5), mats.hull);
+  aftBarge.castShadow = true;
+  aftBarge.receiveShadow = true;
+  body.add(aftBarge);
 
-  // Offset heavy iron command blockhouse + hazard orange armor collar
-  addBox(body, L * 0.62, 2.8, W * 0.48, -hl * 0.08, 4.2, hw * 0.12, mats.hullDark);
-  addBox(body, L * 0.18, 3.2, W * 0.52, hl * 0.18, 4.3, hw * 0.12, mats.accent);
-  addBox(body, L * 0.48, 2.6, W * 0.34, -hl * 0.22, 6.4, hw * 0.16, mats.hull);
-  // Slit orange diagnostic sensor visor
-  addBox(body, 1.4, 1.2, W * 0.28, hl * 0.04, 6.8, hw * 0.16, mats.windowGlow);
+  const bowPortBargePts: [number, number][] = [
+    [hl * 0.86, hw * 0.16],
+    [hl * 0.58, hw * 0.24],
+    [hl * 0.06, hw * 0.22],
+    [hl * 0.04, -hw * 0.92],
+    [hl * 0.68, -hw * 0.84],
+    [hl * 0.86, -hw * 0.36],
+  ];
+  const bowPortBarge = new THREE.Mesh(kit.makeExtrudedPolyXZ(toXZ(bowPortBargePts), 4.0, 0.45), mats.hull);
+  bowPortBarge.castShadow = true;
+  bowPortBarge.receiveShadow = true;
+  body.add(bowPortBarge);
 
-  // Signature twin asymmetrical long-range signal broadcast towers & rotating dish
-  const towerA = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.85, 16.5, 6), mats.trim);
-  towerA.position.set(-hl * 0.26, 14.5, hw * 0.28);
-  body.add(towerA);
-  const beaconA = new THREE.Mesh(new THREE.OctahedronGeometry(1.8, 0), mats.energyAccent);
-  beaconA.position.set(-hl * 0.26, 22.8, hw * 0.28);
-  body.add(beaconA);
-  const ringA = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.36, 8, 20), mats.energyAccent);
-  ringA.rotation.x = Math.PI / 2;
-  ringA.position.set(-hl * 0.26, 18.2, hw * 0.28);
-  body.add(ringA);
+  // Exposed open steel truss girder spine bridging aft barge, bow barge, and starboard weapon outrigger
+  latticeGirder(hl * 0.31, 0.1, 0, L * 0.40, 3.6, 4.8, 4);
 
-  const towerB = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.58, 11.5, 6), mats.hullDark);
-  towerB.position.set(-hl * 0.42, 11.2, -hw * 0.48);
-  body.add(towerB);
-  addBox(body, 6.4, 0.9, 1.1, -hl * 0.42, 15.6, -hw * 0.48, mats.accent);
+  // Starboard asymmetrical forward outrigger gun sponson & cross-brace connecting cleanly to truss spine
+  addBox(body, L * 0.20, 2.8, W * 0.36, hl * 0.37, 0.2, hw * 0.34, mats.trim);
+  addBox(body, L * 0.20, 3.8, W * 0.34, hl * 0.37, 0.2, hw * 0.64, mats.hullDark);
+  // Flat gun deck pads aligning cleanly at y = 3.4 under hp[0](7,6), hp[1](5,-7), hp[2](-9,0)
+  addBox(body, 6.8, 1.4, 5.4, hl * 0.368, 2.7, hw * 0.64, mats.hullDark); // hp[0] starboard forward
+  addBox(body, 6.4, 1.4, 5.2, hl * 0.263, 2.7, -hw * 0.72, mats.hullDark); // hp[1] port forward
+  addBox(body, 7.6, 1.4, 7.6, -hl * 0.474, 2.7, 0, mats.hullDark); // hp[2] aft fantail
 
-  // Starboard exhaust stacks
-  for (const sx of [-hl * 0.56, -hl * 0.38]) {
-    const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.0, 8.2, 8), mats.hullDark);
-    stack.position.set(sx, 7.6, -hw * 0.26);
-    body.add(stack);
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 1.1, 8), mats.accent);
-    collar.position.set(sx, 10.6, -hw * 0.26);
-    body.add(collar);
+  // Heavy asymmetrical industrial cowcatcher prow bumper + hazard teeth & starboard probe boom
+  const plowPlate = addBox(body, 2.4, 4.6, W * 0.62, hl * 0.85, 0.1, -hw * 0.18, mats.hullDark);
+  plowPlate.rotation.z = -0.22;
+  hazardStrip(1.4, 4.0, W * 0.66, hl * 0.90, 0.1, -hw * 0.18, 3);
+  for (let i = 0; i < 4; i++) {
+    const pz = -hw * 0.18 + (i / 3 - 0.5) * W * 0.52;
+    addBox(body, 2.2, 1.15, 1.05, hl * 0.96, -0.8, pz, mats.trim);
+  }
+  // Starboard forward telemetry probe arm + dish
+  latticeGirder(hl * 0.76, 0.4, hw * 0.46, L * 0.22, 1.9, 2.0, 3);
+  addBox(body, 2.6, 2.2, 2.4, hl * 0.66, 0.6, hw * 0.46, mats.accent);
+  kit.addRadarDish(body, hl * 0.86, 1.35, hw * 0.46, 0.95);
+
+  // 2. Bolted propellant/coolant drums, salvage cargo modules, furnace core, pipes & casemates
+  tankDrum(-hl * 0.24, 0.0, -hw * 0.92, L * 0.34, 1.45);
+  tankDrum(hl * 0.02, -0.2, hw * 0.56, L * 0.26, 1.35);
+  pipeRun(-hl * 0.28, 1.2, hw * 0.88, L * 0.52, 0.48);
+  pipeRun(-hl * 0.18, 1.1, -hw * 0.84, L * 0.56, 0.48);
+  salvageCrate(L * 0.20, 2.4, W * 0.24, -hl * 0.62, 2.9, -hw * 0.62);
+  salvageCrate(L * 0.18, 2.1, W * 0.22, -hl * 0.72, 2.7, hw * 0.54);
+
+  // Exposed ribbed telemetry furnace pod powering the relay array
+  const fx = -hl * 0.24;
+  const fy = 2.8;
+  const fz = -hw * 0.12;
+  addBox(body, 5.2, 2.1, 3.6, fx, fy, fz, mats.hullDark);
+  addBox(body, 4.7, 1.4, 4.0, fx, fy, fz, mats.energyAccent);
+  for (let i = 0; i < 5; i++) {
+    const rx = fx - 2.0 + (i / 4) * 4.0;
+    addBox(body, 0.52, 2.7, 4.5, rx, fy, fz, i === 2 ? mats.accent : mats.hull);
   }
 
-  kit.addRadarDish(body, hl * 0.42, 4.6, -hw * 0.24, 1.15);
-  kit.addVentralKeel(body, L * 0.72, 4.8, W * 0.38, -hl * 0.04, -3.4);
+  // Broadside casemates & window strips
+  kit.addBroadsideCasemates(body, -hl * 0.76, -hl * 0.18, 0.4, hw * 0.94, 3, 0.86);
+  kit.addWindowStrip(body, -hl * 0.34, 1.3, hw * 0.92, L * 0.22, 4, 0.42);
+  kit.addWindowStrip(body, -hl * 0.34, 1.3, -hw * 0.92, L * 0.22, 4, 0.42);
 
+  // 3. Offset armored work-cab bridge (port-midship) + welded visor cage
+  const bx = -hl * 0.08;
+  const bz = -hw * 0.42;
+  addBox(body, 7.2, 2.6, 5.4, bx, 3.2, bz, mats.hullDark);
+  addBox(body, 5.6, 2.3, 4.4, bx - 0.4, 5.2, bz + 0.3, mats.hull);
+  hazardStrip(1.9, 0.9, 4.6, bx + 1.6, 4.8, bz + 0.3, 2);
+  addBox(body, 0.8, 0.75, 3.2, bx + 2.45, 5.3, bz + 0.3, mats.windowGlow);
+  addBox(body, 1.2, 0.38, 3.8, bx + 2.65, 5.9, bz + 0.3, mats.trim);
+  // Secondary stubby comms whip mast on cab roof
+  addCyl(body, 0.16, 0.3, 4.8, 6, bx - 1.8, 8.6, bz - 1.1, mats.trim);
+  addBox(body, 0.45, 0.28, 2.4, bx - 1.8, 9.8, bz - 1.1, mats.accent);
+  addBox(body, 0.55, 0.55, 0.55, bx - 1.8, 11.1, bz - 1.1, mats.energyAccent);
+
+  // 4. Signature Dronos Cantilevered Lattice Signal Relay Tower & Deep-Space Parabolic Dish
+  const rx = -hl * 0.16;
+  const rz = hw * 0.44;
+  addBox(body, 5.4, 2.0, 5.0, rx, 3.0, rz, mats.hullDark);
+  hazardStrip(5.6, 0.7, 5.2, rx, 3.9, rz, 3);
+  // Vertical 4-post steel lattice mast rising cleanly from deck pedestal
+  const mastH = 9.4;
+  const mastBaseY = 4.1;
+  const mastSpan = 2.6;
+  for (const dx of [-mastSpan * 0.5, mastSpan * 0.5]) {
+    for (const dz of [-mastSpan * 0.5, mastSpan * 0.5]) {
+      addBox(body, 0.44, mastH, 0.44, rx + dx, mastBaseY + mastH * 0.5, rz + dz, mats.trim);
+    }
+  }
+  for (const f of [0.28, 0.62, 0.96]) {
+    const fyRing = mastBaseY + mastH * f;
+    addBox(body, mastSpan + 0.55, 0.42, mastSpan + 0.55, rx, fyRing, rz, f === 0.96 ? mats.accent : mats.hullDark);
+  }
+  // Diagonal cross braces inside tower
+  for (let b = 0; b < 2; b++) {
+    const braceY = mastBaseY + 2.2 + b * 4.2;
+    for (const dz of [-mastSpan * 0.5, mastSpan * 0.5]) {
+      const br = addBox(body, 0.34, 4.4, 0.34, rx, braceY, rz + dz, mats.hullDark);
+      br.rotation.z = b % 2 === 0 ? 0.52 : -0.52;
+    }
+  }
+
+  // Cantilevered upper signal arm & angled faceted octagonal telemetry dish
+  const headY = mastBaseY + mastH;
+  addBox(body, 4.4, 1.1, 3.4, rx + 0.9, headY + 0.25, rz, mats.hullDark);
+  // Faceted steel dish yoke & parabolic bowl tilted forward/up
+  const dishPivot = new THREE.Group();
+  dishPivot.position.set(rx + 2.2, headY + 1.0, rz);
+  dishPivot.rotation.z = -0.58;
+  dishPivot.rotation.y = 0.16;
+  addCyl(dishPivot, 3.3, 1.05, 1.15, 8, 0, 0.45, 0, mats.trim);
+  addCyl(dishPivot, 3.45, 3.45, 0.34, 8, 0, 0.95, 0, mats.accent);
+  addCyl(dishPivot, 0.45, 0.55, 2.2, 6, 0, 1.65, 0, mats.hullDark);
+  addBox(dishPivot, 0.85, 0.85, 0.85, 0, 2.95, 0, mats.energyAccent);
+  // Dish tripod feed struts joining rim to emitter tip
+  for (let k = 0; k < 3; k++) {
+    const ang = (k / 3) * Math.PI * 2;
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.75, 0.24), mats.trim);
+    strut.position.set(Math.cos(ang) * 1.4, 1.9, Math.sin(ang) * 1.4);
+    strut.lookAt(new THREE.Vector3(0, 2.9, 0));
+    strut.rotateX(Math.PI / 2);
+    strut.castShadow = true;
+    dishPivot.add(strut);
+  }
+  body.add(dishPivot);
+
+  // Secondary vertical telemetry whip & cross-bars beside main dish
+  addCyl(body, 0.16, 0.34, 5.2, 6, rx - 1.1, headY + 2.7, rz + 0.9, mats.trim);
+  addBox(body, 0.38, 0.32, 4.4, rx - 1.1, headY + 4.1, rz + 0.9, mats.accent);
+  addBox(body, 0.65, 0.65, 0.65, rx - 1.1, headY + 5.45, rz + 0.9, mats.energyAccent);
+
+  // 5. Twin flared industrial smelter stacks & aft salvaged gantry jib
+  smelter(-hl * 0.66, 1.9, -hw * 0.36, 1.25, 6.4);
+  smelter(-hl * 0.78, 1.9, hw * 0.34, 1.05, 5.2);
+
+  // 6. Ventral skid keel + glowing slag hopper undercarriage
+  addBox(body, L * 0.64, 2.2, W * 0.44, -hl * 0.08, -2.1, 0, mats.hullDark);
+  addBox(body, L * 0.34, 1.8, W * 0.50, -hl * 0.34, -2.5, hw * 0.08, mats.hull);
+  addBox(body, L * 0.22, 0.7, W * 0.42, -hl * 0.34, -3.5, hw * 0.08, mats.energyAccent);
+  addBox(body, L * 0.56, 1.1, 1.1, -hl * 0.06, -3.1, -hw * 0.28, mats.trim);
+  addBox(body, L * 0.56, 1.1, 1.1, -hl * 0.06, -3.1, hw * 0.28, mats.trim);
+
+  // 7. Dronos hull identification plates, faction emblem, recon crest & reactor warning strip
   const idTex = kit.getHullId('SIG-01', 'PROPHET');
-  kit.addDecalPlate(body, idTex, 10.4, 4.6, hl * 0.46, 3.3, hw * 0.14);
+  const emblemTex = kit.getFactionDecal('emblem');
+  const roleTex = kit.getRoleCrest('recon');
+  const warnTex = kit.getStrip('reactor_warn');
+  kit.addDecalPlate(body, idTex, 7.6, 3.8, hl * 0.34, 2.52, -hw * 0.34);
+  kit.addDecalPlate(body, emblemTex, 4.4, 4.4, -hl * 0.56, 2.66, -hw * 0.24);
+  kit.addDecalPlate(body, roleTex, 4.2, 4.2, -hl * 0.44, 2.66, hw * 0.44);
+  kit.addDecalPlate(body, warnTex, 5.2, 1.4, -hl * 0.24, 2.66, -hw * 0.64);
+  kit.addSideDecalPlate(body, idTex, 8.6, 3.2, -hl * 0.48, 0.2, hw * 0.96, 1);
+  kit.addSideDecalPlate(body, idTex, 8.6, 3.2, -hl * 0.48, 0.2, -hw * 0.96, -1);
 
-  kit.addEngine(body, -hl * 0.96, 0.8, -hw * 0.28, 2.9, 6.6);
-  kit.addEngine(body, -hl * 0.94, 0.8, hw * 0.16, 3.2, 7.2);
-  kit.addEngine(body, -hl * 0.90, 0.6, hw * 0.52, 2.2, 5.4);
+  // 8. Braced asymmetrical aft industrial thruster rig
+  addBox(body, 2.8, 3.2, W * 0.74, -hl * 0.90, 0.3, hw * 0.08, mats.hullDark);
+  kit.addEngine(body, -hl * 0.95, 0.7, -hw * 0.44, 2.3, 5.8);
+  kit.addEngine(body, -hl * 0.97, 0.6, hw * 0.12, 2.9, 6.4);
+  kit.addEngine(body, -hl * 0.91, -0.3, hw * 0.56, 1.9, 5.0);
 }
 
 export const COMMAND_SHIP_BUILDERS: Record<
@@ -610,6 +813,6 @@ export function getCommandShipTurretDeckY(unitId: string): number | null {
   if (unitId === 'thanaric_command_ship') return 4.95;
   if (unitId === 'vanati_command_ship') return 3.95;
   if (unitId === 'xyntaria_command_ship') return 4.8;
-  if (unitId === 'dronos_command_ship') return 5.2;
+  if (unitId === 'dronos_command_ship') return 3.45;
   return null;
 }

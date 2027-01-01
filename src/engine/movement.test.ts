@@ -4,7 +4,6 @@ import {
   canFireInArc,
   computeFleetSpeedCap,
   computeFormationSlots,
-  evaluateCrossingTheT,
   isRearEngineHit,
   resolveHullSeparations,
   shipClassRank,
@@ -184,22 +183,16 @@ test('formation slots adjust layouts and fleet speed cap matches slowest warship
   assert.equal(cap, 32);
 });
 
-test('fire arcs, aft blind spots, rear engine hits, and Crossing the T work cleanly', () => {
+test('fire arcs, aft blind spots, and rear engine hits work cleanly', () => {
   // Ship heading East (0 rad)
   assert.equal(canFireInArc(0, 0, 'spinal'), true);
   assert.equal(canFireInArc(0, Math.PI / 2, 'spinal'), false);
-  assert.equal(canFireInArc(0, Math.PI / 2, 'broadside'), true);
+  assert.equal(canFireInArc(0, Math.PI / 2, 'turret_360'), true);
   assert.equal(canFireInArc(0, Math.PI, 'dorsal'), false); // aft blind spot
   assert.equal(canFireInArc(0, 0, 'dorsal'), true);
 
   assert.equal(isRearEngineHit(0, -300, 0, 0, 0), true);
   assert.equal(isRearEngineHit(0, 300, 0, 0, 0), false);
-
-  // Broadside ship (heading South = PI/2) crossing the bow of column ship (heading East = 0)
-  const cross = evaluateCrossingTheT(500, 0, Math.PI / 2, 0, 0, 0);
-  assert.equal(cross.crossing, true);
-  assert.equal(cross.crossed, false);
-  assert.ok(cross.damageMultiplier > 1.2);
 });
 
 test('following ships brake and steer around parked allies without pushing them (including 2v2 allied team)', () => {

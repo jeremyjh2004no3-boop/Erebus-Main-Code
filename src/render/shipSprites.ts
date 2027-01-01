@@ -1255,8 +1255,49 @@ function paintUnit(ctx: CanvasRenderingContext2D, def: UnitDef): void {
   }
 
   if (k === 'zanshin') {
-    // Original heavy twin-spine hexagonal railgun fortress (NO Romulan crescent!)
-    drawThrusters(ctx, [[-L * 0.92, W * 0.36, 5.8], [-L * 0.86, W * 0.72, 4.6]], p.engine, p.plateDark);
+    // New Vanati Assault Battleship: razor split-mandible catamaran prow flanking forward Helix Rail channel + swept broadside wing sponsons
+    drawThrusters(ctx, [[-L * 0.94, W * 0.34, 5.8], [-L * 0.90, W * 0.68, 4.8]], p.engine, p.plateDark);
+    traceSymAngular(ctx, [
+      [L * 0.98, W * 0.24],
+      [L * 0.94, W * 0.44],
+      [L * 0.48, W * 0.44],
+      [L * 0.44, W * 0.72],
+      [L * 0.06, W * 0.98],
+      [-L * 0.56, W * 1.0],
+      [-L * 0.9, W * 0.74],
+      [-L * 0.92, 0],
+    ]);
+    ctx.fillStyle = makeHullGrad(ctx, W, p);
+    ctx.fill();
+    applyMetallicShade(ctx, L, W, p);
+    strokeCrispEdge(ctx, p, 1.05);
+    // Forward recessed Helix Magnetic Accelerator slot between assault mandibles
+    ctx.fillStyle = '#081220';
+    ctx.fillRect(L * 0.44, -W * 0.20, L * 0.52, W * 0.40);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(L * 0.48, -W * 0.09, L * 0.44, W * 0.18);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(L * 0.56 + i * L * 0.14, -W * 0.22, L * 0.05, W * 0.44);
+    }
+    // Swept broadside wing sponsons & turret circles
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = makePlateGrad(ctx, W * 0.36, p);
+      ctx.fillRect(-L * 0.66, s > 0 ? W * 0.34 : -W * 0.80, L * 0.96, W * 0.46);
+      ctx.strokeStyle = p.trim;
+      ctx.lineWidth = 0.85;
+      ctx.strokeRect(-L * 0.66, s > 0 ? W * 0.34 : -W * 0.80, L * 0.96, W * 0.46);
+      drawDeckTurretDot(ctx, L * 0.08, s * W * 0.56, 3.8, p, false);
+      drawDeckTurretDot(ctx, -L * 0.24, s * W * 0.54, 3.6, p, false);
+    }
+    drawDeckTurretDot(ctx, L * 0.46, 0, 4.8, p, false);
+    drawBridgeTower(ctx, -L * 0.56, 0, 22, 13, p);
+    return;
+  }
+
+  if (k === 'zanshin_carrier') {
+    // Repurposed twin-spine hexagonal Vanati Carrier with central flight deck runway
+    drawThrusters(ctx, [[-L * 0.92, W * 0.36, 5.6], [-L * 0.86, W * 0.72, 4.5]], p.engine, p.plateDark);
     traceSymAngular(ctx, [
       [L * 0.98, W * 0.24],
       [L * 0.72, W * 0.72],
@@ -1276,16 +1317,8 @@ function paintUnit(ctx: CanvasRenderingContext2D, def: UnitDef): void {
       ctx.lineWidth = 0.8;
       ctx.strokeRect(-L * 0.62, s > 0 ? W * 0.28 : -W * 0.78, L * 1.44, W * 0.5);
     }
-    // Recessed central Helix Magnetic Railcannon accelerator core
-    ctx.fillStyle = '#081220';
-    ctx.fillRect(-L * 0.24, -W * 0.2, L * 1.18, W * 0.4);
-    ctx.fillStyle = '#bae6fd';
-    ctx.fillRect(L * 0.02, -W * 0.09, L * 0.88, W * 0.18);
-    for (let i = 0; i < 4; i++) {
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(L * 0.14 + i * L * 0.2, -W * 0.22, L * 0.06, W * 0.44);
-    }
-    drawBridgeTower(ctx, -L * 0.46, 0, 22, 13, p);
+    drawHangarBay(ctx, L * 0.14, 0, L * 1.18, W * 0.34, p.accent, false);
+    drawBridgeTower(ctx, -L * 0.48, 0, 20, 12, p);
     return;
   }
 

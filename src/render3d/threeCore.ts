@@ -275,7 +275,7 @@ export function createPostPipeline(
 
 /**
  * Non-spinning, NaN-safe additive Fresnel hexagonal energy shield shell.
- * Illuminates cleanly around hull silhouette and flares toward the incoming hit vector without rotating!
+ * Strictly reveals ONLY around localized 3D impact patches on the silhouette-wrapped shell.
  */
 export function createShieldShellMaterial(colorHex: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -283,19 +283,29 @@ export function createShieldShellMaterial(colorHex: number): THREE.ShaderMateria
       uColor: { value: new THREE.Color(colorHex) },
       uIntensity: { value: 0 },
       uTime: { value: 0 },
-      uHitDir: { value: new THREE.Vector3(1, 0.1, 0) },
-      uHasHitDir: { value: 0 },
+      uHitRadius: { value: 18.0 },
+      uHits: {
+        value: [
+          new THREE.Vector4(0, 0, 0, 0),
+          new THREE.Vector4(0, 0, 0, 0),
+          new THREE.Vector4(0, 0, 0, 0),
+          new THREE.Vector4(0, 0, 0, 0),
+        ],
+      },
+      uHitAges: { value: new THREE.Vector4(0, 0, 0, 0) },
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormalWorld;
       varying vec3 vViewDir;
-      varying vec3 vLocalDir;
+      varying vec3 vLocalPos;
+      varying vec3 vLocalNormal;
       void main() {
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
         vNormalWorld = normalize(mat3(modelMatrix) * normal + vec3(0.0, 0.0001, 0.0));
         vec3 toCam = cameraPosition - worldPos.xyz;
         vViewDir = normalize(toCam + vec3(0.0, 0.0001, 0.0));
-        vLocalDir = normalize(position + vec3(0.0001));
+        vLocalPos = position;
+        vLocalNormal = normalize(normal + vec3(0.0, 0.0001, 0.0));
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
     `,
@@ -303,21 +313,58 @@ export function createShieldShellMaterial(colorHex: number): THREE.ShaderMateria
       uniform vec3 uColor;
       uniform float uIntensity;
       uniform float uTime;
-      uniform vec3 uHitDir;
-      uniform float uHasHitDir;
+      uniform float uHitRadius;
+      uniform vec4 uHits[4];
+      uniform vec4 uHitAges;
       varying vec3 vNormalWorld;
       varying vec3 vViewDir;
-      varying vec3 vLocalDir;
+      varying vec3 vLocalPos;
+      varying vec3 vLocalNormal;
 
-      // Crisp static hexagonal lattice (does NOT spin the shield bubble!)
+      // Crisp static hexagonal lattice evaluated in local silhouette coordinates
       float hexGrid(vec2 p) {
-        p *= 14.0;
         const vec2 s = vec2(1.0, 1.7320508);
         vec4 hC = floor(vec4(p, p - vec2(0.5, 1.0)) / s.xyxy) + 0.5;
         vec4 h = vec4(p - hC.xy * s, p - (hC.zw + 0.5) * s);
         vec2 g = dot(h.xy, h.xy) < dot(h.zw, h.zw) ? h.xy : h.zw;
         float d = max(dot(abs(g), normalize(vec2(1.0, 1.7320508))), abs(g.x));
-        return smoothstep(0.41, 0.50, d);
+        return smoothstep(0.40, 0.50, d);
+      }
+
+      float triplanarHex(vec3 pos, vec3 n, float scale) {
+        vec3 w = abs(n);
+        w = max(w - 0.15, 0.0);
+        w /= max(w.x + w.y + w.z, 0.0001);
+        float gx = hexGrid(pos.zy * scale);
+        float gy = hexGrid(pos.xz * scale);
+        float gz = hexGrid(pos.xy * scale);
+        return gx * w.x + gy * w.y + gz * w.z;
+      }
+
+      void evalHit(
+        vec4 hit,
+        float age,
+        vec3 localPos,
+        float hitRad,
+        float grid,
+        float fresnel,
+        inout float totalEnergy,
+        inout float totalCore
+      ) {
+        if (hit.w <= 0.005) return;
+        float d = length(localPos - hit.xyz);
+        float u = d / max(hitRad, 3.0);
+        if (u >= 1.0) return;
+
+        float fade = hit.w;
+        float mask = 1.0 - smoothstep(0.42, 1.0, u);
+        float core = exp(-u * u * 12.0) * pow(fade, 1.15);
+        float ringPos = 0.06 + clamp(age, 0.0, 1.0) * 0.78;
+        float ring = exp(-pow((u - ringPos) * 8.0, 2.0)) * (1.0 - clamp(age, 0.0, 1.0) * 0.35);
+        float hexReveal = grid * (0.34 * mask + ring * 1.05 + core * 0.90);
+        float rimBoost = 0.65 + 0.55 * fresnel;
+        totalEnergy += (core * 1.15 + ring * 0.85 + hexReveal) * mask * fade * rimBoost;
+        totalCore += core * fade;
       }
 
       void main() {
@@ -325,28 +372,24 @@ export function createShieldShellMaterial(colorHex: number): THREE.ShaderMateria
         vec3 N = normalize(vNormalWorld + vec3(0.0, 0.0001, 0.0));
         vec3 V = normalize(vViewDir + vec3(0.0, 0.0001, 0.0));
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        float fresnel = pow(max(0.0, 1.0 - ndotv), 2.35);
+        float fresnel = pow(max(0.0, 1.0 - ndotv), 2.2);
 
-        // Triplanar-style spherical coords mapped statically onto hull shell
-        vec2 hexUv = vec2(vLocalDir.x + vLocalDir.z * 0.5, vLocalDir.y + vLocalDir.z * 0.866);
-        float grid = hexGrid(hexUv);
+        float hexScale = 5.6 / max(uHitRadius, 4.0);
+        float grid = triplanarHex(vLocalPos, vLocalNormal, hexScale);
 
-        // Directional impact flare expanding statically from the hit point
-        float impactFocus = 0.62;
-        if (uHasHitDir > 0.5) {
-          vec3 hd = normalize(uHitDir + vec3(0.0001));
-          float align = clamp(dot(vLocalDir, hd), -1.0, 1.0);
-          float hotspot = pow(max(0.0, align * 0.5 + 0.5), 4.0);
-          float ringPos = 1.0 - clamp(uIntensity * 0.85, 0.0, 0.95);
-          float wave = exp(-pow((align - (1.0 - ringPos * 1.4)) * 5.5, 2.0));
-          impactFocus = 0.35 + hotspot * 1.25 + wave * 0.65;
-        }
+        float localEnergy = 0.0;
+        float localCore = 0.0;
+        evalHit(uHits[0], uHitAges.x, vLocalPos, uHitRadius, grid, fresnel, localEnergy, localCore);
+        evalHit(uHits[1], uHitAges.y, vLocalPos, uHitRadius, grid, fresnel, localEnergy, localCore);
+        evalHit(uHits[2], uHitAges.z, vLocalPos, uHitRadius, grid, fresnel, localEnergy, localCore);
+        evalHit(uHits[3], uHitAges.w, vLocalPos, uHitRadius, grid, fresnel, localEnergy, localCore);
 
-        // Subtle high-frequency energy shimmer (stationary geometry, zero spinning!)
-        float shimmer = 0.88 + 0.12 * sin(uTime * 16.0 + vLocalDir.x * 12.0);
-        float alpha = clamp((fresnel * 0.85 + grid * 0.34 + 0.08) * impactFocus * uIntensity * shimmer, 0.0, 0.92);
-        vec3 hotCore = mix(uColor, vec3(0.95, 0.98, 1.0), clamp(grid * 0.42 + fresnel * 0.42, 0.0, 0.88));
-        vec3 outCol = min(hotCore * (1.05 + uIntensity * 1.5), vec3(3.2));
+        if (localEnergy <= 0.004) discard;
+
+        float shimmer = 0.90 + 0.10 * sin(uTime * 18.0 + (vLocalPos.x + vLocalPos.z) * 0.35);
+        float alpha = clamp(localEnergy * shimmer, 0.0, 0.95);
+        vec3 hotCore = mix(uColor, vec3(0.96, 0.99, 1.0), clamp(localCore * 0.85 + grid * 0.28 + fresnel * 0.22, 0.0, 0.92));
+        vec3 outCol = min(hotCore * (1.10 + localEnergy * 1.25), vec3(3.2));
         gl_FragColor = vec4(outCol, alpha);
       }
     `,

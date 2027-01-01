@@ -6,6 +6,8 @@ import {
   Compass,
   Crosshair,
   Globe,
+  HardDrive,
+  Layers,
   Lock,
   LogOut,
   Play,
@@ -23,6 +25,11 @@ import {
 import { SkirmishSetupView } from './SkirmishSetupModal';
 import { MainMenuBackdrop3D } from '../render3d/MainMenuBackdrop3D';
 import { audio } from '../engine/audio';
+import {
+  type CampaignSlotIndex,
+  type CampaignSlotSummary,
+} from '../engine/campaign';
+import { SaveSlotsModal } from './SaveSlotsModal';
 
 type MenuStage = 'home' | 'conquest_system' | 'conquest_faction' | 'skirmish_setup';
 
@@ -30,6 +37,8 @@ interface TitleScreenProps {
   faction: FactionId;
   difficulty: Difficulty;
   hasSave: boolean;
+  saveSlots: CampaignSlotSummary[];
+  activeSlot: CampaignSlotIndex;
   settingsOpen?: boolean;
   onSubmenuActiveChange?: (active: boolean) => void;
   onFactionChange: (f: FactionId) => void;
@@ -39,8 +48,9 @@ interface TitleScreenProps {
     difficulty: Difficulty,
     config: MultiSkirmishConfig,
   ) => void;
-  onStartCampaign: (faction: FactionId, difficulty: Difficulty) => void;
-  onContinueCampaign: () => void;
+  onStartCampaign: (faction: FactionId, difficulty: Difficulty, slot?: CampaignSlotIndex) => void;
+  onContinueCampaign: (slot?: CampaignSlotIndex) => void;
+  onDeleteCampaignSlot: (slot: CampaignSlotIndex) => void;
   onOpenGallery?: () => void;
   onOpenCodex: () => void;
   onOpenSettings: () => void;
@@ -145,6 +155,8 @@ export function TitleScreen({
   faction,
   difficulty,
   hasSave,
+  saveSlots,
+  activeSlot,
   settingsOpen = false,
   onSubmenuActiveChange,
   onFactionChange,
@@ -152,6 +164,7 @@ export function TitleScreen({
   onStartSkirmish,
   onStartCampaign,
   onContinueCampaign,
+  onDeleteCampaignSlot,
   onOpenGallery,
   onOpenCodex,
   onOpenSettings,
@@ -161,10 +174,17 @@ export function TitleScreen({
   const [hoveredSystem, setHoveredSystem] = useState<'erebus' | 'gautalos' | 'unknown' | null>(null);
   const [exitConfirm, setExitConfirm] = useState(false);
   const [exited, setExited] = useState(false);
+  const [saveSlotsOpen, setSaveSlotsOpen] = useState(false);
+  const [selectedNewSlot, setSelectedNewSlot] = useState<CampaignSlotIndex>(() => {
+    const empty = saveSlots.find((s) => s.empty);
+    return empty ? empty.slot : activeSlot;
+  });
+  const [overwritePendingFaction, setOverwritePendingFaction] = useState<FactionId | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [skirmishConfig, setSkirmishConfig] = useState<MultiSkirmishConfig>(() =>
     createDefaultMultiSkirmishConfig(faction, 1),
   );
+  const occupiedSlotCount = saveSlots.filter((s) => !s.empty).length;
 
   // Preload & decode all 9 faction portraits while on the title screen
   useEffect(() => {
@@ -236,9 +256,15 @@ export function TitleScreen({
 
   const handleEnterConquestFaction = (chosen: FactionId) => {
     audio.unlock();
+    const targetSummary = saveSlots[selectedNewSlot];
+    if (targetSummary && !targetSummary.empty) {
+      audio.playUiClick(420);
+      setOverwritePendingFaction(chosen);
+      return;
+    }
     audio.playOrderConfirm();
     onFactionChange(chosen);
-    onStartCampaign(chosen, difficulty);
+    onStartCampaign(chosen, difficulty, selectedNewSlot);
   };
 
   if (exited) {
@@ -895,7 +921,7 @@ export function TitleScreen({
           <div className="w-16 sm:w-[82px]" />
         </div>
 
-        {/* Bottom Difficulty Bar */}
+        {/* Bottom Difficulty & Save Slot Bar */}
         <div className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] sm:w-auto z-30 flex flex-wrap items-center justify-center gap-2 px-3 sm:px-4 py-1.5 bg-[#060a14]/94 border border-slate-700/70 shadow-xl">
           <Shield className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <span className="text-[11px] font-mono-hud text-slate-400 mr-1 whitespace-nowrap">
@@ -918,7 +944,95 @@ export function TitleScreen({
               {d}
             </button>
           ))}
+          <span className="hidden sm:inline-block w-px h-5 bg-slate-700/80 mx-1" aria-hidden="true" />
+          <HardDrive className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span className="text-[11px] font-mono-hud text-slate-400 mr-0.5 whitespace-nowrap">
+            Slot
+          </span>
+          {saveSlots.map((sl) => {
+            const selected = selectedNewSlot === sl.slot;
+            const dotClass = sl.empty
+              ? 'bg-slate-600'
+              : sl.playerFaction === 'thanaric'
+              ? 'bg-amber-400'
+              : sl.playerFaction === 'xyntaria'
+              ? 'bg-emerald-400'
+              : sl.playerFaction === 'vanati'
+              ? 'bg-sky-400'
+              : 'bg-orange-400';
+            return (
+              <button
+                key={sl.slot}
+                type="button"
+                data-testid={`new-campaign-slot-${sl.slot}`}
+                onClick={() => {
+                  audio.playUiClick();
+                  setSelectedNewSlot(sl.slot);
+                }}
+                title={sl.empty ? `Slot ${sl.slot + 1} (Empty)` : `Slot ${sl.slot + 1} (${FACTIONS[sl.playerFaction!].shortName})`}
+                className={`min-h-[34px] px-2.5 py-1 text-xs font-mono-hud tracking-wide border inline-flex items-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap ${
+                  selected
+                    ? 'bg-amber-500/20 text-amber-100 border-amber-400 font-bold'
+                    : 'bg-[#0b111c]/80 text-slate-300 border-slate-700/90 hover:border-slate-400'
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
+                {sl.slot + 1}
+              </button>
+            );
+          })}
         </div>
+
+        {/* Overwrite Occupied Slot Inline Confirmation */}
+        {overwritePendingFaction && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            style={{ backgroundColor: 'rgba(3, 6, 12, 0.84)' }}
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setOverwritePendingFaction(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-xl border border-amber-500/45 bg-[#0b101b] p-5 space-y-4 text-left shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div>
+                <div className="text-[10px] font-mono-hud uppercase tracking-[0.18em] text-amber-300">
+                  Slot {selectedNewSlot + 1} Occupied
+                </div>
+                <h2 className="text-base font-bold text-slate-100 mt-1">
+                  Overwrite existing campaign?
+                </h2>
+                <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                  Starting a new {FACTIONS[overwritePendingFaction].name} campaign will permanently replace your saved progress in Slot {selectedNewSlot + 1}.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOverwritePendingFaction(null)}
+                  className="px-3.5 py-2 rounded border border-slate-700 bg-slate-900 hover:border-slate-500 text-xs font-bold uppercase tracking-wider text-slate-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  data-testid="confirm-overwrite-new-campaign"
+                  onClick={() => {
+                    const chosen = overwritePendingFaction;
+                    setOverwritePendingFaction(null);
+                    audio.playOrderConfirm();
+                    onFactionChange(chosen);
+                    onStartCampaign(chosen, difficulty, selectedNewSlot);
+                  }}
+                  className="px-4 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black uppercase tracking-wider cursor-pointer"
+                >
+                  Overwrite &amp; Start
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -973,14 +1087,16 @@ export function TitleScreen({
           {hasSave && (
             <button
               type="button"
+              data-testid="menu-continue-campaign-btn"
               onClick={() => {
                 audio.unlock();
                 audio.playUiClick();
-                onContinueCampaign();
+                setSaveSlotsOpen(true);
               }}
-              className="w-full px-6 py-2.5 bg-amber-500/20 border border-amber-400/70 hover:bg-amber-500/30 text-amber-100 text-xs font-bold uppercase tracking-[0.18em] cursor-pointer transition-colors"
+              className="w-full px-6 py-2.5 bg-[#1b140a]/92 border border-amber-400/75 hover:bg-[#291e0d]/95 hover:border-amber-300 text-amber-100 text-xs font-bold uppercase tracking-[0.18em] cursor-pointer transition-colors flex items-center justify-center gap-2 shadow-lg"
             >
-              Continue Saved Campaign
+              <HardDrive className="w-3.5 h-3.5 text-amber-300" />
+              Continue Campaign ({occupiedSlotCount}/3)
             </button>
           )}
 
@@ -991,6 +1107,8 @@ export function TitleScreen({
             onClick={() => {
               audio.unlock();
               audio.playOrderConfirm();
+              const empty = saveSlots.find((s) => s.empty);
+              setSelectedNewSlot(empty ? empty.slot : activeSlot);
               setStage('conquest_system');
             }}
             className="group relative w-full px-5 py-3.5 bg-gradient-to-r from-[#2c1211]/92 via-[#0d2619]/92 to-[#0d2438]/92 border border-slate-400/55 hover:border-amber-300/90 text-slate-50 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
@@ -1033,29 +1151,55 @@ export function TitleScreen({
             <ChevronRight className="w-5 h-5 text-sky-300 transition-transform group-hover:translate-x-1 shrink-0" />
           </button>
 
-          <button
-            type="button"
-            data-testid="menu-codex-btn"
-            onClick={() => {
-              audio.unlock();
-              audio.playUiClick();
-              onOpenCodex();
-            }}
-            className="group w-full px-5 py-3 bg-[#0a1220]/86 border border-slate-700/75 hover:border-amber-300/80 text-slate-200 flex items-center justify-between gap-4 cursor-pointer transition-colors duration-150"
-          >
-            <div className="flex items-center gap-3 text-left">
-              <BookOpen className="w-5 h-5 text-amber-300 shrink-0" />
-              <div>
-                <div className="text-xs sm:text-sm font-bold uppercase tracking-[0.15em]">
-                  Codex &amp; Ship Gallery
-                </div>
-                <div className="text-[10px] text-slate-400 font-mono-hud uppercase tracking-wider">
-                  Lore, Faction Dossiers &amp; 3D Hull Registry
+          <div className="w-full bg-[#0a1220]/86 border border-slate-700/75 grid grid-cols-2 divide-x divide-slate-700/75">
+            <button
+              type="button"
+              data-testid="menu-codex-btn"
+              onClick={() => {
+                audio.unlock();
+                audio.playUiClick();
+                onOpenCodex();
+              }}
+              className="group px-3.5 py-3 text-slate-200 hover:bg-amber-950/25 hover:text-amber-100 flex items-center justify-between gap-2 cursor-pointer transition-colors duration-150 text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.12em] truncate">
+                    Codex
+                  </div>
+                  <div className="text-[9.5px] text-slate-400 font-mono-hud uppercase tracking-wider truncate">
+                    Lore &amp; Dossiers
+                  </div>
                 </div>
               </div>
-            </div>
-            <ChevronRight className="w-5 h-5 text-amber-300/90 transition-transform group-hover:translate-x-1 shrink-0" />
-          </button>
+              <ChevronRight className="w-4 h-4 text-amber-300/80 transition-transform group-hover:translate-x-0.5 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              data-testid="menu-gallery-btn"
+              onClick={() => {
+                audio.unlock();
+                audio.playUiClick();
+                onOpenGallery?.();
+              }}
+              className="group px-3.5 py-3 text-slate-200 hover:bg-sky-950/30 hover:text-sky-100 flex items-center justify-between gap-2 cursor-pointer transition-colors duration-150 text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Layers className="w-4 h-4 text-sky-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.12em] truncate">
+                    Ship Gallery
+                  </div>
+                  <div className="text-[9.5px] text-slate-400 font-mono-hud uppercase tracking-wider truncate">
+                    3D Hulls · Class
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-sky-300/80 transition-transform group-hover:translate-x-0.5 shrink-0" />
+            </button>
+          </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -1128,6 +1272,26 @@ export function TitleScreen({
           </div>
         </div>
       )}
+      {/* 3-Slot Campaign Manager Modal */}
+      <SaveSlotsModal
+        open={saveSlotsOpen}
+        mode="continue"
+        slots={saveSlots}
+        activeSlot={activeSlot}
+        onClose={() => setSaveSlotsOpen(false)}
+        onLoadSlot={(slot) => {
+          setSaveSlotsOpen(false);
+          onContinueCampaign(slot);
+        }}
+        onStartNewInSlot={(slot) => {
+          setSelectedNewSlot(slot);
+          setSaveSlotsOpen(false);
+          setStage('conquest_system');
+        }}
+        onDeleteSlot={(slot) => {
+          onDeleteCampaignSlot(slot);
+        }}
+      />
     </div>
   );
 }

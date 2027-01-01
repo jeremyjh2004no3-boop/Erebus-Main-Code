@@ -156,12 +156,6 @@ const TH_EVENT_BANK: Partial<Record<CommsEventType, string[]>> = {
     ['Avenge every soul aboard.', 'Hold formation—do not panic.', 'Answer with full broadsides.', 'Stand firm on the line.'],
     18, 37,
   ),
-  crossing_the_t: expand(
-    ['Textbook enfilade—we crossed their T!', 'Every broadside arc aligned down their bow!', 'Full column rake locked onto the enemy nose!', 'Superior positioning achieved—bow rake active!'],
-    ['Their rear turrets cannot even swing onto us.', 'Unleash every gun battery across the entire line.', 'Hostile flagship absorbed full overlapping fire.'],
-    ['Tear straight through their formation!', 'Classic Imperial gunnery!', 'Hold that firing angle!'],
-    14, 39,
-  ),
   base_critical: expand(
     ['Orbital bastion armor below critical!', 'Station superstructure buckling under siege fire!', 'Main citadel generators sputtering out!', 'Fortress shields collapsed on primary ring!'],
     ['Pull every escort back to shield the docking ring.', 'Do not surrender our anchor to {enemyFaction}.', 'Point-defense crews fighting fires across every deck.'],
@@ -308,12 +302,6 @@ const VX_EVENT_BANK: Partial<Record<CommsEventType, string[]>> = {
     ['Recovery beacons picking up scattered escape pods.', 'Re-balance the formation and protect the flanks.', 'Focus fire on the enemy ship leading their push.', 'Escorts tightening perimeter around remaining carriers.'],
     ['Stay calm and hold the line.', 'Keep fighting for the crew.', 'Retaliate immediately.', 'Close ranks cleanly.'],
     18, 38,
-  ),
-  crossing_the_t: expand(
-    ['Clean T-crossing achieved!', 'Full broadside geometry locked onto their bow!', 'Flanking vector perfected—all turrets firing!', 'Optimal enfilade line established!'],
-    ['Their stern and flank arcs are completely exposed.', 'Hammer the column head before they wheel around.', 'Coordinated torpedo volleys racing down their line.'],
-    ['Light them up!', 'Pure tactical precision!', 'Keep pressure on the bow!'],
-    14, 40,
   ),
   base_critical: expand(
     ['Orbital shipyard shields critical!', 'Station superstructure taking heavy hits!', 'Main drydock hull failing fast!', 'Perimeter turrets offline around base core!'],
@@ -462,12 +450,6 @@ const XY_EVENT_BANK: Partial<Record<CommsEventType, string[]>> = {
     ['Stay steady for her crew.', 'Hold the Federation line.', 'Keep firing solutions locked.', 'Seal the breach cleanly.'],
     18, 43,
   ),
-  crossing_the_t: expand(
-    ['We have crossed their T cleanly!', 'Full Federation broadside arc aligned across their bow!', 'Combined railguns and plasma batteries raking their column!', 'Tactical enfilade locked down hostile approach!'],
-    ['Their trailing cruisers cannot bring forward guns to bear.', 'Maintain optimal heading and pour coordinated fire down their line.', 'Watchers feeding live fire solutions across every gun deck.'],
-    ['Textbook fleet maneuver!', 'Hold that enfilade arc!', 'Press the geometric edge!'],
-    14, 45,
-  ),
   base_critical: expand(
     ['Federation Starbase armor dropping critical!', 'Starbase shield emitters failing under enemy siege fire!', 'Main docking superstructure buckling at the base!', 'Core defense ring breached at Starbase!'],
     ['Rotate Providence barriers and Concrete escorts immediately onto the ring.', 'Clear {enemyFaction} bombardment hulls off our station perimeter.', 'Point-defense turrets fighting continuously against incoming salvos.'],
@@ -614,12 +596,6 @@ const DR_EVENT_BANK: Partial<Record<CommsEventType, string[]>> = {
     ['No organic crew loss recorded.', 'Re-queue replacement hull at nearest Foundry slipway.', 'Redistribute firing lanes to cover open gap.', 'Log loss against active kiln quota.'],
     ['Asset written off.', 'Continue attrition fire.', 'Maintain standoff range.', 'Steel is replaceable.'],
     18, 42,
-  ),
-  crossing_the_t: expand(
-    ['Enfilade geometry verified—crossing enemy T.', 'Full broadside line aligned down hostile bow.', 'Optimal railgun rake angle locked.', 'Cross-axis firing solution maximized.'],
-    ['Target rear batteries blocked by their own hulls.', 'Discharge synchronized thermal and kinetic salvos.', 'Predicted damage multiplier exceeding baseline.'],
-    ['Execute maximum DPS window.', 'Attrition multiplier active.', 'Sustain firing line.'],
-    14, 44,
   ),
   base_critical: expand(
     ['Orbital Foundry integrity critical.', 'Core slag containment destabilizing under fire.', 'Station bulkheads dropping below threshold.', 'Primary drydock ring fracturing!'],

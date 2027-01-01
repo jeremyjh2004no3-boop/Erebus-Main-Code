@@ -44,7 +44,8 @@ export type AbilityId =
   | 'subsystem_disable'
   | 'hangar_coord'
   | 'forward_barrier'
-  | 'base_repair';
+  | 'base_repair'
+  | 'self_repair';
 
 export type OrderType = 'idle' | 'move' | 'attack' | 'defend' | 'escort' | 'retreat';
 

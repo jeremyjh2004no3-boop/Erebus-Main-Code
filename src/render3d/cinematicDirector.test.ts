@@ -21,7 +21,7 @@ test('scoreCapitalEngagements ranks actively dueling capitals above idle capital
 
   const idleCap = sim.spawnShip('alpha', 'vanati', 900, 1200, 0)!;
   const activeCap = sim.spawnShip('zanshin', 'vanati', 4200, 3400, 0)!;
-  const enemyCap = sim.spawnShip('xeraphen', 'thanaric', 4850, 3420, Math.PI)!;
+  const enemyCap = sim.spawnShip('imperator', 'thanaric', 4850, 3420, Math.PI)!;
   enemyCap.detected = true;
 
   const activeFrig = sim.spawnShip('falk', 'vanati', 3800, 900, 0)!;
@@ -75,7 +75,7 @@ test('stepCinematicDirector glides smoothly toward close target pose and rotates
   });
 
   const capA = sim.spawnShip('zanshin', 'vanati', 2600, 1800, 0)!;
-  const capE1 = sim.spawnShip('xeraphen', 'thanaric', 3150, 1850, Math.PI)!;
+  const capE1 = sim.spawnShip('imperator', 'thanaric', 3150, 1850, Math.PI)!;
   capE1.detected = true;
   capA.targetId = capE1.id;
   if (capA.turrets[0]) capA.turrets[0].cooldown = 1.0;
@@ -116,7 +116,7 @@ test('stepCinematicDirector glides smoothly toward close target pose and rotates
   assert.ok(Math.abs(pose.targetX - duelMidX) < 180, `Expected smooth convergence near ${duelMidX}, got ${pose.targetX}`);
   assert.ok(pose.distance < 800, `Expected close cinematic duel distance < 800, got ${pose.distance}`);
 
-  const capB = sim.spawnShip('revered', 'vanati', 5800, 3900, 0)!;
+  const capB = sim.spawnShip('alpha', 'vanati', 5800, 3900, 0)!;
   const capE2 = sim.spawnShip('aurelius', 'thanaric', 6300, 3900, Math.PI)!;
   capE2.detected = true;
   capB.targetId = capE2.id;
@@ -149,7 +149,7 @@ test('all director modes produce valid close-in poses and weapon zoom frames clo
   const cap = sim.spawnShip('zanshin', 'vanati', 3000, 2200, 0)!;
   cap.isCommandShip = true;
   cap.vx = 42;
-  const enemy = sim.spawnShip('xeraphen', 'thanaric', 3600, 2250, Math.PI)!;
+  const enemy = sim.spawnShip('imperator', 'thanaric', 3600, 2250, Math.PI)!;
   enemy.detected = true;
   cap.targetId = enemy.id;
   if (cap.turrets[0]) {

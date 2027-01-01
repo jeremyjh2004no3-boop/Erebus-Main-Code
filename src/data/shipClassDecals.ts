@@ -341,18 +341,14 @@ export const TACTICAL_DECALS: Record<TacticalDecalId, TacticalDecalSpec> = {
 const FLAGSHIP_IDS = new Set([
   'voran',
   'meridian',
-  'nexus_sovereign',
+  'flux_leviathan',
   'drn_30_monolith',
-  'orion',
-  'krell',
 ]);
 
 const DREADNOUGHT_IDS = new Set([
   'imperator',
-  'altair',
   'skaar',
-  'spire_dreadnought',
-  'flux_leviathan',
+  'nexus_sovereign',
   'drn_27_swarm',
   'drn_29_colossus',
 ]);
@@ -362,6 +358,7 @@ const CARRIER_IDS = new Set([
   'revered',
   'astra',
   'zephyr',
+  'zanshin_carrier',
   'tarkan',
   'resolute',
   'swarm_hive',
@@ -391,6 +388,12 @@ const BATTLECRUISER_IDS = new Set([
   'xeraphen',
   'halcyon',
   'gorath',
+  'krell',
+  'orion',
+  'altair',
+  'spire_dreadnought',
+  'citadel_behemoth',
+  'defiler',
   'vanguard',
   'bcr_21_canoneer',
   'bcr_22_furnace',
@@ -401,9 +404,7 @@ const BATTLECRUISER_IDS = new Set([
 
 const BATTLESHIP_IDS = new Set([
   'zanshin',
-  'defiler',
   'sovereign',
-  'citadel_behemoth',
 ]);
 
 const DESTROYER_IDS = new Set([

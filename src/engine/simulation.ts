@@ -47,7 +47,6 @@ import {
   computeFleetSpeedCap,
   computeFormationSlots,
   computeStarfighterStrafeRun,
-  evaluateCrossingTheT,
   isRearEngineHit,
   normalizeAngle,
   resolveHullSeparations,
@@ -69,43 +68,6 @@ function makeFactionRecord<T>(factory: () => T): Record<FactionId, T> {
     xyntaria: factory(),
     dronos: factory(),
   };
-}
-
-function getPreferredAttackHeading(
-  def: UnitDef,
-  currentAngle: number,
-  shipX: number,
-  shipY: number,
-  targetX: number,
-  targetY: number,
-  shipId: number,
-): number {
-  const toTarget = Math.atan2(targetY - shipY, targetX - shipX);
-  let spinalWeight = 0;
-  let broadsideWeight = 0;
-  for (let i = 0; i < def.hardpoints.length; i++) {
-    const hp = def.hardpoints[i];
-    const w = WEAPONS[hp.weaponId];
-    if (!w || isAntiFighterWeapon(w)) continue;
-    const dps = (w.damage * w.burstCount) / Math.max(0.25, w.cooldown);
-    if (w.kind === 'supercannon' || hp.arc <= 90) {
-      spinalWeight += dps * (w.kind === 'supercannon' ? 2.4 : 1.0);
-    } else if (Math.abs(hp.y) >= 10 && hp.arc <= 250) {
-      broadsideWeight += dps;
-    }
-  }
-  if (spinalWeight > 0 && spinalWeight >= broadsideWeight * 0.65) {
-    return toTarget;
-  }
-  if (broadsideWeight > 0) {
-    const portHeading = normalizeAngle(toTarget + Math.PI * 0.5);
-    const stbdHeading = normalizeAngle(toTarget - Math.PI * 0.5);
-    return Math.abs(normalizeAngle(portHeading - currentAngle)) <= Math.abs(normalizeAngle(stbdHeading - currentAngle))
-      ? portHeading
-      : stbdHeading;
-  }
-  const obliqueSide = shipId % 2 === 0 ? 1 : -1;
-  return normalizeAngle(toTarget + obliqueSide * 0.42);
 }
 import {
   applyDamage,
@@ -290,8 +252,6 @@ export interface ShipEntity {
   strafeBank?: number;
   /** Timed retreat spool/turn state */
   retreatTimer: number;
-  /** Tactical indicator for Crossing the T */
-  crossingTStatus: 'crossing' | 'crossed' | null;
   /** Onboard heavy munitions / missile salvos remaining & max */
   ammo: number;
   maxAmmo: number;
@@ -409,6 +369,12 @@ export interface ShockwaveRing {
 export interface ShieldRipple {
   shipId: number;
   angle: number;
+  /** Optional world-space hit point & incoming vector for exact localized 3D shield surface impact */
+  hitX?: number;
+  hitY?: number;
+  dirX?: number;
+  dirY?: number;
+  vertJitter?: number;
   color: string;
   life: number;
   maxLife: number;
@@ -552,7 +518,6 @@ export class BattleSimulation {
   public activeFormation: FormationType = 'line_of_battle';
   public activeFormationParams: FormationParams = getDefaultFormationParams('line_of_battle');
   public enemyFormation: FormationType = 'line_of_battle';
-  public crossingTActive = false;
   public battleKind: BattleKind = 'skirmish';
   public attackerFaction: FactionId | null = null;
   public defenderFaction: FactionId | null = null;
@@ -578,7 +543,6 @@ export class BattleSimulation {
   public dominationBanner: { text: string; tone: 'allied' | 'hostile' | 'neutral'; timer: number } | null = null;
   public factionSpawnAnchors: Partial<Record<FactionId, { x: number; y: number; heading: number }>> = {};
   private loggedBattle = false;
-  private lastCrossingTAlert = false;
   private shipById = new Map<number, ShipEntity>();
   private projGrid = new Map<number, ShipEntity[]>();
   private projGridActiveKeys: number[] = [];
@@ -1078,7 +1042,6 @@ export class BattleSimulation {
         : 0,
       rearming: false,
       retreatTimer: 0,
-      crossingTStatus: null,
       ammo: BATTLE_CONFIG.ammo.defaultSalvosByClass[def.shipClass] ?? 10,
       maxAmmo: BATTLE_CONFIG.ammo.defaultSalvosByClass[def.shipClass] ?? 10,
       forwardBarrierHp: maxForwardBarrierHp,
@@ -2154,7 +2117,7 @@ export class BattleSimulation {
   }
 
   public step(rawDt: number): void {
-    const clampedDt = Math.min(rawDt, 0.05);
+    const clampedDt = Math.min(Math.max(0, rawDt), 0.1);
     this.shakeTrauma = Math.max(0, this.shakeTrauma - clampedDt * 1.9);
 
     if (this.paused) return;
@@ -2165,40 +2128,53 @@ export class BattleSimulation {
       return;
     }
 
-    const dt = clampedDt * this.speed;
-    this.elapsed += dt;
-    if (this.shipById.size !== this.ships.length) {
-      this.rebuildShipIndex();
-    }
+    const totalSimDt = clampedDt * this.speed;
+    if (totalSimDt <= 0) return;
 
-    // Gentle passive resource flow in skirmish so carriers can rebuild wings
-    for (const f of FACTION_IDS) {
-      this.credits[f] += dt * 4.5;
-    }
+    // Fixed-timestep sub-stepping keeps movement, projectiles, and timers running accurately
+    // at 2x–16x speeds regardless of frame rate (never hitting movement.ts's 0.05s clamp).
+    const MAX_SIM_SUBSTEP = 0.04;
+    const subSteps = Math.max(1, Math.min(40, Math.ceil(totalSimDt / MAX_SIM_SUBSTEP)));
+    const subDt = totalSimDt / subSteps;
 
-    // Reset transient aura flags
-    for (let i = 0; i < this.ships.length; i++) {
-      const s = this.ships[i];
-      s.shieldProjectBonus = 0;
-      if (s.commandBuffTimer > 0) s.commandBuffTimer -= dt;
-      if (s.fighterBuffTimer > 0) s.fighterBuffTimer -= dt;
-      if (s.markedTimer > 0) s.markedTimer -= dt;
-      if (s.slowTimer > 0) s.slowTimer -= dt;
-      if (s.boardedTimer > 0) s.boardedTimer -= dt;
-      if (s.hitFlashTimer > 0) s.hitFlashTimer -= dt;
-      s.timeSinceHit += dt;
-    }
+    for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
+      this.elapsed += subDt;
+      if (this.shipById.size !== this.ships.length) {
+        this.rebuildShipIndex();
+      }
 
-    this.updateSensorDetection();
-    this.updateCaptureZones(dt);
-    this.updateMorale(dt);
-    this.updateAbilities(dt);
-    this.updateHangars(dt);
-    this.updateShips(dt);
-    this.updateSupportCraft(dt);
-    this.updateProjectiles(dt);
-    this.updateVisualFX(dt);
-    this.checkWinCondition(clampedDt);
+      // Gentle passive resource flow in skirmish so carriers can rebuild wings
+      for (const f of FACTION_IDS) {
+        this.credits[f] += subDt * 4.5;
+      }
+
+      // Reset transient aura flags
+      for (let i = 0; i < this.ships.length; i++) {
+        const s = this.ships[i];
+        s.shieldProjectBonus = 0;
+        if (s.commandBuffTimer > 0) s.commandBuffTimer -= subDt;
+        if (s.fighterBuffTimer > 0) s.fighterBuffTimer -= subDt;
+        if (s.markedTimer > 0) s.markedTimer -= subDt;
+        if (s.slowTimer > 0) s.slowTimer -= subDt;
+        if (s.boardedTimer > 0) s.boardedTimer -= subDt;
+        if (s.hitFlashTimer > 0) s.hitFlashTimer -= subDt;
+        s.timeSinceHit += subDt;
+      }
+
+      if (stepIdx === subSteps - 1 || (stepIdx & 3) === 0) {
+        this.updateSensorDetection();
+      }
+      this.updateCaptureZones(subDt);
+      this.updateMorale(subDt);
+      this.updateAbilities(subDt);
+      this.updateHangars(subDt);
+      this.updateShips(subDt);
+      this.updateSupportCraft(subDt);
+      this.updateProjectiles(subDt);
+      this.checkWinCondition(subDt);
+    }
+    // Particles, beams, rings, and smoke are purely visual — advance once per frame instead of up to 40x at 16x speed
+    this.updateVisualFX(totalSimDt);
   }
 
   public getActiveWarshipCount(faction: FactionId): number {
@@ -2969,6 +2945,26 @@ export class BattleSimulation {
             }
           }
           s.abilityCooldowns[ab.id] = 0.7;
+        } else if (ab.id === 'self_repair') {
+          if (s.hull < s.maxHull || s.armor < s.maxArmor || s.subsystemEngine < 100 || s.subsystemWeapon < 100) {
+            const repairVal = ab.value;
+            s.armor = Math.min(s.maxArmor, s.armor + repairVal * 0.55);
+            s.hull = Math.min(s.maxHull, s.hull + repairVal * 0.45);
+            s.subsystemEngine = Math.min(100, s.subsystemEngine + 5);
+            s.subsystemWeapon = Math.min(100, s.subsystemWeapon + 5);
+            const ang = Math.random() * Math.PI * 2;
+            const rr = def.radius * (0.2 + Math.random() * 0.48);
+            this.spawnParticle(
+              s.x + Math.cos(ang) * rr,
+              s.y + Math.sin(ang) * rr,
+              (Math.random() - 0.5) * 20,
+              (Math.random() - 0.5) * 20,
+              3.5,
+              s.faction === 'dronos' ? '#fb923c' : '#4ade80',
+              0.42,
+            );
+          }
+          s.abilityCooldowns[ab.id] = Math.max(0.25, ab.cooldown);
         } else if (ab.id === 'shock_drive') {
           let hitAny = false;
           for (const e of this.ships) {
@@ -3425,7 +3421,7 @@ export class BattleSimulation {
         s.retreatTimer = Math.max(0, s.retreatTimer - dt);
       }
 
-      // Fire turrets (with fire arcs & Crossing the T)
+      // Fire turrets (all turreted batteries track freely; fixed spinal mounts face forward)
       this.updateTurrets(s, def, dt, hasAliveCmdByFaction[s.faction], fightersTargetingCount, interceptableProjectiles);
 
       // Update motion trail
@@ -3451,24 +3447,6 @@ export class BattleSimulation {
 
     // Step all mobile ships together through predictive CPA collision avoidance & OBB separation
     this.updateFleetPhysics(dt);
-
-    // Evaluate Crossing-the-T status for HUD indicator
-    let anyCrossing = false;
-    for (let i = 0; i < this.ships.length; i++) {
-      const s = this.ships[i];
-      s.crossingTStatus = null;
-      if (s.dyingTimer > 0 || UNITS[s.unitId].isStarfighter || UNITS[s.unitId].shipClass === 'base') continue;
-      const t = this.getShip(s.targetId);
-      if (!t || t.dyingTimer > 0 || UNITS[t.unitId].isStarfighter) continue;
-      const ev = evaluateCrossingTheT(s.x, s.y, s.angle, t.x, t.y, t.angle);
-      if (ev.crossing) {
-        s.crossingTStatus = 'crossing';
-        if (s.faction === this.playerFaction) anyCrossing = true;
-      } else if (ev.crossed) {
-        s.crossingTStatus = 'crossed';
-      }
-    }
-    this.crossingTActive = anyCrossing;
 
     if (toRemove.size > 0) {
       let write = 0;
@@ -3943,7 +3921,7 @@ export class BattleSimulation {
             targetX = s.orderX;
             targetY = s.orderY;
             if ((s.orderX - s.x) ** 2 + (s.orderY - s.y) ** 2 <= 140 * 140) {
-              desiredHeading = getPreferredAttackHeading(def, s.angle, s.x, s.y, target.x, target.y, s.id);
+              desiredHeading = Math.atan2(target.y - s.y, target.x - s.x);
             }
           }
         } else {
@@ -3979,10 +3957,10 @@ export class BattleSimulation {
             targetX = Math.max(160, Math.min(this.worldW - 160, target.x + Math.cos(approachAngle) * desiredStandoff));
             targetY = Math.max(160, Math.min(this.worldH - 160, target.y + Math.sin(approachAngle) * desiredStandoff));
           } else {
-            // Hold firing station oriented for optimal broadside or spinal arc
+            // Hold firing station facing the target cleanly (turrets cover full flanks without broadside turns)
             targetX = s.x;
             targetY = s.y;
-            desiredHeading = getPreferredAttackHeading(def, s.angle, s.x, s.y, target.x, target.y, s.id);
+            desiredHeading = Math.atan2(target.y - s.y, target.x - s.x);
           }
         }
       }
@@ -4358,12 +4336,10 @@ export class BattleSimulation {
       if (!target) continue;
 
       const aimAngle = Math.atan2(target.y - wy, target.x - wx);
-      // Fire arcs: forward spinal weapons, broadside guns, dorsal turrets with aft blind spot
+      // Fire arcs: fixed spinal weapons keep a narrow bow cone; all turreted weapons engage freely
       const arcType: WeaponArcType =
-        weapon.kind === 'supercannon' || t.arc <= 90
+        weapon.kind === 'supercannon' || (!t.hasTurret && t.arc <= 90)
           ? 'spinal'
-          : Math.abs(t.y) >= 10 && t.arc <= 250
-          ? 'broadside'
           : t.arc < 300
           ? 'dorsal'
           : 'turret_360';
@@ -4479,7 +4455,16 @@ export class BattleSimulation {
       if (weapon.splashRadius > 0) {
         this.applySplashDamage(ex, ey, source.faction, weapon, weapon.damage, damageBonus, source.id, source.targetPriority, Boolean(srcDef?.isStarfighter));
       } else if (target && srcDef && canWeaponTargetShip(srcDef, weapon, UNITS[target.unitId])) {
-        this.damageShip(target, weapon, weapon.damage * damageBonus, Math.atan2(wy - target.y, wx - target.x), color, source.id, source.targetPriority);
+        this.damageShip(
+          target,
+          weapon,
+          weapon.damage * damageBonus,
+          Math.atan2(wy - target.y, wx - target.x),
+          color,
+          source.id,
+          source.targetPriority,
+          { x: wx, y: wy, dirX: target.x - wx, dirY: target.y - wy }
+        );
       }
       this.spawnExplosion(ex, ey, 'medium', source.faction);
       return;
@@ -4557,7 +4542,16 @@ export class BattleSimulation {
         color,
         0.14
       );
-      this.damageShip(target, weapon, weapon.damage * damageBonus, Math.atan2(wy - target.y, wx - target.x), color, source.id, source.targetPriority);
+      this.damageShip(
+        target,
+        weapon,
+        weapon.damage * damageBonus,
+        Math.atan2(wy - target.y, wx - target.x),
+        color,
+        source.id,
+        source.targetPriority,
+        { x: wx, y: wy, dirX: target.x - wx, dirY: target.y - wy }
+      );
       const pan = Math.max(-0.85, Math.min(0.85, (wx - WORLD_W / 2) / (WORLD_W * 0.48)));
       audio.playWeapon(weapon.kind, pan);
       return;
@@ -4764,7 +4758,12 @@ export class BattleSimulation {
                   width: 2,
                 });
               } else {
-                this.damageShip(s, weapon, p.damage, hitAngle, p.color, p.sourceId, p.targetPriority);
+                this.damageShip(s, weapon, p.damage, hitAngle, p.color, p.sourceId, p.targetPriority, {
+                  x: p.x,
+                  y: p.y,
+                  dirX: p.vx,
+                  dirY: p.vy,
+                });
                 if (weapon.kind === 'emp') {
                   this.rings.push({
                     x: p.x,
@@ -4822,7 +4821,8 @@ export class BattleSimulation {
           Math.atan2(y - s.y, x - s.x),
           weapon.color ?? '#ffaa44',
           sourceId,
-          targetPriority
+          targetPriority,
+          { x, y, dirX: s.x - x, dirY: s.y - y }
         );
       }
     }
@@ -4893,6 +4893,11 @@ export class BattleSimulation {
     this.ripples.push({
       shipId: protector.id,
       angle: Math.atan2(attackerY - protector.y, attackerX - protector.x),
+      hitX,
+      hitY,
+      dirX: protector.x - attackerX,
+      dirY: protector.y - attackerY,
+      vertJitter: (Math.random() - 0.5) * 0.55,
       color: '#34d399',
       life: 0.3,
       maxLife: 0.3,
@@ -4924,7 +4929,8 @@ export class BattleSimulation {
     hitAngle: number,
     color: string,
     sourceId?: number,
-    targetPriority?: SubsystemTargetPriority
+    targetPriority?: SubsystemTargetPriority,
+    impactPos?: { x: number; y: number; dirX?: number; dirY?: number }
   ): void {
     const def = UNITS[target.unitId];
     // Scale damage down vs large hulls so equal capital ships duel 3-5 min while small craft die fast
@@ -5012,6 +5018,11 @@ export class BattleSimulation {
       this.ripples.push({
         shipId: target.id,
         angle: hitAngle,
+        hitX: impactPos?.x,
+        hitY: impactPos?.y,
+        dirX: impactPos?.dirX,
+        dirY: impactPos?.dirY,
+        vertJitter: (Math.random() - 0.5) * 0.65,
         color: FACTIONS[target.faction].shieldColor,
         life: 0.34,
         maxLife: 0.34,
@@ -5547,12 +5558,6 @@ export class BattleSimulation {
       if (!eHasForces || (pHasBase && !eHasBase)) nextWinner = this.playerFaction;
       else if (!pHasForces || (eHasBase && !pHasBase)) nextWinner = this.enemyFaction;
     }
-
-    // Audio ping when Crossing the T activates
-    if (this.crossingTActive && !this.lastCrossingTAlert) {
-      audio.playCrossingTheT();
-    }
-    this.lastCrossingTAlert = this.crossingTActive;
 
     // Reinforcement waves during major sieges (respects 40 active warship cap)
     if (this.battleKind === 'siege' && this.reinforcementTimer > 0) {

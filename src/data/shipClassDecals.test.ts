@@ -31,6 +31,7 @@ test('signature ship hulls map to expected tactical class decals', () => {
   assert.equal(resolveUnitTacticalDecal(UNITS.aurelius), 'cv');
   assert.equal(resolveUnitTacticalDecal(UNITS.imperator), 'dn');
   assert.equal(resolveUnitTacticalDecal(UNITS.zanshin), 'bb');
+  assert.equal(resolveUnitTacticalDecal(UNITS.zanshin_carrier), 'cv');
   assert.equal(resolveUnitTacticalDecal(UNITS.xeraphen), 'bcr');
   assert.equal(resolveUnitTacticalDecal(UNITS.victrix), 'dst');
   assert.equal(resolveUnitTacticalDecal(UNITS.legatus), 'crs');

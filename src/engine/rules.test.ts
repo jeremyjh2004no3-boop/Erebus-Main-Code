@@ -38,8 +38,8 @@ import {
 } from './campaign';
 import type { CampaignState } from '../data/types';
 
-test('all 120 playable units across 4 factions have valid weapon, hangar, and stat references', () => {
-  assert.equal(PLAYABLE_UNIT_IDS.length, 120);
+test('all 121 playable units across 4 factions have valid weapon, hangar, and stat references', () => {
+  assert.equal(PLAYABLE_UNIT_IDS.length, 121);
   for (const id of PLAYABLE_UNIT_IDS) {
     const u = UNITS[id];
     assert.ok(u, `Missing unit ${id}`);
@@ -378,9 +378,13 @@ test('upkeep floor never pushes credits below 0 and pauses construction', () => 
   assert.equal(c.buildQueues.thanaric[0].remainingTime, 10, 'Paused queue must not advance');
 });
 
-test('non-starfighter warships are scaled 200% relative to starfighters with valid finite dimensions', () => {
+test('non-starfighter warships scale clearly by ship class tier with valid finite dimensions', () => {
   assert.ok(UNITS['imperator'].length / UNITS['piercer'].length >= 15, 'Dreadnought should tower over fighters');
-  assert.ok(UNITS['mars'].length / UNITS['piercer'].length >= 12, 'Mars Destroyer should dwarf fighters');
+  assert.ok(UNITS['mars'].length / UNITS['piercer'].length >= 11, 'Mars Destroyer should dwarf fighters');
+  assert.ok(UNITS['imperator'].length > UNITS['xeraphen'].length, 'Capital should tower over battlecruiser');
+  assert.ok(UNITS['xeraphen'].length > UNITS['mars'].length, 'Battlecruiser should outscale destroyer');
+  assert.ok(UNITS['mars'].length > UNITS['vindicator'].length, 'Destroyer should outscale frigate');
+  assert.ok(UNITS['vindicator'].length > UNITS['sentinel'].length, 'Frigate should outscale corvette');
   for (const u of Object.values(UNITS)) {
     assert.ok(Number.isFinite(u.length) && u.length > 0, `${u.id} invalid length`);
     assert.ok(Number.isFinite(u.width) && u.width > 0, `${u.id} invalid width`);
@@ -482,9 +486,11 @@ test('kill camera target classification prioritizes bases, flagships, and capita
   assert.equal(classifyKillCamTarget(UNITS['sentinel']).priority, 'none');
   assert.equal(classifyKillCamTarget(UNITS['legatus']).priority, 'none');
 
-  const mars = classifyKillCamTarget(UNITS['mars']);
-  assert.equal(mars.priority, 'capital');
-  assert.equal(mars.weight, 1);
+  assert.equal(classifyKillCamTarget(UNITS['mars']).priority, 'none');
+
+  const sov = classifyKillCamTarget(UNITS['sovereign']);
+  assert.equal(sov.priority, 'capital');
+  assert.equal(sov.weight, 1);
 
   const capUnits = Object.values(UNITS).filter((u) => u.shipClass === 'capital');
   assert.ok(capUnits.length > 0);

@@ -6,6 +6,7 @@ import {
   Coins,
   Eye,
   Gamepad2,
+  HardDrive,
   HelpCircle,
   Maximize2,
   MessageSquare,
@@ -106,6 +107,7 @@ interface PauseMenuModalProps {
   onGrantResources?: () => void;
   onRevealAllFog?: () => void;
   onForceSaveCampaign?: () => void;
+  onOpenSaveSlots?: () => void;
 }
 
 interface SliderCardProps {
@@ -331,6 +333,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   onGrantResources,
   onRevealAllFog,
   onForceSaveCampaign,
+  onOpenSaveSlots,
 }) => {
   const defaultTab: PauseTab = context === 'title' ? 'settings' : initialTab ?? 'menu';
   const [tab, setTab] = useState<PauseTab>(defaultTab);
@@ -623,6 +626,16 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
                   className="flex items-center justify-center gap-2 py-2.5 rounded-lg border border-emerald-500/40 bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-200 font-bold uppercase tracking-[0.16em] text-xs cursor-pointer transition-colors"
                 >
                   <CheckCircle2 className="w-4 h-4" /> Save Campaign
+                </button>
+              )}
+              {context === 'galaxy' && onOpenSaveSlots && (
+                <button
+                  type="button"
+                  data-testid="pause-save-slots-btn"
+                  onClick={onOpenSaveSlots}
+                  className="flex items-center justify-center gap-2 py-2.5 rounded-lg border border-sky-500/40 bg-sky-950/45 hover:bg-sky-900/60 text-sky-200 font-bold uppercase tracking-[0.16em] text-xs cursor-pointer transition-colors"
+                >
+                  <HardDrive className="w-4 h-4" /> Save / Load Slots
                 </button>
               )}
               {onReturnToTitle && (

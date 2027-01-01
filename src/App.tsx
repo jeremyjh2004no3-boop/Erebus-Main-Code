@@ -45,10 +45,17 @@ import {
   buildThreeWayBattle,
   clearCampaignSave,
   createInitialCampaign,
+  getActiveCampaignSlot,
+  hasAnyCampaignSave,
+  listCampaignSlots,
   loadCampaignFromStorage,
   saveCampaignToStorage,
+  setActiveCampaignSlot,
   stepCampaign,
+  type CampaignSlotIndex,
+  type CampaignSlotSummary,
 } from './engine/campaign';
+import { SaveSlotsModal } from './ui/SaveSlotsModal';
 import { calculateFactionStorageCaps } from './engine/rules';
 import { BattleSimulation, MAX_ACTIVE_WARSHIPS_PER_SIDE, WORLD_H, WORLD_W } from './engine/simulation';
 import { groupBattleRosterUnits } from './engine/battleFleetHud';
@@ -73,7 +80,9 @@ import {
   type GraphicsPresetId,
 } from './render3d/graphicsSettings';
 import { TitleScreen } from './ui/TitleScreen';
-import { CodexScreen, type CodexViewTab } from './ui/CodexScreen';
+import { CodexScreen } from './ui/CodexScreen';
+import { ShipGallery } from './ui/ShipGallery';
+import type { CodexTabId } from './data/codex';
 import { GalaxyView } from './ui/GalaxyView';
 import { BattleHUD, type BattleHUDSnapshot } from './ui/BattleHUD';
 import { BattlePrepModal } from './ui/BattlePrepModal';
@@ -100,7 +109,6 @@ const EMPTY_HUD: BattleHUDSnapshot = {
   elapsed: 0,
   activeFormation: 'line_of_battle',
   activeFormationParams: getDefaultFormationParams('line_of_battle'),
-  crossingTActive: false,
   targetPriority: 'balanced',
   killFeed: [],
   damageDealtByFaction: { thanaric: 0, vanati: 0, xyntaria: 0, dronos: 0 },
@@ -125,10 +133,19 @@ export default function App() {
   const [galleryInitialFilter, setGalleryInitialFilter] = useState<'all' | FactionId>('all');
   const [galleryInitialUnitId, setGalleryInitialUnitId] = useState<string | undefined>(undefined);
   const [prevScreenBeforeCodex, setPrevScreenBeforeCodex] = useState<GameScreen>('title');
-  const [codexInitialTab, setCodexInitialTab] = useState<CodexViewTab>('overview');
+  const [codexInitialTab, setCodexInitialTab] = useState<CodexTabId>('overview');
   const [faction, setFaction] = useState<FactionId>('thanaric');
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
-  const [hasSave, setHasSave] = useState<boolean>(() => Boolean(loadCampaignFromStorage()));
+  const [saveSlots, setSaveSlots] = useState<CampaignSlotSummary[]>(() => listCampaignSlots());
+  const [activeSlot, setActiveSlot] = useState<CampaignSlotIndex>(() => getActiveCampaignSlot());
+  const [saveSlotsOpen, setSaveSlotsOpen] = useState<boolean>(false);
+  const [hasSave, setHasSave] = useState<boolean>(() => hasAnyCampaignSave());
+  const refreshSaveSlots = useCallback(() => {
+    const nextSlots = listCampaignSlots();
+    setSaveSlots(nextSlots);
+    setActiveSlot(getActiveCampaignSlot());
+    setHasSave(nextSlots.some((s) => !s.empty));
+  }, []);
   const [muted, setMuted] = useState<boolean>(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState<boolean>(false);
   const [pauseMenuTab, setPauseMenuTab] = useState<PauseTab>('menu');
@@ -266,7 +283,6 @@ export default function App() {
     initPlayerHp: number;
     initEnemyHp: number;
     aliveCapitals: Map<number, { faction: FactionId; name: string }>;
-    crossingT: boolean;
     baseCriticalSent: boolean;
     firstTauntSent: boolean;
     nextTauntAtElapsed: number;
@@ -276,7 +292,6 @@ export default function App() {
     initPlayerHp: 1,
     initEnemyHp: 1,
     aliveCapitals: new Map(),
-    crossingT: false,
     baseCriticalSent: false,
     firstTauntSent: false,
     nextTauntAtElapsed: 6.5,
@@ -440,7 +455,6 @@ export default function App() {
       initPlayerHp: Math.max(1, initPlayerHp),
       initEnemyHp: Math.max(1, initEnemyHp),
       aliveCapitals: capitals,
-      crossingT: sim.crossingTActive,
       baseCriticalSent: false,
       firstTauntSent: false,
       nextTauntAtElapsed: 6.5,
@@ -604,7 +618,6 @@ export default function App() {
       elapsed: sim.elapsed,
       activeFormation: sim.activeFormation,
       activeFormationParams: { ...sim.activeFormationParams },
-      crossingTActive: sim.crossingTActive,
       targetPriority: p ? p.targetPriority : sim.activeTargetPriority,
       killFeed: sim.killFeed.slice(0, 6),
       damageDealtByFaction: { ...sim.damageDealtByFaction },
@@ -835,10 +848,13 @@ export default function App() {
     existing?: CampaignState,
     fOverride?: FactionId,
     dOverride?: Difficulty,
+    slotOverride?: CampaignSlotIndex,
   ) => {
     skirmishAvatarsRef.current = null;
     const chosenFaction = existing?.playerFaction ?? fOverride ?? faction;
     const chosenDifficulty = existing?.difficulty ?? dOverride ?? difficulty;
+    const targetSlot = slotOverride !== undefined ? slotOverride : getActiveCampaignSlot();
+    setActiveCampaignSlot(targetSlot);
     runSceneTransition('Erebus Star System', 'galaxy', (report) => {
       const c = existing ?? createInitialCampaign(chosenFaction, chosenDifficulty);
       campaignRef.current = c;
@@ -848,15 +864,15 @@ export default function App() {
       setCampaignWinner(c.winner);
       setCampaignPaused(false);
       setBattleOver(false);
-      saveCampaignToStorage(c);
-      setHasSave(true);
+      saveCampaignToStorage(c, targetSlot);
+      refreshSaveSlots();
       commsManagerRef.current.reset();
       seedCampaignTracker(c);
       emitComms('campaign_started', c.playerFaction);
       syncBodyState('galaxy', false, false);
       setCampaignTick((t) => t + 1);
     });
-  }, [emitComms, faction, difficulty, runSceneTransition, seedCampaignTracker, syncBodyState]);
+  }, [emitComms, faction, difficulty, refreshSaveSlots, runSceneTransition, seedCampaignTracker, syncBodyState]);
 
   const launchCampaignBattle = useCallback((sectorId: string) => {
     setBattlePrepSectorId(null);
@@ -1093,7 +1109,7 @@ export default function App() {
           return;
         }
       }
-      const rawDt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
+      const rawDt = Math.max(0, Math.min(0.1, (now - lastTime) / 1000));
       lastTime = now;
 
       // Lightweight FPS & JS heap sampling (~2 Hz)
@@ -1394,12 +1410,6 @@ export default function App() {
                 }
               }
               bt.aliveCapitals = curCapitals;
-
-              // Crossing the T
-              if (sim.crossingTActive && !bt.crossingT) {
-                emitComms('crossing_the_t', sim.playerFaction, undefined, sim.enemyFaction);
-              }
-              bt.crossingT = sim.crossingTActive;
 
               // Base critical warning
               if (!bt.baseCriticalSent && baseHpRatio < 0.4) {
@@ -2091,6 +2101,8 @@ export default function App() {
           faction={faction}
           difficulty={difficulty}
           hasSave={hasSave}
+          saveSlots={saveSlots}
+          activeSlot={activeSlot}
           settingsOpen={pauseMenuOpen}
           onSubmenuActiveChange={(active) => {
             titleSubmenuOpenRef.current = active;
@@ -2103,24 +2115,27 @@ export default function App() {
           }}
           onDifficultyChange={setDifficulty}
           onStartSkirmish={(f, d, config) => startSkirmish(f, d, config)}
-          onStartCampaign={(f, d) => startCampaign(undefined, f, d)}
-          onContinueCampaign={() => {
-            const loaded = loadCampaignFromStorage();
-            if (loaded) startCampaign(loaded);
+          onStartCampaign={(f, d, slot) => startCampaign(undefined, f, d, slot)}
+          onContinueCampaign={(slot) => {
+            const loaded = loadCampaignFromStorage(slot);
+            if (loaded) startCampaign(loaded, undefined, undefined, getActiveCampaignSlot());
+          }}
+          onDeleteCampaignSlot={(slot) => {
+            clearCampaignSave(slot);
+            refreshSaveSlots();
           }}
           onOpenGallery={() => {
             setPrevScreenBeforeCodex('title');
             setGalleryInitialFilter('all');
             setGalleryInitialUnitId(undefined);
-            setCodexInitialTab('ships');
-            runSceneTransition('Codex & Ship Gallery', 'codex', () => {});
+            runSceneTransition('Naval Hull Gallery', 'gallery', () => {});
           }}
           onOpenCodex={() => {
             setPrevScreenBeforeCodex('title');
             setGalleryInitialFilter('all');
             setGalleryInitialUnitId(undefined);
             setCodexInitialTab('overview');
-            runSceneTransition('Codex & Ship Gallery', 'codex', () => {});
+            runSceneTransition('Galactic Codex', 'codex', () => {});
           }}
           onOpenSettings={() => {
             setPauseMenuTab('settings');
@@ -2166,7 +2181,7 @@ export default function App() {
             setGalleryInitialFilter('all');
             setGalleryInitialUnitId(undefined);
             setCodexInitialTab(campaignRef.current?.playerFaction ?? 'overview');
-            runSceneTransition('Codex & Ship Gallery', 'codex', () => {});
+            runSceneTransition('Galactic Codex', 'codex', () => {});
           }}
           onLaunchBattle={launchCampaignBattle}
           onCampaignChange={() => setCampaignTick((t) => t + 1)}
@@ -2474,12 +2489,42 @@ export default function App() {
         </div>
       )}
 
-      {/* Unified Galactic Codex & Ship Gallery */}
-      {(screen === 'codex' || screen === 'gallery') && (
+      {/* Galactic Codex (Archives & Faction Dossiers) */}
+      {screen === 'codex' && (
         <CodexScreen
-          initialTab={screen === 'gallery' ? 'ships' : codexInitialTab}
-          initialGalleryFilter={galleryInitialFilter}
-          initialGalleryUnitId={galleryInitialUnitId}
+          initialTab={codexInitialTab}
+          onOpenGallery={(fac, unitId) => {
+            setGalleryInitialFilter(fac ?? 'all');
+            setGalleryInitialUnitId(unitId);
+            setScreen('gallery');
+            syncBodyState('gallery', false, false);
+          }}
+          onBack={() =>
+            runSceneTransition(
+              prevScreenBeforeCodex === 'galaxy' ? 'Erebus Star System' : 'Main Menu',
+              prevScreenBeforeCodex,
+              () => {
+                syncBodyState(
+                  prevScreenBeforeCodex,
+                  prevScreenBeforeCodex === 'battle' ? Boolean(simRef.current?.paused) : false,
+                  false,
+                );
+              },
+            )
+          }
+        />
+      )}
+
+      {/* Standalone 3D Naval Hull Gallery */}
+      {screen === 'gallery' && (
+        <ShipGallery
+          initialFilter={galleryInitialFilter}
+          initialUnitId={galleryInitialUnitId}
+          onOpenCodex={(fac) => {
+            setCodexInitialTab(fac ?? 'overview');
+            setScreen('codex');
+            syncBodyState('codex', false, false);
+          }}
           onBack={() =>
             runSceneTransition(
               prevScreenBeforeCodex === 'galaxy' ? 'Erebus Star System' : 'Main Menu',
@@ -2648,7 +2693,36 @@ export default function App() {
           const c = campaignRef.current;
           if (!c) return;
           saveCampaignToStorage(c);
-          setHasSave(true);
+          refreshSaveSlots();
+        }}
+        onOpenSaveSlots={() => {
+          refreshSaveSlots();
+          setPauseMenuOpen(false);
+          setSaveSlotsOpen(true);
+        }}
+      />
+
+      {/* In-Game 3-Slot Save/Load Manager */}
+      <SaveSlotsModal
+        open={saveSlotsOpen && screen === 'galaxy'}
+        mode="manage"
+        slots={saveSlots}
+        activeSlot={activeSlot}
+        onClose={() => setSaveSlotsOpen(false)}
+        onSaveSlot={(slot) => {
+          const c = campaignRef.current;
+          if (!c) return;
+          saveCampaignToStorage(c, slot);
+          refreshSaveSlots();
+        }}
+        onLoadSlot={(slot) => {
+          const loaded = loadCampaignFromStorage(slot);
+          setSaveSlotsOpen(false);
+          if (loaded) startCampaign(loaded, undefined, undefined, slot);
+        }}
+        onDeleteSlot={(slot) => {
+          clearCampaignSave(slot);
+          refreshSaveSlots();
         }}
       />
 
@@ -2672,10 +2746,10 @@ export default function App() {
               if (summary) {
                 applyBattleResultToCampaign(c, campaignSectorId, summary);
               }
-              setHasSave(!c.winner);
               if (c.winner) {
                 clearCampaignSave();
               }
+              refreshSaveSlots();
               setCampaignWinner(c.winner);
             }
             campaignBattleContextRef.current = null;
@@ -2700,7 +2774,7 @@ export default function App() {
           onPrimaryAction={() => startCampaign()}
           onReturnTitle={() => {
             clearCampaignSave();
-            setHasSave(false);
+            refreshSaveSlots();
             campaignBattleContextRef.current = null;
             setBattlePrepSectorId(null);
             setCampaignWinner(null);

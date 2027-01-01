@@ -185,7 +185,7 @@ export const COMMAND_SHIPS: Record<string, UnitDef> = {
       },
     ],
     description:
-      'Asymmetrical telemetry hauler stripped and welded into a mobile relay tower. Lightly armed — retain behind the artillery line to maintain Crusade synchronization.',
+      'Twin salvaged ore-barges welded around an exposed steel truss spine, ribbed slag furnace, and cantilevered parabolic relay gantry. Lightly armed — anchor behind the Crusade artillery line to maintain cold fleet synchronization.',
     spriteKey: 'dronos_command_ship',
     threatRating: 6,
   },

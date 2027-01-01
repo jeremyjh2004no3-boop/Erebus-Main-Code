@@ -1136,27 +1136,6 @@ class SpaceAudioEngine {
     this.trackVoice(0.3);
   }
 
-  public playCrossingTheT(): void {
-    if (!this.canPlayAlertSfx()) return;
-    if (!this.throttle('crossing_t', 4500)) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    [392, 587.33].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t + i * 0.06);
-      gain.gain.setValueAtTime(0.05, t + i * 0.06);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.06 + 0.42);
-      osc.connect(gain);
-      gain.connect(this.getChannelDest(ctx, 'alert'));
-      osc.start(t + i * 0.06);
-      osc.stop(t + i * 0.06 + 0.45);
-    });
-    this.trackVoice(0.5);
-  }
-
   public playResupplyChime(): void {
     if (!this.canPlayAlertSfx()) return;
     if (!this.throttle('resupply', 2000)) return;

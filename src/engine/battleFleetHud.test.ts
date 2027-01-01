@@ -11,7 +11,7 @@ import {
 const sampleShips: BattleRosterShipInput[] = [
   { id: 1, unitId: 'sentinel', faction: 'thanaric', hull: 120, maxHull: 240, selected: true, dyingTimer: 0 },
   { id: 2, unitId: 'sentinel', faction: 'thanaric', hull: 240, maxHull: 240, selected: true, dyingTimer: 0 },
-  { id: 3, unitId: 'mars', faction: 'thanaric', hull: 1090, maxHull: 1090, selected: true, dyingTimer: 0, isCommandShip: true, admiralId: 'than_grand_marshal' },
+  { id: 3, unitId: 'imperator', faction: 'thanaric', hull: 1090, maxHull: 1090, selected: true, dyingTimer: 0, isCommandShip: true, admiralId: 'than_grand_marshal' },
   { id: 4, unitId: 'legatus', faction: 'thanaric', hull: 890, maxHull: 890, selected: false, dyingTimer: 0 },
   { id: 5, unitId: 'thanaric_base', faction: 'thanaric', hull: 4000, maxHull: 4000, selected: false, dyingTimer: 0 },
   { id: 6, unitId: 'defiler', faction: 'vanati', hull: 900, maxHull: 900, selected: false, dyingTimer: 0 },
@@ -23,7 +23,7 @@ test('groupBattleRosterUnits sorts capital -> cruiser -> corvette, omits bases/d
   assert.deepEqual(
     selectedGroups.map((g) => ({ id: g.unitId, count: g.count, hull: g.avgHullPct })),
     [
-      { id: 'mars', count: 1, hull: 100 },
+      { id: 'imperator', count: 1, hull: 100 },
       { id: 'sentinel', count: 2, hull: 75 },
     ],
   );
@@ -31,7 +31,7 @@ test('groupBattleRosterUnits sorts capital -> cruiser -> corvette, omits bases/d
   const allGroups = groupBattleRosterUnits(sampleShips, 'thanaric', { selectedOnly: false });
   assert.deepEqual(
     allGroups.map((g) => g.unitId),
-    ['mars', 'legatus', 'sentinel'],
+    ['imperator', 'legatus', 'sentinel'],
   );
   assert.equal(allGroups[1].count, 1, 'Dying legatus must be excluded');
 });
@@ -48,24 +48,24 @@ test('orderBattleAdmirals puts highest rankTier flagship admiral first', () => {
 });
 
 test('filterReinforcementDeck filters by affordability and ship class', () => {
-  const deck = ['mars', 'legatus', 'vindicator', 'sentinel'];
+  const deck = ['imperator', 'legatus', 'vindicator', 'sentinel'];
   assert.deepEqual(filterReinforcementDeck(deck, 'all', 250), deck);
   assert.deepEqual(filterReinforcementDeck(deck, 'affordable', 250), ['vindicator', 'sentinel']);
-  assert.deepEqual(filterReinforcementDeck(deck, 'capital', 9999), ['mars']);
+  assert.deepEqual(filterReinforcementDeck(deck, 'capital', 9999), ['imperator']);
   assert.deepEqual(filterReinforcementDeck(deck, 'cruiser', 9999), ['legatus']);
   assert.deepEqual(filterReinforcementDeck(deck, 'escort', 9999), ['vindicator', 'sentinel']);
 });
 
 test('computeShipIdsForCardClick narrows multi-type selection and toggles cleanly with Shift', () => {
-  // Multi-type selection (mars + sentinel) -> clicking sentinel narrows to selected sentinels
+  // Multi-type selection (imperator + sentinel) -> clicking sentinel narrows to selected sentinels
   const narrowed = computeShipIdsForCardClick(sampleShips, 'thanaric', 'sentinel', false);
   assert.deepEqual(Array.from(narrowed).sort(), [1, 2]);
 
-  // Shift+Click legatus adds legatus #4 while preserving mars + sentinels
+  // Shift+Click legatus adds legatus #4 while preserving imperator + sentinels
   const added = computeShipIdsForCardClick(sampleShips, 'thanaric', 'legatus', true);
   assert.deepEqual(Array.from(added).sort(), [1, 2, 3, 4]);
 
-  // Shift+Click sentinel removes #1 and #2, leaving mars #3
+  // Shift+Click sentinel removes #1 and #2, leaving imperator #3
   const removed = computeShipIdsForCardClick(sampleShips, 'thanaric', 'sentinel', true);
   assert.deepEqual(Array.from(removed), [3]);
 });

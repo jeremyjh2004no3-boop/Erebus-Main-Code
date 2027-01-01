@@ -377,8 +377,8 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       unlocksUnits: ['halcyon'], effect: { shieldBonus: 0.1 },
     },
     {
-      id: 'vx_altair_frame', faction: 'vanati', name: 'Broad-Sponson Dreadnoughts',
-      description: 'Unlocks Altair Dreadnought & +14% armor.',
+      id: 'vx_altair_frame', faction: 'vanati', name: 'Heavy Battlecruiser Sponsons',
+      description: 'Unlocks Altair Heavy Battlecruiser & +14% armor.',
       tier: 3, branch: 'hull', prereqs: ['vx_capital_foundry'], creditCost: 720, alloyCost: 225, researchTime: 40,
       unlocksUnits: ['altair'], effect: { armorBonus: 0.14 },
     },
@@ -412,13 +412,13 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
     // --- COMMAND EXPANSIONS (Carriers & Super-Dreadnought) ---
     {
       id: 'vx_astra_deck', faction: 'vanati', name: 'Angled Strike Flight Decks',
-      description: 'Unlocks Astra Strike Carrier & +12% wing speed.',
+      description: 'Unlocks Astra & Zanshin Carrier decks +12% wing speed.',
       tier: 3, branch: 'command', prereqs: ['vx_carrier_command'], creditCost: 690, alloyCost: 210, researchTime: 38,
-      unlocksUnits: ['astra'], effect: { fighterSpeedBonus: 0.12 },
+      unlocksUnits: ['astra', 'zanshin_carrier'], effect: { fighterSpeedBonus: 0.12 },
     },
     {
       id: 'vx_zephyr_orion', faction: 'vanati', name: 'Fleet Supercarrier & Command',
-      description: 'Unlocks Zephyr Fleet Carrier & Orion Battleship.',
+      description: 'Unlocks Zephyr Fleet Carrier & Orion Command Battlecruiser.',
       tier: 4, branch: 'command', prereqs: ['vx_astra_deck', 'vx_altair_frame'], creditCost: 1050, alloyCost: 340, researchTime: 52,
       unlocksUnits: ['zephyr', 'orion'], effect: { fleetCapBonus: 16, shieldBonus: 0.12 },
     },
@@ -669,8 +669,8 @@ export const TECH_TREE_EXPANSION: Record<FactionId, TechNodeDef[]> = {
       unlocksUnits: ['swarm_hive', 'spire_dreadnought'], effect: { fighterSpeedBonus: 0.12, fleetCapBonus: 8 },
     },
     {
-      id: 'xy_nexus_project', faction: 'xyntaria', name: 'Project Nexus Sovereign',
-      description: 'Authorizes Flux Leviathan Dreadnoughts and the Nexus Sovereign Crown Flagship.',
+      id: 'xy_nexus_project', faction: 'xyntaria', name: 'Project Flux Leviathan',
+      description: 'Authorizes the Flux Leviathan Flagship and Nexus Sovereign Command Dreadnought.',
       tier: 4, branch: 'command', prereqs: ['xy_sovereign_project', 'xy_hive_carriers'], creditCost: 1290, alloyCost: 425, researchTime: 60,
       unlocksUnits: ['flux_leviathan', 'nexus_sovereign'], effect: { shieldBonus: 0.16, weaponDamageBonus: 0.14 },
     },

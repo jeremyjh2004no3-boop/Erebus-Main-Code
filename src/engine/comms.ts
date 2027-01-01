@@ -27,7 +27,6 @@ export type CommsEventType =
   | 'player_winning'
   | 'enemy_capital_destroyed'
   | 'player_capital_destroyed'
-  | 'crossing_the_t'
   | 'base_critical'
   | 'battle_victory'
   | 'battle_defeat';
@@ -164,7 +163,6 @@ export const COMMS_EVENT_SPECS: Record<CommsEventType, EventSpec> = {
   player_winning: { roles: ['pilot', 'soldier'], hostile: false, priority: 2, cooldownMs: 18000, durationMs: 5200 },
   enemy_capital_destroyed: { roles: ['pilot', 'command'], hostile: false, priority: 4, cooldownMs: 5000, durationMs: 5800 },
   player_capital_destroyed: { roles: ['command', 'soldier'], hostile: false, priority: 4, cooldownMs: 5000, durationMs: 5800 },
-  crossing_the_t: { roles: ['command'], hostile: false, priority: 3, cooldownMs: 22000, durationMs: 5200 },
   base_critical: { roles: ['soldier', 'command'], hostile: false, priority: 4, cooldownMs: 20000, durationMs: 5600 },
   battle_victory: { roles: ['command', 'pilot'], hostile: false, priority: 5, cooldownMs: 1000, durationMs: 7000 },
   battle_defeat: { roles: ['command', 'soldier'], hostile: false, priority: 5, cooldownMs: 1000, durationMs: 7000 },
@@ -617,24 +615,6 @@ const LINES: Record<CommsEventType, Record<FactionId, string[]>> = {
       'Asset lost: {unit}. Re-queue replacement frame at nearest Foundry.',
       'Signal severed from {unit}. Zero organic casualties logged.',
       '{unit} hull expended. Reallocating firing arcs immediately.',
-    ],
-  },
-  crossing_the_t: {
-    thanaric: [
-      'We have crossed their T! Bring every broadside battery to bear!',
-      'Textbook enfilade! Tear right down the length of their column!',
-    ],
-    vanati: [
-      'We are crossing their T—full broadside arcs locked onto their bow!',
-      'Clean flanking angle! Light up their exposed hulls before they pivot!',
-    ],
-    xyntaria: [
-      'We have crossed their T! Coordinated railgun and plasma broadsides opening down their column!',
-      'Clean tactical enfilade—every Federation battery has clear bow arcs on their flagship!',
-    ],
-    dronos: [
-      'Enfilade vector optimal. Broadside railguns aligned straight down hostile column.',
-      'T-crossing verified. Discharge synchronized thermal slag salvos.',
     ],
   },
   base_critical: {

@@ -564,26 +564,114 @@ export function GalaxyView({
     const el = mapMountRef.current;
     if (!el) return;
 
+    type CachedLabelEntry = {
+      titleEl: HTMLElement | null;
+      metaEl: HTMLElement | null;
+      pBadge: HTMLElement | null;
+      eBadge: HTMLElement | null;
+      warnEl: HTMLElement | null;
+      visible: boolean;
+      opacity: string;
+      transform: string;
+      titleDisplay: string;
+      titleText: string;
+      titleColor: string;
+      metaDisplay: string;
+      metaText: string;
+      metaColor: string;
+      pDisplay: string;
+      pText: string;
+      eDisplay: string;
+      eText: string;
+      eBg: string;
+      eBorder: string;
+      warnDisplay: string;
+      warnText: string;
+    };
+    type CachedBattleEntry = {
+      barA: HTMLElement | null;
+      barB: HTMLElement | null;
+      pctAEl: HTMLElement | null;
+      pctBEl: HTMLElement | null;
+      progEl: HTMLElement | null;
+      opacity: string;
+      transform: string;
+      pctA: number;
+      pctB: number;
+      prog: number;
+    };
+    const labelCache = new WeakMap<HTMLElement, CachedLabelEntry>();
+    const battleCache = new WeakMap<HTMLElement, CachedBattleEntry>();
+
     const applyLabels = (labels: GalaxyProjectedLabel[]) => {
-      for (const l of labels) {
+      for (let i = 0; i < labels.length; i++) {
+        const l = labels[i];
         const node = labelElsRef.current[l.id];
         if (!node) continue;
+        let c = labelCache.get(node);
+        if (!c) {
+          c = {
+            titleEl: node.querySelector('[data-lbl-name]') as HTMLElement | null,
+            metaEl: node.querySelector('[data-lbl-meta]') as HTMLElement | null,
+            pBadge: node.querySelector('[data-lbl-p]') as HTMLElement | null,
+            eBadge: node.querySelector('[data-lbl-e]') as HTMLElement | null,
+            warnEl: node.querySelector('[data-lbl-warn]') as HTMLElement | null,
+            visible: false,
+            opacity: '',
+            transform: '',
+            titleDisplay: '',
+            titleText: '',
+            titleColor: '',
+            metaDisplay: '',
+            metaText: '',
+            metaColor: '',
+            pDisplay: '',
+            pText: '',
+            eDisplay: '',
+            eText: '',
+            eBg: '',
+            eBorder: '',
+            warnDisplay: '',
+            warnText: '',
+          };
+          labelCache.set(node, c);
+        }
+
         const hasBadge = l.playerShips > 0 || l.enemyShips > 0 || l.hasRaidedMoon || l.incomingEnemy;
         if (!l.visible || (!l.showName && !hasBadge)) {
-          node.style.opacity = '0';
-          node.style.pointerEvents = 'none';
+          if (c.opacity !== '0') {
+            c.opacity = '0';
+            c.visible = false;
+            node.style.opacity = '0';
+            node.style.pointerEvents = 'none';
+          }
           continue;
         }
-        node.style.opacity = '1';
-        node.style.pointerEvents = 'auto';
-        node.style.transform = `translate3d(${l.x}px, ${l.y}px, 0) translate(-50%, 0)`;
+        if (c.opacity !== '1') {
+          c.opacity = '1';
+          c.visible = true;
+          node.style.opacity = '1';
+          node.style.pointerEvents = 'auto';
+        }
+        const tx = Math.round(l.x * 2) * 0.5;
+        const ty = Math.round(l.y * 2) * 0.5;
+        const tf = `translate3d(${tx}px, ${ty}px, 0) translate(-50%, 0)`;
+        if (c.transform !== tf) {
+          c.transform = tf;
+          node.style.transform = tf;
+        }
 
-        const titleEl = node.querySelector('[data-lbl-name]') as HTMLElement | null;
-        if (titleEl) {
+        if (c.titleEl) {
           if (l.showName) {
-            titleEl.style.display = 'inline';
-            titleEl.textContent = l.name;
-            titleEl.style.color = l.blockedReason
+            if (c.titleDisplay !== 'inline') {
+              c.titleDisplay = 'inline';
+              c.titleEl.style.display = 'inline';
+            }
+            if (c.titleText !== l.name) {
+              c.titleText = l.name;
+              c.titleEl.textContent = l.name;
+            }
+            const tColor = l.blockedReason
               ? '#f87171'
               : l.isMoveTarget
               ? '#6ee7b7'
@@ -594,89 +682,178 @@ export function GalaxyView({
               : l.intelState === 'shrouded'
               ? '#94a3b8'
               : '#64748b';
-          } else {
-            titleEl.style.display = 'none';
+            if (c.titleColor !== tColor) {
+              c.titleColor = tColor;
+              c.titleEl.style.color = tColor;
+            }
+          } else if (c.titleDisplay !== 'none') {
+            c.titleDisplay = 'none';
+            c.titleEl.style.display = 'none';
           }
         }
-        const metaEl = node.querySelector('[data-lbl-meta]') as HTMLElement | null;
-        if (metaEl) {
+        if (c.metaEl) {
           if (!l.showMeta) {
-            metaEl.style.display = 'none';
-            metaEl.textContent = '';
+            if (c.metaDisplay !== 'none') {
+              c.metaDisplay = 'none';
+              c.metaEl.style.display = 'none';
+            }
+            if (c.metaText !== '') {
+              c.metaText = '';
+              c.metaEl.textContent = '';
+            }
           } else {
-            metaEl.style.display = 'inline';
-            const moonTag = l.moonCount > 0 ? ` · ${l.ownedMoons}/${l.moonCount}m` : '';
-            const etaTag = l.etaSeconds !== null ? ` · ETA ${Math.ceil(l.etaSeconds)}s` : '';
-            if (l.blockedReason) {
-              metaEl.textContent = `Blocked: ${l.blockedReason}`;
-              metaEl.style.color = '#fca5a5';
-            } else {
-              metaEl.style.color = '';
-              metaEl.textContent = l.explored
-                ? `+${l.income}/s${moonTag}${etaTag}`
-                : l.incomingEnemy
-                ? 'Incoming!'
-                : '';
+            if (c.metaDisplay !== 'inline') {
+              c.metaDisplay = 'inline';
+              c.metaEl.style.display = 'inline';
+            }
+            const mColor = l.blockedReason ? '#fca5a5' : '';
+            const mText = l.blockedReason
+              ? `Blocked: ${l.blockedReason}`
+              : l.explored
+              ? `+${l.income}/s${l.moonCount > 0 ? ` · ${l.ownedMoons}/${l.moonCount}m` : ''}${l.etaSeconds !== null ? ` · ETA ${Math.ceil(l.etaSeconds)}s` : ''}`
+              : l.incomingEnemy
+              ? 'Incoming!'
+              : '';
+            if (c.metaColor !== mColor) {
+              c.metaColor = mColor;
+              c.metaEl.style.color = mColor;
+            }
+            if (c.metaText !== mText) {
+              c.metaText = mText;
+              c.metaEl.textContent = mText;
             }
           }
         }
-        const pBadge = node.querySelector('[data-lbl-p]') as HTMLElement | null;
-        if (pBadge) {
-          pBadge.style.display = l.playerShips > 0 ? 'inline-block' : 'none';
-          pBadge.textContent = `${l.playerShips}`;
-        }
-        const eBadge = node.querySelector('[data-lbl-e]') as HTMLElement | null;
-        if (eBadge) {
-          eBadge.style.display = l.enemyShips > 0 ? 'inline-block' : 'none';
-          eBadge.textContent = `${l.enemyShips}`;
-          if (l.enemyFaction === 'thanaric') {
-            eBadge.style.backgroundColor = '#b8322a';
-            eBadge.style.borderColor = 'rgba(252,165,165,0.92)';
-          } else if (l.enemyFaction === 'xyntaria') {
-            eBadge.style.backgroundColor = '#166534';
-            eBadge.style.borderColor = 'rgba(134,239,172,0.92)';
-          } else if (l.enemyFaction === 'dronos') {
-            eBadge.style.backgroundColor = '#ea580c';
-            eBadge.style.borderColor = 'rgba(253,186,116,0.92)';
-          } else if (l.enemyFaction === 'vanati') {
-            eBadge.style.backgroundColor = '#0284c7';
-            eBadge.style.borderColor = 'rgba(125,211,252,0.92)';
-          } else {
-            eBadge.style.backgroundColor = '#475569';
-            eBadge.style.borderColor = 'rgba(203,213,225,0.85)';
+        if (c.pBadge) {
+          const pDisp = l.playerShips > 0 ? 'inline-block' : 'none';
+          if (c.pDisplay !== pDisp) {
+            c.pDisplay = pDisp;
+            c.pBadge.style.display = pDisp;
+          }
+          if (l.playerShips > 0) {
+            const pTxt = `${l.playerShips}`;
+            if (c.pText !== pTxt) {
+              c.pText = pTxt;
+              c.pBadge.textContent = pTxt;
+            }
           }
         }
-        const warnEl = node.querySelector('[data-lbl-warn]') as HTMLElement | null;
-        if (warnEl) {
+        if (c.eBadge) {
+          const eDisp = l.enemyShips > 0 ? 'inline-block' : 'none';
+          if (c.eDisplay !== eDisp) {
+            c.eDisplay = eDisp;
+            c.eBadge.style.display = eDisp;
+          }
+          if (l.enemyShips > 0) {
+            const eTxt = `${l.enemyShips}`;
+            if (c.eText !== eTxt) {
+              c.eText = eTxt;
+              c.eBadge.textContent = eTxt;
+            }
+            const eBg =
+              l.enemyFaction === 'thanaric'
+                ? '#b8322a'
+                : l.enemyFaction === 'xyntaria'
+                ? '#166534'
+                : l.enemyFaction === 'dronos'
+                ? '#ea580c'
+                : l.enemyFaction === 'vanati'
+                ? '#0284c7'
+                : '#475569';
+            const eBorder =
+              l.enemyFaction === 'thanaric'
+                ? 'rgba(252,165,165,0.92)'
+                : l.enemyFaction === 'xyntaria'
+                ? 'rgba(134,239,172,0.92)'
+                : l.enemyFaction === 'dronos'
+                ? 'rgba(253,186,116,0.92)'
+                : l.enemyFaction === 'vanati'
+                ? 'rgba(125,211,252,0.92)'
+                : 'rgba(203,213,225,0.85)';
+            if (c.eBg !== eBg) {
+              c.eBg = eBg;
+              c.eBadge.style.backgroundColor = eBg;
+            }
+            if (c.eBorder !== eBorder) {
+              c.eBorder = eBorder;
+              c.eBadge.style.borderColor = eBorder;
+            }
+          }
+        }
+        if (c.warnEl) {
           const showWarn = l.hasRaidedMoon || l.incomingEnemy;
-          warnEl.style.display = showWarn ? 'inline-block' : 'none';
-          warnEl.textContent = l.incomingEnemy ? '!' : 'R';
+          const wDisp = showWarn ? 'inline-block' : 'none';
+          if (c.warnDisplay !== wDisp) {
+            c.warnDisplay = wDisp;
+            c.warnEl.style.display = wDisp;
+          }
+          if (showWarn) {
+            const wTxt = l.incomingEnemy ? '!' : 'R';
+            if (c.warnText !== wTxt) {
+              c.warnText = wTxt;
+              c.warnEl.textContent = wTxt;
+            }
+          }
         }
       }
     };
 
     const applyBattles = (battles: GalaxyProjectedBattle[]) => {
-      for (const b of battles) {
+      for (let i = 0; i < battles.length; i++) {
+        const b = battles[i];
         const node = battleElsRef.current[b.id];
         if (!node) continue;
+        let c = battleCache.get(node);
+        if (!c) {
+          c = {
+            barA: node.querySelector('[data-btl-bar-a]') as HTMLElement | null,
+            barB: node.querySelector('[data-btl-bar-b]') as HTMLElement | null,
+            pctAEl: node.querySelector('[data-btl-pct-a]') as HTMLElement | null,
+            pctBEl: node.querySelector('[data-btl-pct-b]') as HTMLElement | null,
+            progEl: node.querySelector('[data-btl-prog]') as HTMLElement | null,
+            opacity: '',
+            transform: '',
+            pctA: -1,
+            pctB: -1,
+            prog: -1,
+          };
+          battleCache.set(node, c);
+        }
         if (!b.visible) {
-          node.style.opacity = '0';
-          node.style.pointerEvents = 'none';
+          if (c.opacity !== '0') {
+            c.opacity = '0';
+            node.style.opacity = '0';
+            node.style.pointerEvents = 'none';
+          }
           continue;
         }
-        node.style.opacity = '1';
-        node.style.pointerEvents = 'auto';
-        node.style.transform = `translate3d(${b.x}px, ${b.y}px, 0) translate(-50%, -100%)`;
-        const barA = node.querySelector('[data-btl-bar-a]') as HTMLElement | null;
-        const barB = node.querySelector('[data-btl-bar-b]') as HTMLElement | null;
-        const pctAEl = node.querySelector('[data-btl-pct-a]') as HTMLElement | null;
-        const pctBEl = node.querySelector('[data-btl-pct-b]') as HTMLElement | null;
-        const progEl = node.querySelector('[data-btl-prog]') as HTMLElement | null;
-        if (barA) barA.style.width = `${b.pctA}%`;
-        if (barB) barB.style.width = `${b.pctB}%`;
-        if (pctAEl) pctAEl.textContent = `${b.pctA}%`;
-        if (pctBEl) pctBEl.textContent = `${b.pctB}%`;
-        if (progEl) progEl.textContent = `${Math.max(0, Math.min(100, b.progress))}%`;
+        if (c.opacity !== '1') {
+          c.opacity = '1';
+          node.style.opacity = '1';
+          node.style.pointerEvents = 'auto';
+        }
+        const tx = Math.round(b.x * 2) * 0.5;
+        const ty = Math.round(b.y * 2) * 0.5;
+        const tf = `translate3d(${tx}px, ${ty}px, 0) translate(-50%, -100%)`;
+        if (c.transform !== tf) {
+          c.transform = tf;
+          node.style.transform = tf;
+        }
+        if (c.pctA !== b.pctA) {
+          c.pctA = b.pctA;
+          if (c.barA) c.barA.style.width = `${b.pctA}%`;
+          if (c.pctAEl) c.pctAEl.textContent = `${b.pctA}%`;
+        }
+        if (c.pctB !== b.pctB) {
+          c.pctB = b.pctB;
+          if (c.barB) c.barB.style.width = `${b.pctB}%`;
+          if (c.pctBEl) c.pctBEl.textContent = `${b.pctB}%`;
+        }
+        const prog = Math.max(0, Math.min(100, b.progress));
+        if (c.prog !== prog) {
+          c.prog = prog;
+          if (c.progEl) c.progEl.textContent = `${prog}%`;
+        }
       }
     };
 

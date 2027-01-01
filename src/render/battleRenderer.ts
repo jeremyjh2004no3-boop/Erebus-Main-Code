@@ -431,7 +431,7 @@ export class BattleRenderer {
       ctx.restore();
     }
 
-    // Shield ripples at impact coordinates
+    // Shield ripples strictly localized around hit area
     for (const rp of sim.ripples) {
       const s = sim.getShip(rp.shipId);
       if (!s) continue;
@@ -440,21 +440,24 @@ export class BattleRenderer {
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.rotate(s.angle);
-      const rx = def.length * 0.58;
-      const ry = def.width * 0.62;
+      const rx = def.length * 0.56;
+      const ry = def.width * 0.56;
+      const localAngle = rp.angle - s.angle;
       ctx.strokeStyle = rp.color;
-      ctx.globalAlpha = alpha * 0.25;
-      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.lineWidth = 3.0;
       ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, rx, ry, 0, localAngle - 0.48, localAngle + 0.48);
       ctx.stroke();
 
-      // Local bright impact arc
-      const localAngle = rp.angle - s.angle;
-      ctx.globalAlpha = alpha * 0.95;
-      ctx.lineWidth = 3.2;
+      // Local impact shock flare right at the strike spot
+      const hx = Math.cos(localAngle) * rx;
+      const hy = Math.sin(localAngle) * ry;
+      const waveR = (1 - alpha) * Math.max(10, def.width * 0.42);
+      ctx.globalAlpha = alpha * 0.55;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry, 0, localAngle - 0.58, localAngle + 0.58);
+      ctx.arc(hx, hy, waveR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }

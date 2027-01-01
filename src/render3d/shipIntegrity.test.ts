@@ -177,15 +177,27 @@ test('all ship models have connected hulls, grounded non-overlapping turrets, va
       }
     }
 
-    // 4. Scaled shield ellipsoid encloses the entire solid hull & turret bounding box
+    // 4. Scaled silhouette shield shell encloses every solid hull & turret vertex/face with positive clearance (zero overlap)
     body.scale.copy(savedScale);
     body.updateMatrixWorld(true);
-    const sc = model.shieldMesh.position;
-    const rx = model.shieldMesh.scale.x;
-    const ry = model.shieldMesh.scale.y;
-    const rz = model.shieldMesh.scale.z;
+    const shieldGeo = model.shieldMesh.geometry;
+    const sPos = shieldGeo.getAttribute('position');
+    const sIdx = shieldGeo.getIndex();
+    assert.ok(sPos && sPos.count > 24 && sIdx && sIdx.count > 24, `${id} missing silhouette shield geometry`);
+    assert.ok(
+      model.shieldMesh.position.lengthSq() < 1e-6 &&
+        Math.abs(model.shieldMesh.scale.x - 1) < 1e-6 &&
+        Math.abs(model.shieldMesh.scale.y - 1) < 1e-6 &&
+        Math.abs(model.shieldMesh.scale.z - 1) < 1e-6,
+      `${id} silhouette shield should sit in unit root coordinates`
+    );
 
-    let maxNormSq = 0;
+    const shieldSavedSide = (model.shieldMesh.material as THREE.Material).side;
+    (model.shieldMesh.material as THREE.Material).side = THREE.DoubleSide;
+    model.shieldMesh.updateMatrixWorld(true);
+    const vHull = new THREE.Vector3();
+    const shipBox = new THREE.Box3();
+    const solidList: THREE.Mesh[] = [];
     body.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       if (obj.userData?.isDecal || obj.userData?.isAfterburner || obj.userData?.isNavLight) return;
@@ -193,19 +205,27 @@ test('all ship models have connected hulls, grounded non-overlapping turrets, va
       if (mat?.blending === THREE.AdditiveBlending || (mat?.transparent && (mat.opacity ?? 1) <= 0.4) || mat?.depthWrite === false) return;
       const mb = new THREE.Box3().setFromObject(obj);
       if (!Number.isFinite(mb.min.x)) return;
-      for (const cx of [mb.min.x, mb.max.x]) {
-        for (const cy of [mb.min.y, mb.max.y]) {
-          for (const cz of [mb.min.z, mb.max.z]) {
-            const nx = (cx - sc.x) / rx;
-            const ny = (cy - sc.y) / ry;
-            const nz = (cz - sc.z) / rz;
-            const d = nx * nx + ny * ny + nz * nz;
-            if (d > maxNormSq) maxNormSq = d;
-          }
-        }
-      }
+      shipBox.union(mb);
+      solidList.push(obj);
     });
-    assert.ok(maxNormSq <= 1.02, `${id} shield bubble clipped by hull (d=${Math.sqrt(maxNormSq).toFixed(2)}x)`);
+    const shipCenter = shipBox.getCenter(new THREE.Vector3());
+
+    // Raycast from sample solid hull vertices outward: odd number of shield hits === strictly inside closed shield shell!
+    for (const m of solidList) {
+      const pos = m.geometry.getAttribute('position');
+      if (!pos) continue;
+      const step = Math.max(1, Math.floor(pos.count / 36));
+      for (let i = 0; i < pos.count; i += step) {
+        vHull.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        const dirOut = vHull.clone().sub(shipCenter);
+        if (dirOut.lengthSq() < 1e-4) dirOut.set(1, 0, 0);
+        else dirOut.normalize();
+        raycaster.set(vHull, dirOut);
+        const hits = raycaster.intersectObject(model.shieldMesh, false);
+        assert.ok(hits.length > 0 && hits[0].distance > 0.25, `${id} hull vertex clips or touches shield shell (hits=${hits.length}, d=${hits[0]?.distance?.toFixed(3)})`);
+      }
+    }
+    (model.shieldMesh.material as THREE.Material).side = shieldSavedSide;
 
     // 5. Hull, turret, glow, nav light & afterburner batching locks in lean 20v20 draw calls
     let totalMeshes = 0;

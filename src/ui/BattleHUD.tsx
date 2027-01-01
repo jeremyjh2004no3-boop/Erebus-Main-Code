@@ -101,7 +101,6 @@ export interface BattleHUDSnapshot {
   elapsed: number;
   activeFormation: FormationType;
   activeFormationParams: FormationParams;
-  crossingTActive: boolean;
   targetPriority: SubsystemTargetPriority;
   killFeed: KillFeedEntry[];
   damageDealtByFaction: Record<FactionId, number>;
@@ -1289,11 +1288,6 @@ export function BattleHUD({
                       {cmdCap > 0 && (
                         <span className="text-sky-300 tabular-nums">
                           Cmd {cmdUsed}/{cmdCap}
-                        </span>
-                      )}
-                      {snap.crossingTActive && (
-                        <span className="px-1 py-px text-[8.5px] font-mono-hud uppercase border border-amber-400/75 bg-amber-950/60 text-amber-200">
-                          Crossing T
                         </span>
                       )}
                     </div>

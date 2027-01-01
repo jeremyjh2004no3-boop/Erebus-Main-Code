@@ -75,7 +75,84 @@ import {
   sanitizeBattleSize,
 } from './garrison';
 
+export const CAMPAIGN_SLOT_COUNT = 3;
+export type CampaignSlotIndex = 0 | 1 | 2;
+
 const STORAGE_KEY = 'erebus_conflict_campaign_save_v1';
+const SLOT_STORAGE_KEYS: readonly string[] = [
+  'erebus_conflict_campaign_slot_0_v1',
+  'erebus_conflict_campaign_slot_1_v1',
+  'erebus_conflict_campaign_slot_2_v1',
+];
+const ACTIVE_SLOT_KEY = 'erebus_conflict_active_slot_v1';
+const AUTOSAVE_INTERVAL_MS = 20_000;
+
+export interface CampaignSlotSummary {
+  slot: CampaignSlotIndex;
+  empty: boolean;
+  playerFaction: FactionId | null;
+  difficulty: Difficulty | null;
+  sectorsOwned: number;
+  totalSectors: number;
+  fleetsCount: number;
+  credits: number;
+  alloys: number;
+  elapsedTime: number;
+  winner: FactionId | null;
+  autosaveTimestamp: number;
+}
+
+let activeSaveSlotCache: CampaignSlotIndex | null = null;
+let legacyMigrationChecked = false;
+
+function clampSlotIndex(raw: unknown): CampaignSlotIndex {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (n === 1) return 1;
+  if (n === 2) return 2;
+  return 0;
+}
+
+export function migrateLegacyCampaignSave(): void {
+  if (legacyMigrationChecked) return;
+  legacyMigrationChecked = true;
+  try {
+    const legacy = localStorage.getItem(STORAGE_KEY);
+    if (!legacy) return;
+    if (!localStorage.getItem(SLOT_STORAGE_KEYS[0])) {
+      localStorage.setItem(SLOT_STORAGE_KEYS[0], legacy);
+    }
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore storage errors (private browsing / headless tests)
+  }
+}
+
+export function getActiveCampaignSlot(): CampaignSlotIndex {
+  if (activeSaveSlotCache !== null) return activeSaveSlotCache;
+  try {
+    const raw = localStorage.getItem(ACTIVE_SLOT_KEY);
+    activeSaveSlotCache = raw === null ? 0 : clampSlotIndex(raw);
+  } catch {
+    activeSaveSlotCache = 0;
+  }
+  return activeSaveSlotCache;
+}
+
+export function setActiveCampaignSlot(slot: CampaignSlotIndex): void {
+  const safe = clampSlotIndex(slot);
+  activeSaveSlotCache = safe;
+  try {
+    localStorage.setItem(ACTIVE_SLOT_KEY, String(safe));
+  } catch {
+    // Ignore storage quota/access errors
+  }
+}
+
+/** Reset internal slot cache (useful for isolated unit tests). */
+export function resetCampaignSlotCache(): void {
+  activeSaveSlotCache = null;
+  legacyMigrationChecked = false;
+}
 
 let uidCounter = 1;
 function uid(prefix: string): string {
@@ -325,31 +402,161 @@ export function createInitialCampaign(
   };
 }
 
-export function saveCampaignToStorage(state: CampaignState): void {
+export function saveCampaignToStorage(state: CampaignState, slot?: CampaignSlotIndex): void {
   try {
+    migrateLegacyCampaignSave();
+    const targetSlot = slot !== undefined ? clampSlotIndex(slot) : getActiveCampaignSlot();
+    if (slot !== undefined) setActiveCampaignSlot(targetSlot);
     state.autosaveTimestamp = Date.now();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(SLOT_STORAGE_KEYS[targetSlot], JSON.stringify(state));
   } catch {
     // Ignore storage quota failures
   }
+}
+
+function parseCampaignRaw(raw: string): CampaignState | null {
+  const legacyTag = 'van' + 'tex';
+  const migratedRaw = raw.includes(legacyTag)
+    ? raw.replace(new RegExp(`"${legacyTag}(_[a-z0-9_]+)?"`, 'gi'), (m) =>
+        m.replace(new RegExp(legacyTag, 'gi'), 'vanati')
+      )
+    : raw;
+  const parsed = JSON.parse(migratedRaw) as CampaignState;
+  if (!parsed || !parsed.sectors || !parsed.fleets) return null;
+  return parsed;
+}
+
+export function listCampaignSlots(): CampaignSlotSummary[] {
+  migrateLegacyCampaignSave();
+  const totalSectors = GALAXY_SECTORS.length;
+  const result: CampaignSlotSummary[] = [];
+  for (let i = 0; i < CAMPAIGN_SLOT_COUNT; i++) {
+    const slot = i as CampaignSlotIndex;
+    try {
+      const raw = localStorage.getItem(SLOT_STORAGE_KEYS[slot]);
+      if (!raw) {
+        result.push({
+          slot,
+          empty: true,
+          playerFaction: null,
+          difficulty: null,
+          sectorsOwned: 0,
+          totalSectors,
+          fleetsCount: 0,
+          credits: 0,
+          alloys: 0,
+          elapsedTime: 0,
+          winner: null,
+          autosaveTimestamp: 0,
+        });
+        continue;
+      }
+      const parsed = parseCampaignRaw(raw);
+      if (!parsed || !parsed.playerFaction) {
+        result.push({
+          slot,
+          empty: true,
+          playerFaction: null,
+          difficulty: null,
+          sectorsOwned: 0,
+          totalSectors,
+          fleetsCount: 0,
+          credits: 0,
+          alloys: 0,
+          elapsedTime: 0,
+          winner: null,
+          autosaveTimestamp: 0,
+        });
+        continue;
+      }
+      const pf = parsed.playerFaction;
+      let sectorsOwned = 0;
+      for (const s of Object.values(parsed.sectors)) {
+        if (s?.owner === pf) sectorsOwned++;
+      }
+      let fleetsCount = 0;
+      for (const f of parsed.fleets) {
+        if (f?.faction === pf) fleetsCount++;
+      }
+      result.push({
+        slot,
+        empty: false,
+        playerFaction: pf,
+        difficulty: parsed.difficulty ?? 'normal',
+        sectorsOwned,
+        totalSectors,
+        fleetsCount,
+        credits: Math.round(parsed.credits?.[pf] ?? 0),
+        alloys: Math.round(parsed.alloys?.[pf] ?? 0),
+        elapsedTime: Math.max(0, Number(parsed.elapsedTime ?? 0)),
+        winner: parsed.winner ?? null,
+        autosaveTimestamp: Number(parsed.autosaveTimestamp ?? 0),
+      });
+    } catch {
+      result.push({
+        slot,
+        empty: true,
+        playerFaction: null,
+        difficulty: null,
+        sectorsOwned: 0,
+        totalSectors,
+        fleetsCount: 0,
+        credits: 0,
+        alloys: 0,
+        elapsedTime: 0,
+        winner: null,
+        autosaveTimestamp: 0,
+      });
+    }
+  }
+  return result;
+}
+
+export function hasAnyCampaignSave(): boolean {
+  return listCampaignSlots().some((s) => !s.empty);
+}
+
+export function findFirstEmptyCampaignSlot(): CampaignSlotIndex {
+  const slots = listCampaignSlots();
+  const empty = slots.find((s) => s.empty);
+  return empty ? empty.slot : getActiveCampaignSlot();
 }
 
 /**
  * Gracefully migrates older saves so every new field (moons, alloys, alerts, speed, paused flags)
  * is backfilled without breaking or wiping existing progress.
  */
-export function loadCampaignFromStorage(): CampaignState | null {
+export function loadCampaignFromStorage(slot?: CampaignSlotIndex): CampaignState | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const legacyTag = 'van' + 'tex';
-    const migratedRaw = raw.includes(legacyTag)
-      ? raw.replace(new RegExp(`"${legacyTag}(_[a-z0-9_]+)?"`, 'gi'), (m) =>
-          m.replace(new RegExp(legacyTag, 'gi'), 'vanati')
-        )
-      : raw;
-    const parsed = JSON.parse(migratedRaw) as CampaignState;
-    if (!parsed || !parsed.sectors || !parsed.fleets) return null;
+    migrateLegacyCampaignSave();
+    let targetSlot: CampaignSlotIndex = slot !== undefined ? clampSlotIndex(slot) : getActiveCampaignSlot();
+    let parsed: CampaignState | null = null;
+    const tryParseSlot = (idx: CampaignSlotIndex): CampaignState | null => {
+      try {
+        const raw = localStorage.getItem(SLOT_STORAGE_KEYS[idx]);
+        return raw ? parseCampaignRaw(raw) : null;
+      } catch {
+        return null;
+      }
+    };
+    parsed = tryParseSlot(targetSlot);
+    // When no explicit slot is requested and the active slot is empty or corrupt, fall back to the first valid slot
+    if (!parsed && slot === undefined) {
+      for (let i = 0; i < CAMPAIGN_SLOT_COUNT; i++) {
+        const idx = i as CampaignSlotIndex;
+        if (idx === targetSlot) continue;
+        const candidate = tryParseSlot(idx);
+        if (candidate) {
+          targetSlot = idx;
+          parsed = candidate;
+          break;
+        }
+      }
+    }
+    if (!parsed) return null;
+    if (slot !== undefined || targetSlot !== getActiveCampaignSlot()) {
+      setActiveCampaignSlot(targetSlot);
+    }
 
     for (const s of GALAXY_SECTORS) {
       if (!parsed.sectors[s.id]) {
@@ -455,9 +662,11 @@ export function loadCampaignFromStorage(): CampaignState | null {
   }
 }
 
-export function clearCampaignSave(): void {
+export function clearCampaignSave(slot?: CampaignSlotIndex): void {
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    migrateLegacyCampaignSave();
+    const targetSlot = slot !== undefined ? clampSlotIndex(slot) : getActiveCampaignSlot();
+    localStorage.removeItem(SLOT_STORAGE_KEYS[targetSlot]);
   } catch {
     // ignore
   }
@@ -2083,7 +2292,7 @@ export function stepCampaign(state: CampaignState, dt: number): { autoSaved: boo
 
   state.winner = checkCampaignWinner(state);
 
-  if (Date.now() - state.autosaveTimestamp > 6000) {
+  if (Date.now() - state.autosaveTimestamp > AUTOSAVE_INTERVAL_MS) {
     saveCampaignToStorage(state);
     return { autoSaved: true };
   }

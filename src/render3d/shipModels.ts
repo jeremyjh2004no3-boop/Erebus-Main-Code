@@ -14,6 +14,7 @@ import {
   type ShipRoleDecal,
 } from './proceduralTextures';
 import { createShieldShellMaterial, disposeObject3D } from './threeCore';
+import { buildSilhouetteShieldGeometry, type SilhouetteShieldMetrics } from './shieldSilhouette';
 import {
   buildFallbackFleetList,
   computeGalaxyFleetLayout,
@@ -571,8 +572,9 @@ const HULL_CODES: Record<string, string> = {
   aurelius: 'CV-02',
   revered: 'CV-04',
   zanshin: 'BB-06',
+  zanshin_carrier: 'CV-06',
   yongsa: 'DD-09',
-  defiler: 'BB-12',
+  defiler: 'BC-12',
   xeraphen: 'BC-03',
   legatus: 'CA-02',
   praetor: 'CA-07',
@@ -594,8 +596,8 @@ const HULL_CODES: Record<string, string> = {
   astra: 'CVL-05',
   zephyr: 'CV-09',
   halcyon: 'BC-06',
-  altair: 'BB-15',
-  orion: 'BB-18',
+  altair: 'BC-15',
+  orion: 'BC-18',
   meridian: 'SBB-01',
   valk: 'CG-14',
   morgath: 'AR-07',
@@ -622,6 +624,7 @@ const HULL_CODES: Record<string, string> = {
   thanaric_command_ship: 'CMD-01',
   vanati_command_ship: 'CMD-02',
   xyntaria_command_ship: 'CMD-03',
+  dronos_command_ship: 'SIG-01',
 };
 
 const HULL_SUBLABELS: Record<string, string> = {
@@ -632,6 +635,7 @@ const HULL_SUBLABELS: Record<string, string> = {
   aurelius: 'AURELIUS',
   revered: 'REVERED',
   zanshin: 'ZANSHIN',
+  zanshin_carrier: 'ZANSHIN CV',
   yongsa: 'YONGSA',
   defiler: 'DEFILER',
   xeraphen: 'XERAPHEN',
@@ -683,6 +687,7 @@ const HULL_SUBLABELS: Record<string, string> = {
   thanaric_command_ship: 'LEGATE',
   vanati_command_ship: 'CONSUL',
   xyntaria_command_ship: 'ARCHON',
+  dronos_command_ship: 'PROPHET',
 };
 
 const HULL_ROLES: Record<string, ShipRoleDecal> = {
@@ -693,8 +698,9 @@ const HULL_ROLES: Record<string, ShipRoleDecal> = {
   aurelius: 'carrier',
   revered: 'carrier',
   zanshin: 'dreadnought',
+  zanshin_carrier: 'carrier',
   yongsa: 'destroyer',
-  defiler: 'dreadnought',
+  defiler: 'battlecruiser',
   xeraphen: 'battlecruiser',
   legatus: 'cruiser',
   praetor: 'cruiser',
@@ -716,8 +722,8 @@ const HULL_ROLES: Record<string, ShipRoleDecal> = {
   astra: 'carrier',
   zephyr: 'carrier',
   halcyon: 'battlecruiser',
-  altair: 'dreadnought',
-  orion: 'dreadnought',
+  altair: 'battlecruiser',
+  orion: 'battlecruiser',
   meridian: 'dreadnought',
   valk: 'missile',
   morgath: 'repair',
@@ -744,6 +750,7 @@ const HULL_ROLES: Record<string, ShipRoleDecal> = {
   thanaric_command_ship: 'dreadnought',
   vanati_command_ship: 'carrier',
   xyntaria_command_ship: 'shield',
+  dronos_command_ship: 'recon',
 };
 
 function getHullCode(unitId: string): string {
@@ -764,7 +771,8 @@ function idToTopY(unitId: string, shipClass: string): number {
     case 'victrix': return 6.95;
     case 'legatus': return 6.08;
     case 'defiler': return 6.95;
-    case 'zanshin': return 6.85;
+    case 'zanshin': return 8.72;
+    case 'zanshin_carrier': return 8.55;
     case 'yongsa': return 6.45;
     case 'falk': return 5.25;
     case 'aegis': return 5.25;
@@ -2831,7 +2839,73 @@ function buildGenericUnitSilhouette(unit: UnitDef, body: THREE.Group, mats: Fact
   }
 
   if (id === 'zanshin') {
-    // Original Vanati heavy twin-spine hexagonal Helix Railgun fortress with holo-dome bridge & trim rails
+    // New Vanati Assault Battleship: razor arrow-wedged hull, twin swept forward mandibles framing a recessed Helix Rail accelerator,
+    // heavy forward main barbette, swept broadside wing sponsons, quad thruster array, and stern citadel dome bridge.
+    const hull = new THREE.Mesh(
+      makeExtrudedSymHull(
+        [
+          [hl * 0.84, hw * 0.24],
+          [hl * 0.48, hw * 0.74],
+          [hl * 0.08, hw * 0.96],
+          [-hl * 0.48, hw * 1.02],
+          [-hl * 0.88, hw * 0.80],
+          [-hl, hw * 0.46],
+          [-hl, 0],
+        ],
+        10.8,
+        1.5,
+        1.3
+      ),
+      mats.hull
+    );
+    body.add(hull);
+    addVentralKeel(body, L * 0.82, 5.2, hw * 1.38, -hl * 0.04, -5.2, mats);
+
+    // Twin forward swept assault mandibles + Helix Magnetic Accelerator slot
+    const helixCore = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, L * 0.34, 10), mats.energyAccent);
+    helixCore.rotation.z = Math.PI / 2;
+    helixCore.position.set(hl * 0.68, 3.0, 0);
+    helixCore.userData.isNonDeck = true;
+    body.add(helixCore);
+    glows.push(helixCore);
+    for (const ax of [hl * 0.64, hl * 0.78, hl * 0.91]) {
+      const ring = addBox(body, 3.4, 2.4, hw * 0.46, ax, 3.0, 0, mats.turretMetal);
+      ring.userData.isNonDeck = true;
+    }
+
+    // Elevated forward Helix Railgun main barbette deck (supports forward turret at tx=46, tz=0)
+    addBox(body, L * 0.30, 3.6, hw * 0.58, hl * 0.52, 6.9, 0, mats.hullDark);
+    addBox(body, L * 0.24, 1.0, hw * 0.46, hl * 0.54, 8.8, 0, mats.accent);
+
+    for (const s of [-1, 1] as const) {
+      // Swept forward assault mandibles
+      addBox(body, L * 0.32, 5.8, hw * 0.28, hl * 0.68, 2.2, s * hw * 0.34, mats.hullDark);
+      addBox(body, L * 0.28, 1.4, hw * 0.20, hl * 0.66, 5.6, s * hw * 0.34, mats.accent);
+      const bladeTrim = addBox(body, L * 0.28, 0.55, 0.9, hl * 0.68, 6.45, s * hw * 0.44, mats.trim);
+      bladeTrim.userData.isNonDeck = true;
+
+      // Broadside heavy wing sponsons & turret gallery (supports mid-ship & stern PD turrets cleanly)
+      addBox(body, L * 0.60, 3.8, hw * 0.62, -hl * 0.12, 6.2, s * hw * 0.62, mats.hullDark);
+      addBox(body, L * 0.48, 1.2, hw * 0.44, -hl * 0.10, 8.1, s * hw * 0.60, mats.accent);
+      const wingTrim = addBox(body, L * 0.54, 0.55, 1.0, -hl * 0.12, 8.75, s * hw * 0.86, mats.trim);
+      wingTrim.userData.isNonDeck = true;
+
+      addRadiatorFin(body, -hl * 0.68, 6.2, s * hw * 0.78, L * 0.16, 5.4, mats);
+      addWindowStrip(body, -hl * 0.12, 1.3, s * hw * 0.96, L * 0.54, 9, mats, 0.7);
+      addBroadsideCasemates(body, -hl * 0.46, hl * 0.34, 1.4, hw * 0.94, 4, 1.12, mats);
+      addEngineNozzle(body, -hl, 0.4, s * hw * 0.58, 4.9, 9.8, mats, glows);
+      addEngineNozzle(body, -hl, 0.4, s * hw * 0.22, 4.5, 9.2, mats, glows);
+    }
+
+    // Stern armored citadel pedestal & Vanati holo-dome bridge (between aft PD turrets)
+    addBox(body, L * 0.22, 3.8, hw * 0.42, -hl * 0.58, 7.6, 0, mats.hullDark);
+    addVanatiDomeBridge(body, -hl * 0.58, 9.5, 0, 1.52, mats, glows);
+    addRadarDish(body, -hl * 0.74, 9.5, 0, 1.0, mats);
+    return;
+  }
+
+  if (id === 'zanshin_carrier') {
+    // Repurposed twin-spine hexagonal Vanati Support Carrier with central through-deck runway & starfighter catapult rails
     const baseHull = new THREE.Mesh(
       makeExtrudedSymHull(
         [
@@ -2853,22 +2927,23 @@ function buildGenericUnitSilhouette(unit: UnitDef, body: THREE.Group, mats: Fact
     for (const s of [-1, 1] as const) {
       addBox(body, L * 0.78, 3.2, hw * 0.56, -hl * 0.02, 6.2, s * hw * 0.56, mats.hullDark);
       addBox(body, L * 0.62, 1.1, hw * 0.36, hl * 0.04, 8.0, s * hw * 0.56, mats.accent);
-      addBox(body, L * 0.60, 0.5, 1.0, hl * 0.04, 8.6, s * hw * 0.74, mats.trim);
+      const rail = addBox(body, L * 0.60, 0.5, 1.0, hl * 0.04, 8.6, s * hw * 0.74, mats.trim);
+      rail.userData.isNonDeck = true;
+      // Catapult guide light strips along the center flight trench edge
+      const catStrip = addBox(body, L * 0.64, 0.45, 0.75, hl * 0.04, 6.62, s * hw * 0.19, mats.energyAccent);
+      catStrip.userData.isNonDeck = true;
+      glows.push(catStrip);
       addRadiatorFin(body, -hl * 0.62, 6.2, s * hw * 0.76, L * 0.18, 5.6, mats);
-      addWindowStrip(body, -hl * 0.08, 1.3, s * hw * 0.96, L * 0.56, 10, mats, 0.7);
-      addBroadsideCasemates(body, -hl * 0.44, hl * 0.42, 1.4, hw * 0.92, 5, 1.12, mats);
-      addEngineNozzle(body, -hl, 0.4, s * hw * 0.58, 4.8, 9.6, mats, glows);
-      addEngineNozzle(body, -hl, 0.4, s * hw * 0.22, 4.4, 9.2, mats, glows);
+      addWindowStrip(body, -hl * 0.08, 1.3, s * hw * 0.96, L * 0.56, 9, mats, 0.7);
+      addBroadsideCasemates(body, -hl * 0.44, hl * 0.40, 1.4, hw * 0.92, 4, 1.05, mats);
+      addEngineNozzle(body, -hl, 0.4, s * hw * 0.58, 4.6, 9.4, mats, glows);
+      addEngineNozzle(body, -hl, 0.4, s * hw * 0.22, 4.3, 9.0, mats, glows);
     }
+    // Central sunken armored carrier runway flight deck
     addBox(body, L * 0.76, 1.8, hw * 0.44, hl * 0.04, 5.6, 0, mats.deck);
-    const helixCore = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, L * 0.58, 12), mats.energyAccent);
-    helixCore.rotation.z = Math.PI / 2;
-    helixCore.position.set(hl * 0.14, 6.4, 0);
-    body.add(helixCore);
-    glows.push(helixCore);
-    for (const ax of [-hl * 0.20, hl * 0.14, hl * 0.48]) {
-      addBox(body, 6.4, 3.4, hw * 0.72, ax, 8.2, 0, mats.turretMetal);
-    }
+    // Forward launch gantry collar spanning across runway ahead of central turret
+    const gantry = addBox(body, 5.6, 2.8, hw * 0.68, hl * 0.50, 7.6, 0, mats.turretMetal);
+    gantry.userData.isNonDeck = true;
     addVanatiDomeBridge(body, -hl * 0.54, 7.6, 0, 1.48, mats, glows);
     return;
   }
@@ -3775,6 +3850,8 @@ function mergeShipAfterburners(
   ];
 }
 
+const shieldGeoTemplateCache = new Map<string, THREE.BufferGeometry>();
+
 export function buildShipModel(unitId: string, overrideFaction?: FactionId): BuiltShipModel {
   const unit = UNITS[unitId] ?? UNITS['mars'];
   const faction = overrideFaction ?? unit.faction;
@@ -4014,8 +4091,16 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
         addDecalPlate(body, idTex, eSize * 0.95, eSize * 0.48, -rl * 0.08, 7.66, rw * 0.24);
       } else if (unitId === 'zanshin') {
         for (const s of [-1, 1]) {
-          addDecalPlate(body, roleCrest, eSize * 0.82, eSize * 0.82, rl * 0.16, 8.62, s * rw * 0.28);
-          addDecalPlate(body, idTex, eSize * 0.92, eSize * 0.46, -rl * 0.10, 8.62, s * rw * 0.28);
+          addDecalPlate(body, roleCrest, eSize * 0.80, eSize * 0.80, rl * 0.14, 8.74, s * rw * 0.30);
+          addDecalPlate(body, idTex, eSize * 0.90, eSize * 0.45, -rl * 0.20, 8.74, s * rw * 0.30);
+          addSideDecalPlate(body, idTex, Math.min(15, rl * 0.16), 4.8, -rl * 0.08, 0.8, s * (rw * 0.49), s as 1 | -1);
+        }
+      } else if (unitId === 'zanshin_carrier') {
+        addDecalPlate(body, getCarrierRunwayTexture('vanati', '06'), rl * 0.34, rw * 0.18, rl * 0.16, 6.53, 0, 0, true);
+        addDecalPlate(body, getCarrierRunwayTexture('vanati', '06'), rl * 0.22, rw * 0.18, -rl * 0.13, 6.53, 0, 0, true);
+        for (const s of [-1, 1]) {
+          addDecalPlate(body, roleCrest, eSize * 0.80, eSize * 0.80, rl * 0.12, 8.60, s * rw * 0.28);
+          addDecalPlate(body, idTex, eSize * 0.90, eSize * 0.45, -rl * 0.12, 8.60, s * rw * 0.28);
         }
       } else if (unitId === 'yongsa') {
         addDecalPlate(body, roleCrest, eSize * 0.72, eSize * 0.72, rl * 0.16, 7.82, 0);
@@ -4210,73 +4295,37 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
 
   body.scale.setScalar(shipScale);
 
-  // Fit hexagonal Fresnel impact shield ellipsoid tightly around actual scaled hull & turret geometry (zero clipping!)
-  body.updateMatrixWorld(true);
-  const hullBounds = new THREE.Box3();
-  const solidMeshes: THREE.Mesh[] = [];
-  body.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    if (obj.userData?.isDecal || obj.userData?.isAfterburner || obj.userData?.isNavLight) return;
-    const mat = obj.material as THREE.Material & { transparent?: boolean; opacity?: number; depthWrite?: boolean };
-    if (mat?.blending === THREE.AdditiveBlending) return;
-    if (mat?.transparent && mat.opacity !== undefined && mat.opacity <= 0.4) return;
-    if (mat?.depthWrite === false) return;
-    const mb = new THREE.Box3().setFromObject(obj);
-    if (!Number.isFinite(mb.min.x)) return;
-    hullBounds.union(mb);
-    solidMeshes.push(obj);
-  });
+  let shieldGeo = shieldGeoTemplateCache.get(unitId)?.clone();
+  if (!shieldGeo) {
+    // Fit silhouette-hugging 3D hexagonal impact shield tightly around scaled hull & 360° turret sweeps (zero overlaps)
+    body.updateMatrixWorld(true);
+    const solidMeshes: THREE.Mesh[] = [];
+    body.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.userData?.isDecal || obj.userData?.isAfterburner || obj.userData?.isNavLight) return;
+      const mat = obj.material as THREE.Material & { transparent?: boolean; opacity?: number; depthWrite?: boolean };
+      if (mat?.blending === THREE.AdditiveBlending) return;
+      if (mat?.transparent && mat.opacity !== undefined && mat.opacity <= 0.4) return;
+      if (mat?.depthWrite === false) return;
+      solidMeshes.push(obj);
+    });
 
-  const shieldCenter = new THREE.Vector3();
-  const shieldHalf = new THREE.Vector3(unit.length * 0.55, unit.radius * 0.45, unit.width * 0.55);
-  if (!hullBounds.isEmpty()) {
-    hullBounds.getCenter(shieldCenter);
-    hullBounds.getSize(shieldHalf).multiplyScalar(0.5);
+    const builtShieldGeo = buildSilhouetteShieldGeometry(solidMeshes, {
+      turrets,
+      fallbackLength: unit.length,
+      fallbackWidth: unit.width,
+      fallbackHeight: unit.radius * 0.9,
+    });
+    shieldGeoTemplateCache.set(unitId, builtShieldGeo);
+    shieldGeo = builtShieldGeo.clone();
+    shieldGeo.userData.shieldMetrics = builtShieldGeo.userData.shieldMetrics;
   }
-  let rx = Math.max(4, shieldHalf.x * 1.12);
-  let ry = Math.max(3, shieldHalf.y * 1.18);
-  let rz = Math.max(4, shieldHalf.z * 1.12);
-
-  // Verify every solid mesh vertex (and corner) sits cleanly inside the ellipsoid; inflate uniformly only as needed
-  let maxNormSq = 0;
-  const v = new THREE.Vector3();
-  for (const m of solidMeshes) {
-    const pos = m.geometry.getAttribute('position');
-    if (!pos) continue;
-    const step = Math.max(1, Math.floor(pos.count / 96));
-    for (let i = 0; i < pos.count; i += step) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-      const nx = (v.x - shieldCenter.x) / rx;
-      const ny = (v.y - shieldCenter.y) / ry;
-      const nz = (v.z - shieldCenter.z) / rz;
-      const d = nx * nx + ny * ny + nz * nz;
-      if (d > maxNormSq) maxNormSq = d;
-    }
-    const mb = new THREE.Box3().setFromObject(m);
-    for (const cx of [mb.min.x, mb.max.x]) {
-      for (const cy of [mb.min.y, mb.max.y]) {
-        for (const cz of [mb.min.z, mb.max.z]) {
-          const nx = (cx - shieldCenter.x) / rx;
-          const ny = (cy - shieldCenter.y) / ry;
-          const nz = (cz - shieldCenter.z) / rz;
-          const d = nx * nx + ny * ny + nz * nz;
-          if (d > maxNormSq) maxNormSq = d;
-        }
-      }
-    }
-  }
-  if (maxNormSq > 0.92) {
-    const inflate = Math.sqrt(maxNormSq) * 1.06;
-    rx *= inflate;
-    ry *= inflate;
-    rz *= inflate;
-  }
-
-  const shieldGeo = new THREE.SphereGeometry(1, 28, 20);
   const shieldMat = createShieldShellMaterial(mats.shieldColor);
+  const metrics = shieldGeo.userData.shieldMetrics as SilhouetteShieldMetrics | undefined;
+  if (metrics && shieldMat.uniforms?.uHitRadius) {
+    shieldMat.uniforms.uHitRadius.value = metrics.hitRadius;
+  }
   const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
-  shieldMesh.position.copy(shieldCenter);
-  shieldMesh.scale.set(rx, ry, rz);
   shieldMesh.visible = false;
   root.add(shieldMesh);
 

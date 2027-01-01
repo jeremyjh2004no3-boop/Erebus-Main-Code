@@ -1,4 +1,4 @@
-// Pure 2D naval movement, collision avoidance, formations, fire arcs, and Crossing-the-T geometry.
+// Pure 2D naval movement, collision avoidance, formations, and turret fire-arc geometry.
 // Decoupled from Three.js and campaign state so it can be unit-tested directly with node:test.
 
 import type { FactionId, FormationParams, FormationType } from '../data/types';
@@ -7,7 +7,7 @@ export type { FormationType, FormationParams };
 
 export type ArcZone = 'bow' | 'port' | 'starboard' | 'stern';
 
-export type WeaponArcType = 'spinal' | 'broadside' | 'turret_360' | 'dorsal' | 'aft';
+export type WeaponArcType = 'spinal' | 'turret_360' | 'dorsal' | 'aft';
 
 export interface MovementBody {
   id: string;
@@ -316,11 +316,8 @@ export function computeFormationSlots(
   const slots: FleetSlot[] = [];
 
   if (formation === 'line_of_battle') {
-    // Broadside naval line: ships deployed abreast (perpendicular to heading? No, in naval
-    // Line of Battle facing the target, ships stand abeam along the flank line perpendicular to
-    // the advance so ALL broadsides clear forward—or in classic column perpendicular to threat.
-    // We place heavy ships center, lighter ships extending both flanks along a wide line,
-    // second row behind if > 7 ships.
+    // Naval line abreast: heavy ships anchor center with lighter escorts extending both flanks
+    // along a wide firing line, second row behind if > 7 ships.
     const maxPerRow = 7;
     const rows: typeof sorted[] = [];
     for (let i = 0; i < sorted.length; i += maxPerRow) {
@@ -936,8 +933,6 @@ export function canFireInArc(
   switch (arcType) {
     case 'spinal':
       return deg <= 28; // Narrow forward spinal cannon cone
-    case 'broadside':
-      return deg >= 35 && deg <= 145; // Port & starboard broadside arcs (dead zones bow & stern)
     case 'dorsal':
       return deg <= 152; // Turret blind spot directly behind engines (28 deg aft cone)
     case 'aft':
@@ -954,35 +949,6 @@ export function canFireInArc(
 export function isRearEngineHit(defenderHeading: number, attackerX: number, attackerY: number, defenderX: number, defenderY: number): boolean {
   const incomingAngle = Math.atan2(attackerY - defenderY, attackerX - defenderX);
   return getArcZone(defenderHeading, incomingAngle) === 'stern';
-}
-
-/**
- * Detects "Crossing the T": evaluates whether `ship`'s broadside faces an enemy line
- * while the enemy is oriented bow-on/stern-on toward `ship`.
- * Returns bonus multiplier (>1 when ship crosses enemy T, <1 when enemy crosses ship's T).
- */
-export function evaluateCrossingTheT(
-  attackerX: number, attackerY: number, attackerHeading: number,
-  targetX: number, targetY: number, targetHeading: number,
-): { crossing: boolean; crossed: boolean; damageMultiplier: number } {
-  const toTarget = Math.atan2(targetY - attackerY, targetX - attackerX);
-  const toAttacker = Math.atan2(attackerY - targetY, attackerX - targetX);
-
-  const atkZone = getArcZone(attackerHeading, toTarget);
-  const tgtZone = getArcZone(targetHeading, toAttacker);
-
-  const atkBroadside = atkZone === 'port' || atkZone === 'starboard';
-  const tgtEndOn = tgtZone === 'bow' || tgtZone === 'stern';
-  const tgtBroadside = tgtZone === 'port' || tgtZone === 'starboard';
-  const atkEndOn = atkZone === 'bow' || atkZone === 'stern';
-
-  if (atkBroadside && tgtEndOn) {
-    return { crossing: true, crossed: false, damageMultiplier: tgtZone === 'stern' ? 1.55 : 1.32 };
-  }
-  if (atkEndOn && tgtBroadside) {
-    return { crossing: false, crossed: true, damageMultiplier: 0.78 };
-  }
-  return { crossing: false, crossed: false, damageMultiplier: 1.0 };
 }
 
 export interface StarfighterStrafeGoal {

@@ -450,7 +450,7 @@ function buildSwarmHiveCarrier(
 }
 
 /**
- * 5. FLUX LEVIATHAN (flux_leviathan)
+ * 5. FLUX LEVIATHAN FLAGSHIP (flux_leviathan)
  * Angled Catamaran Titan: wide beveled forward catamaran prongs framing a glowing
  * emerald flux core + swept broadside delta wings + tall tiered dreadnought bridge.
  */
@@ -476,23 +476,100 @@ function buildFluxLeviathan(
         [-hl * 0.98, hw * 0.56],
         [-hl * 0.98, 0],
       ],
-      11.8,
-      1.5,
-      1.3,
+      12.8,
+      1.6,
+      1.4,
     ),
     m.hull,
   );
   body.add(mainHull);
 
-  // Glowing emerald flux core nestled prominently inside open forward catamaran crotch (+36, 0)
-  box(body, L * 0.20, 4.6, hw * 0.40, hl * 0.30, -0.4, 0, m.deck);
-  const fluxCore = new THREE.Mesh(new THREE.OctahedronGeometry(7.2, 1), m.energyAccent);
-  fluxCore.position.set(hl * 0.42, 2.8, 0);
+  // Layered armored dorsal carapace breaking up the central green deck completely
+  const upperDeck = new THREE.Mesh(
+    kit.makeExtrudedSymHull(
+      [
+        [hl * 0.24, hw * 0.34],
+        [hl * 0.02, hw * 0.72],
+        [-hl * 0.62, hw * 0.74],
+        [-hl * 0.84, hw * 0.42],
+        [-hl * 0.84, 0],
+      ],
+      2.6,
+      0.55,
+      0.45,
+    ),
+    m.hullDark,
+  );
+  upperDeck.position.y = 6.2;
+  body.add(upperDeck);
+
+  // === HERO CENTERPIECE: CAGED MULTI-RING FLUX CORE CONTAINMENT CHAMBER ===
+  const coreX = hl * 0.44;
+  box(body, L * 0.24, 5.2, hw * 0.52, hl * 0.34, -0.6, 0, m.deck);
+  // Heavy octagonal dark-armor containment collar around the glowing core
+  armoredDrum(body, coreX, 0.2, 0, 12.8, 5.8, 8, m, glows);
+  // Glowing multi-layered emerald Flux Core (outer crystal + inner hot heart)
+  const fluxCore = new THREE.Mesh(new THREE.OctahedronGeometry(8.2, 1), m.energyAccent);
+  fluxCore.position.set(coreX, 3.8, 0);
   body.add(fluxCore);
   glows.push(fluxCore);
-  ringXZ(body, 9.0, 1.25, hl * 0.42, 2.8, 0, m.trim, 24);
+  // Three intersecting thickened armored & glowing flux containment rings!
+  ringXZ(body, 11.4, 1.75, coreX, 3.8, 0, m.trim, 28);
+  const ringGlowH = ringXZ(body, 10.6, 1.1, coreX, 6.4, 0, m.energyAccent, 28);
+  glows.push(ringGlowH);
+  ringYZ(body, 10.6, 1.25, coreX, 3.8, 0, m.turretMetal, 24);
+  // 4 diagonal armored containment claws gripping the glowing Flux Core
+  for (let i = 0; i < 4; i++) {
+    const ang = (i * Math.PI) / 2 + Math.PI / 4;
+    const claw = box(
+      body,
+      8.8,
+      2.6,
+      3.4,
+      coreX + Math.cos(ang) * 9.8,
+      6.4,
+      Math.sin(ang) * 9.8,
+      m.turretMetal,
+    );
+    claw.rotation.y = -ang;
+    claw.rotation.z = 0.28;
+    const clawGlow = box(
+      body,
+      3.4,
+      0.9,
+      2.2,
+      coreX + Math.cos(ang) * 8.0,
+      7.9,
+      Math.sin(ang) * 8.0,
+      m.energyAccent,
+    );
+    clawGlow.rotation.y = -ang;
+    glows.push(clawGlow);
+  }
+  // Cross-arch bridge tying both catamaran prongs firmly over the rear edge of the Flux Core
+  box(body, 8.2, 3.4, hw * 0.90, hl * 0.25, 7.8, 0, m.hullDark);
+  box(body, 4.6, 1.0, hw * 0.84, hl * 0.25, 9.8, 0, m.trim);
+
+  // Heavy layered mid-hull reactor spine trench & transverse bulkhead ribs (eliminating flat dorsal slab)
+  box(body, L * 0.34, 2.2, 11.4, hl * 0.02, 7.4, 0, m.hullDark);
+  const spineCore = box(body, L * 0.31, 1.3, 4.2, hl * 0.02, 8.4, 0, m.energyAccent);
+  glows.push(spineCore);
+  for (const bx of [hl * 0.16, hl * 0.03, -hl * 0.10]) {
+    box(body, 4.4, 3.0, 22.0, bx, 8.1, 0, m.hullDark);
+    box(body, 2.0, 0.9, 23.0, bx, 9.8, 0, m.trim);
+  }
 
   for (const s of [-1, 1] as const) {
+    // Raised armored conduit rails & slotted flank reactor louvers filling the wide mid-hull deck
+    box(body, L * 0.28, 2.4, 5.2, hl * 0.02, 7.6, s * 10.6, m.turretMetal);
+    box(body, L * 0.24, 0.8, 1.8, hl * 0.02, 9.0, s * 10.6, m.trim);
+    const midSlit = box(body, L * 0.22, 1.1, 2.4, hl * 0.01, 7.6, s * 18.2, m.energyAccent);
+    glows.push(midSlit);
+    box(body, L * 0.24, 1.6, 4.6, hl * 0.01, 7.1, s * 18.2, m.hullDark);
+    for (const lx of [hl * 0.09, hl * 0.01, -hl * 0.07]) {
+      box(body, 2.0, 1.8, 5.2, lx, 8.0, s * 18.2, m.turretMetal);
+    }
+
     // Wide beveled forward catamaran prongs extending to +hl*0.99
     sidePlate(
       body,
@@ -504,8 +581,8 @@ function buildFluxLeviathan(
         [hl * 0.06, hw * 0.28],
       ],
       s,
-      9.2,
-      1.2,
+      9.8,
+      1.3,
       0.2,
       m.hull,
     );
@@ -513,23 +590,39 @@ function buildFluxLeviathan(
       body,
       kit,
       [
-        [hl * 0.84, hw * 0.32],
-        [hl * 0.84, hw * 0.52],
-        [hl * 0.16, hw * 0.58],
-        [hl * 0.16, hw * 0.32],
+        [hl * 0.88, hw * 0.31],
+        [hl * 0.88, hw * 0.54],
+        [hl * 0.16, hw * 0.60],
+        [hl * 0.16, hw * 0.31],
       ],
       s,
-      2.4,
-      0.4,
-      5.2,
+      2.6,
+      0.42,
+      5.4,
       m.hullDark,
     );
-    // Glowing inner flux accelerator conduits along inner prong walls
-    const prongConduit = box(body, L * 0.38, 1.8, 1.4, hl * 0.62, 1.8, s * hw * 0.27, m.energyAccent);
-    glows.push(prongConduit);
-    box(body, L * 0.34, 0.65, 1.0, hl * 0.58, 6.4, s * hw * 0.42, m.trim);
+    // Heavy transverse armor ribs wrapping over each forward catamaran jaw
+    for (const rx of [hl * 0.28, hl * 0.50, hl * 0.72, hl * 0.90]) {
+      box(body, 4.8, 10.6, hw * 0.36, rx, 0.8, s * hw * 0.44, m.hullDark);
+      box(body, 2.8, 1.0, hw * 0.38, rx, 6.4, s * hw * 0.44, m.trim);
+    }
+    // Reinforced dark-steel prow emitter ram-cap on each jaw tip
+    box(body, 11.0, 10.8, hw * 0.28, hl * 0.98, 0.4, s * hw * 0.42, m.turretMetal);
+    const tipGlow = box(body, 3.2, 6.4, hw * 0.16, hl * 1.02, 0.6, s * hw * 0.34, m.energyAccent);
+    glows.push(tipGlow);
+    // Outer armored keel flank rib framing each forward jaw
+    box(body, L * 0.36, 4.8, 2.8, hl * 0.58, 1.2, s * hw * 0.62, m.hullDark);
 
-    // Swept broadside delta shoulder wings with green vents
+    // Armored clamp pincer reaching inward toward the glowing central Flux Core
+    const pincer = box(body, 12.0, 3.8, 6.4, coreX + 6.0, 3.2, s * hw * 0.24, m.turretMetal);
+    pincer.rotation.y = s * 0.38;
+
+    // Segmented glowing inner flux accelerator conduits along inner prong walls
+    const prongConduit = box(body, L * 0.42, 2.2, 1.8, hl * 0.64, 2.0, s * hw * 0.26, m.energyAccent);
+    glows.push(prongConduit);
+    box(body, L * 0.38, 0.85, 1.4, hl * 0.60, 6.9, s * hw * 0.42, m.trim);
+
+    // Swept broadside delta shoulder wings with armored skirts & louvered emerald radiator bezels
     sidePlate(
       body,
       kit,
@@ -540,28 +633,96 @@ function buildFluxLeviathan(
         [-hl * 0.70, hw * 0.52],
       ],
       s,
-      3.8,
-      0.55,
+      4.4,
+      0.6,
       5.6,
       m.accent,
     );
-    const wingVent = box(body, L * 0.16, 1.6, hw * 0.26, hl * 0.02, 4.4, s * hw * 0.82, m.energyAccent);
-    glows.push(wingVent);
-    kit.addWindowStrip(body, -hl * 0.36, 1.4, s * hw * 0.99, L * 0.36, 8, 0.75);
+    // Bolted outer wing armor bumper skirt
+    box(body, L * 0.38, 6.2, 4.6, -hl * 0.32, 1.8, s * hw * 0.98, m.hullDark);
+    for (const [vx, vz] of [[hl * 0.02, 0.80], [-hl * 0.18, 0.86], [-hl * 0.38, 0.82]] as const) {
+      // Heavy armored bezel frame + recessed glowing vent + 2 cross louver bars
+      box(body, 11.4, 1.7, 7.6, vx, 7.5, s * hw * vz, m.hullDark);
+      const wVent = box(body, 9.2, 1.35, 5.4, vx, 7.9, s * hw * vz, m.energyAccent);
+      glows.push(wVent);
+      box(body, 1.4, 1.7, 6.2, vx - 2.2, 8.2, s * hw * vz, m.turretMetal);
+      box(body, 1.4, 1.7, 6.2, vx + 2.2, 8.2, s * hw * vz, m.turretMetal);
+    }
+    // Heavy diagonal structural dorsal ribs spanning from bridge toward wings
+    const diagRib = box(body, 4.6, 2.4, hw * 0.48, -hl * 0.14, 8.2, s * hw * 0.48, m.hullDark);
+    diagRib.rotation.y = s * -0.45;
+    const aftRib = box(body, 4.2, 2.6, hw * 0.42, -hl * 0.54, 8.0, s * hw * 0.40, m.turretMetal);
+    aftRib.rotation.y = s * 0.35;
+    kit.addRadiatorFin(body, -hl * 0.62, 7.2, s * hw * 0.56, 26, 8.2);
+    kit.addWindowStrip(body, -hl * 0.36, 1.4, s * hw * 1.02, L * 0.36, 9, 0.82);
 
-    // Turret plinths at (6, ±26) on swept wings and (-38, ±22) on aft flanks
-    addTurretPlinth(body, 6, 7.6, s * 26, 4.0, 2.2, m);
-    addTurretPlinth(body, -38, 6.4, s * 22, 3.2, 1.8, m);
+    // === BROADSIDE FLANK ARMOR BELTS (eliminating dark flat side wall) ===
+    box(body, L * 0.38, 2.2, 3.2, -hl * 0.32, -3.4, s * hw * 0.99, m.trim);
+    const sideFluxTrench = box(body, L * 0.34, 1.8, 1.8, -hl * 0.32, 0.2, s * hw * 1.01, m.energyAccent);
+    glows.push(sideFluxTrench);
+    for (const bx of [-hl * 0.54, -hl * 0.32, -hl * 0.10]) {
+      box(body, 4.4, 11.4, 3.8, bx, 0.0, s * hw * 0.98, m.turretMetal);
+    }
+    // Forward prong broadside armor ribs & glowing emerald side slit
+    const prongSideGlow = box(body, L * 0.34, 1.8, 1.6, hl * 0.58, 0.6, s * hw * 0.66, m.energyAccent);
+    glows.push(prongSideGlow);
+    box(body, L * 0.36, 2.0, 2.8, hl * 0.58, -3.2, s * hw * 0.64, m.trim);
 
-    kit.addEngine(body, -hl * 0.98, 1.4, s * hw * 0.44, 4.2, 9.2);
-    kit.addEngine(body, -hl * 0.98, -1.6, s * hw * 0.22, 3.6, 8.2);
+    // === VENTRAL UNDERSIDE: Wing Delta Ribs, Louvered Heat-Sinks & Under-Prong Keel ===
+    box(body, L * 0.36, 3.4, 6.2, hl * 0.58, -5.8, s * hw * 0.42, m.hullDark);
+    const vProngGlow = box(body, L * 0.38, 1.4, 2.0, hl * 0.62, -6.2, s * hw * 0.28, m.energyAccent);
+    glows.push(vProngGlow);
+    for (const rx of [hl * 0.30, hl * 0.52, hl * 0.74, hl * 0.90]) {
+      box(body, 4.2, 3.2, hw * 0.36, rx, -6.2, s * hw * 0.42, m.turretMetal);
+    }
+    // Sweeping transverse belly ribs & armored emerald wing heat-sink bays
+    for (const [vx, vz] of [[hl * 0.02, 0.68], [-hl * 0.22, 0.74], [-hl * 0.48, 0.68]] as const) {
+      box(body, 11.6, 2.2, 11.0, vx, -6.8, s * hw * vz, m.hullDark);
+      const vWingVent = box(body, 9.0, 1.4, 7.6, vx, -7.8, s * hw * vz, m.energyAccent);
+      glows.push(vWingVent);
+      box(body, 1.8, 1.8, 8.6, vx, -8.3, s * hw * vz, m.turretMetal);
+    }
+    const vWingRib = box(body, 5.2, 3.4, hw * 0.86, -hl * 0.24, -6.8, s * hw * 0.44, m.hullDark);
+    vWingRib.rotation.y = s * -0.22;
+
+    // Turret plinths matching upgraded Flux Leviathan wing, prong, and aft batteries
+    addTurretPlinth(body, 52, 6.6, s * 22, 4.6, 2.4, m);
+    addTurretPlinth(body, 6, 7.6, s * 30, 4.8, 2.4, m);
+    addTurretPlinth(body, -22, 7.6, s * 34, 4.6, 2.2, m);
+    addTurretPlinth(body, -46, 6.4, s * 26, 3.8, 2.0, m);
+
+    // Flanking armored reactor pylons next to the main bridge
+    box(body, 18, 12.6, 5.4, -hl * 0.44, 11.4, s * hw * 0.24, m.hullDark);
+    const pylonGlow = box(body, 12, 1.4, 5.8, -hl * 0.44, 14.2, s * hw * 0.24, m.energyAccent);
+    glows.push(pylonGlow);
+
+    kit.addEngine(body, -hl * 0.98, 1.6, s * hw * 0.46, 4.6, 10.2);
+    kit.addEngine(body, -hl * 0.98, -1.8, s * hw * 0.22, 3.8, 8.8);
   }
+  // === VENTRAL HERO CENTERPIECE: Downward Flux Containment Core & Deep Armored Keel Spine ===
+  armoredDrum(body, coreX, -5.8, 0, 12.2, 5.2, 8, m, glows);
+  const vFluxCore = new THREE.Mesh(new THREE.OctahedronGeometry(6.8, 1), m.energyAccent);
+  vFluxCore.scale.set(1.0, 0.58, 1.0);
+  vFluxCore.position.set(coreX, -8.2, 0);
+  body.add(vFluxCore);
+  glows.push(vFluxCore);
+  ringXZ(body, 10.6, 1.45, coreX, -8.0, 0, m.trim, 24);
+  // Deep stepped ventral armored spine & twin plasma conduits running aft to engines
+  box(body, L * 0.62, 4.4, hw * 0.34, -hl * 0.22, -6.8, 0, m.hullDark);
+  const vSpineCore = box(body, L * 0.56, 1.6, 4.8, -hl * 0.22, -9.2, 0, m.energyAccent);
+  glows.push(vSpineCore);
+  for (const bx of [hl * 0.14, -hl * 0.08, -hl * 0.32, -hl * 0.56, -hl * 0.78]) {
+    box(body, 5.2, 2.8, hw * 0.46, bx, -8.2, 0, m.turretMetal);
+  }
+  // Center heavy armored stern engine cowling & core drive
+  box(body, 18, 5.6, hw * 0.86, -hl * 0.92, 6.8, 0, m.hullDark);
+  kit.addEngine(body, -hl * 0.98, 0.6, 0, 5.4, 11.6);
 
   // Tall tiered central dreadnought bridge citadel
-  box(body, L * 0.42, 4.2, hw * 0.56, -hl * 0.34, 6.8, 0, m.hullDark);
-  cyberBridge(body, -hl * 0.36, 8.8, 0, 1.56, m, glows);
-  kit.addDecalPlate(body, kit.getFactionDecal('emblem'), 10.5, 10.5, -hl * 0.02, 6.15, 0);
-  kit.addDecalPlate(body, kit.getHullId('BB-13', 'FLUX LEVIATHAN'), 13.0, 5.4, hl * 0.52, 6.55, hw * 0.42);
+  box(body, L * 0.42, 4.6, hw * 0.56, -hl * 0.34, 7.2, 0, m.hullDark);
+  cyberBridge(body, -hl * 0.36, 9.4, 0, 1.66, m, glows);
+  kit.addDecalPlate(body, kit.getFactionDecal('emblem'), 11.2, 11.2, -hl * 0.02, 7.65, 0);
+  kit.addDecalPlate(body, kit.getHullId('BB-13', 'FLUX LEVIATHAN'), 13.5, 5.6, hl * 0.52, 6.85, hw * 0.42);
 }
 
 /**
@@ -689,7 +850,7 @@ function buildCitadelBehemoth(
 }
 
 /**
- * 7. NEXUS SOVEREIGN FLAGSHIP (nexus_sovereign)
+ * 7. NEXUS SOVEREIGN DREADNOUGHT (nexus_sovereign)
  * Crown-Ring Dreadnought: sweeping armored + emerald outer crown halo ring
  * encircling the central hexagonal spire, sharp bow mandibles framing a hyper-lance,
  * and wide swept outboard turret wing platforms.

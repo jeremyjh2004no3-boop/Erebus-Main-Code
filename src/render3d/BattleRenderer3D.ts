@@ -4,13 +4,14 @@ import type { FactionId } from '../data/types';
 import { FACTIONS } from '../data/factions';
 import { UNITS } from '../data/units';
 import { getProjectileVisualClass, WEAPONS } from '../data/weapons';
-import { BattleSimulation, WORLD_H, WORLD_W, type ShipEntity } from '../engine/simulation';
+import { BattleSimulation, WORLD_H, WORLD_W, type ShieldRipple, type ShipEntity } from '../engine/simulation';
 import { classifyKillCamTarget } from '../engine/rules';
 import { getAdmiralProfile } from '../engine/admirals';
 import { resolveUnitTacticalDecal } from '../data/shipClassDecals';
 import { drawCanvasTacticalDecal } from '../render/shipClassDecalCanvas';
 import { generateMoonTextureSet, generatePlanetTextureSet, type PlanetArchetype } from './proceduralTextures';
 import { buildShipModel, getMergedFighterGeometry, type BuiltShipModel } from './shipModels';
+import { intersectRayWithShieldGeometry } from './shieldSilhouette';
 import {
   getLodProfile,
   isMobileDevice,
@@ -313,8 +314,9 @@ export class BattleRenderer3D {
   private _frustumMat = new THREE.Matrix4();
   private _viewFrustum = new THREE.Frustum();
   private _cullSphere = new THREE.Sphere(new THREE.Vector3(), 120);
-  private _rippleMap = new Map<number, { intensity: number; angle: number }>();
-  private _ripplePool: Array<{ intensity: number; angle: number }> = [];
+  private _rippleMap = new Map<number, { count: number; items: Array<ShieldRipple | null>; intensities: Float32Array }>();
+  private _ripplePool: Array<{ count: number; items: Array<ShieldRipple | null>; intensities: Float32Array }> = [];
+  private _rippleLocalCache = new WeakMap<ShieldRipple, { x: number; y: number; z: number }>();
   private _aliveNonFighters = new Set<number>();
   private _fighterGroups = new Map<string, ShipEntity[]>();
   private _chargesScratch: Array<{ x: number; y: number; r: number; color: string }> = [];
@@ -1322,9 +1324,13 @@ export class BattleRenderer3D {
   }
 
   private syncTacticalTerrain(sim: BattleSimulation): void {
-    const key = sim.terrain
-      .map((f) => `${f.id}:${Math.round(f.x)},${Math.round(f.y)},${f.rocks?.length ?? 0}`)
-      .join('|');
+    const terrain = sim.terrain;
+    let h = terrain.length | 0;
+    for (let i = 0; i < terrain.length; i++) {
+      const f = terrain[i];
+      h = Math.imul(h ^ ((Math.round(f.x) << 1) ^ Math.round(f.y) ^ ((f.rocks?.length ?? 0) << 16)), 16777619) | 0;
+    }
+    const key = `${terrain.length}:${h}`;
     if (key === this.terrainKey) return;
     this.terrainKey = key;
 
@@ -1762,24 +1768,43 @@ export class BattleRenderer3D {
       this.updateCameraTransform(shakeX, shakeY);
     }
 
-    // Map strongest shield ripple intensity + hit direction angle by shipId (zero per-frame GC allocations)
+    // Collect up to 4 active localized shield hits per shipId (zero per-frame GC allocations)
     const rippleMap = this._rippleMap;
     for (const val of rippleMap.values()) {
+      val.count = 0;
       this._ripplePool.push(val);
     }
     rippleMap.clear();
     for (let i = 0; i < sim.ripples.length; i++) {
       const r = sim.ripples[i];
       const a = Math.max(0, r.life / Math.max(0.01, r.maxLife));
-      const cur = rippleMap.get(r.shipId);
-      if (!cur) {
-        const slot = this._ripplePool.length > 0 ? this._ripplePool.pop()! : { intensity: 0, angle: 0 };
-        slot.intensity = a;
-        slot.angle = r.angle;
+      let slot = rippleMap.get(r.shipId);
+      if (!slot) {
+        slot =
+          this._ripplePool.length > 0
+            ? this._ripplePool.pop()!
+            : { count: 0, items: [null, null, null, null], intensities: new Float32Array(4) };
+        slot.count = 1;
+        slot.items[0] = r;
+        slot.intensities[0] = a;
         rippleMap.set(r.shipId, slot);
-      } else if (a > cur.intensity) {
-        cur.intensity = a;
-        cur.angle = r.angle;
+      } else if (slot.count < 4) {
+        const idx = slot.count++;
+        slot.items[idx] = r;
+        slot.intensities[idx] = a;
+      } else {
+        let minIdx = 0;
+        let minVal = slot.intensities[0];
+        for (let k = 1; k < 4; k++) {
+          if (slot.intensities[k] < minVal) {
+            minVal = slot.intensities[k];
+            minIdx = k;
+          }
+        }
+        if (a > minVal) {
+          slot.items[minIdx] = r;
+          slot.intensities[minIdx] = a;
+        }
       }
     }
 
@@ -2167,20 +2192,97 @@ export class BattleRenderer3D {
         }
       }
 
-      // Non-spinning directional hexagonal Fresnel shield ripple flash on hit (distance-LOD culled)
-      const rip = rippleMap.get(s.id);
-      if (rip && rip.intensity > 0.01 && s.maxShield > 0 && s.shield > 0 && distToCam <= lod.shieldRippleDist) {
+      // Non-spinning localized hexagonal Fresnel shield impact flashes on silhouette shell (distance-LOD culled)
+      const ripSlot = rippleMap.get(s.id);
+      if (ripSlot && ripSlot.count > 0 && s.maxShield > 0 && s.shield > 0 && distToCam <= lod.shieldRippleDist) {
         entry.model.shieldMesh.visible = true;
-        entry.model.shieldMesh.rotation.set(0, 0, 0);
+        entry.model.shieldMesh.rotation.set(rollRot, 0, pitchRot);
         const sm = entry.model.shieldMesh.material as THREE.ShaderMaterial;
-        if (sm.uniforms) {
-          // Asymmetric ease-out decay: sharp initial impact flash, smooth fade out
-          const eased = Math.pow(rip.intensity, 0.72);
-          sm.uniforms.uIntensity.value = eased;
+        const shieldGeo = entry.model.shieldMesh.geometry;
+        if (sm.uniforms && shieldGeo) {
+          if (!shieldGeo.boundingBox) shieldGeo.computeBoundingBox();
+          const bb = shieldGeo.boundingBox!;
+          const bcx = (bb.min.x + bb.max.x) * 0.5;
+          const bcy = (bb.min.y + bb.max.y) * 0.5;
+          const bcz = (bb.min.z + bb.max.z) * 0.5;
+          const bhx = Math.max(1, (bb.max.x - bb.min.x) * 0.5);
+          const bhy = Math.max(1, (bb.max.y - bb.min.y) * 0.5);
+          const bhz = Math.max(1, (bb.max.z - bb.min.z) * 0.5);
+          const maxRayDist = Math.hypot(bhx, bhy, bhz) * 1.8;
+          const cosA = Math.cos(s.angle);
+          const sinA = Math.sin(s.angle);
+          const tierScale = Math.max(1, s.commandTierScale ?? 1);
+
+          const uHits = sm.uniforms.uHits.value as THREE.Vector4[];
+          const uAges = sm.uniforms.uHitAges.value as THREE.Vector4;
+          let peakIntensity = 0;
+
+          for (let hi = 0; hi < 4; hi++) {
+            if (hi < ripSlot.count && ripSlot.items[hi]) {
+              const r = ripSlot.items[hi]!;
+              let cached = this._rippleLocalCache.get(r);
+              if (!cached) {
+                const targetY = bcy + (r.vertJitter ?? 0) * bhy * 0.7;
+                let hitOk = false;
+                if (r.hitX !== undefined && r.hitY !== undefined) {
+                  const rxW = (r.hitX - s.x) / tierScale;
+                  const rzW = (r.hitY - s.y) / tierScale;
+                  const lx = rxW * cosA + rzW * sinA;
+                  const lz = -rxW * sinA + rzW * cosA;
+                  let ldx = 0;
+                  let ldz = 0;
+                  if (r.dirX !== undefined && r.dirY !== undefined && Math.hypot(r.dirX, r.dirY) > 1e-4) {
+                    ldx = r.dirX * cosA + r.dirY * sinA;
+                    ldz = -r.dirX * sinA + r.dirY * cosA;
+                  } else {
+                    ldx = bcx - lx;
+                    ldz = bcz - lz;
+                  }
+                  const dLen = Math.hypot(ldx, ldz);
+                  if (dLen > 1e-4) {
+                    const ndx = ldx / dLen;
+                    const ndz = ldz / dLen;
+                    const ox = lx - ndx * maxRayDist;
+                    const oz = lz - ndz * maxRayDist;
+                    hitOk = intersectRayWithShieldGeometry(ox, targetY, oz, ndx, 0, ndz, shieldGeo, this.tmpVec);
+                    if (!hitOk) {
+                      const tx = Math.max(bb.min.x + bhx * 0.25, Math.min(bb.max.x - bhx * 0.25, lx));
+                      const tz = Math.max(bb.min.z + bhz * 0.25, Math.min(bb.max.z - bhz * 0.25, lz));
+                      hitOk = intersectRayWithShieldGeometry(ox, targetY, oz, tx - ox, 0, tz - oz, shieldGeo, this.tmpVec);
+                    }
+                  }
+                }
+                if (!hitOk) {
+                  const localAngle = r.angle - s.angle;
+                  const dxOut = Math.cos(localAngle);
+                  const dzOut = Math.sin(localAngle);
+                  const ox = bcx + dxOut * maxRayDist;
+                  const oz = bcz + dzOut * maxRayDist;
+                  hitOk = intersectRayWithShieldGeometry(ox, targetY, oz, -dxOut, 0, -dzOut, shieldGeo, this.tmpVec);
+                }
+                if (!hitOk) {
+                  const localAngle = r.angle - s.angle;
+                  this.tmpVec.set(bcx + Math.cos(localAngle) * bhx * 0.9, targetY, bcz + Math.sin(localAngle) * bhz * 0.9);
+                }
+                cached = { x: this.tmpVec.x, y: this.tmpVec.y, z: this.tmpVec.z };
+                this._rippleLocalCache.set(r, cached);
+              }
+
+              const frac = Math.max(0, Math.min(1, ripSlot.intensities[hi]));
+              const eased = Math.pow(frac, 0.72);
+              const age = 1 - frac;
+              if (eased > peakIntensity) peakIntensity = eased;
+              uHits[hi].set(cached.x, cached.y, cached.z, eased);
+              if (hi === 0) uAges.x = age;
+              else if (hi === 1) uAges.y = age;
+              else if (hi === 2) uAges.z = age;
+              else uAges.w = age;
+            } else {
+              uHits[hi].set(0, 0, 0, 0);
+            }
+          }
+          sm.uniforms.uIntensity.value = peakIntensity;
           sm.uniforms.uTime.value = t;
-          const localAngle = rip.angle - s.angle;
-          sm.uniforms.uHitDir.value.set(Math.cos(localAngle), 0.14, Math.sin(localAngle));
-          sm.uniforms.uHasHitDir.value = 1.0;
         }
       } else {
         entry.model.shieldMesh.visible = false;
@@ -3148,13 +3250,11 @@ export class BattleRenderer3D {
       const def = UNITS[s.unitId];
       let maxRange = 0;
       let hasSpinal = false;
-      let hasBroadside = false;
       for (const hp of def.hardpoints) {
         const w = WEAPONS[hp.weaponId];
         if (!w) continue;
         if (w.range > maxRange) maxRange = w.range;
-        if (w.kind === 'supercannon' || hp.arc <= 90) hasSpinal = true;
-        if (Math.abs(hp.y) >= 10 && hp.arc <= 250) hasBroadside = true;
+        if (w.kind === 'supercannon' || (!hp.hasTurret && hp.arc <= 90)) hasSpinal = true;
       }
       if (maxRange > 0) {
         // Primary weapon range ring
@@ -3169,19 +3269,6 @@ export class BattleRenderer3D {
             s.x, s.y, maxRange,
             s.angle - 28 * deg, s.angle + 28 * deg,
             'rgba(251, 191, 36, 0.08)', 'rgba(251, 191, 36, 0.42)'
-          );
-        }
-        // Port & Starboard broadside fire arcs
-        if (hasBroadside || def.shipClass === 'capital' || def.shipClass === 'cruiser') {
-          drawGroundWedge(
-            s.x, s.y, maxRange * 0.85,
-            s.angle + 35 * deg, s.angle + 145 * deg,
-            'rgba(56, 189, 248, 0.065)', 'rgba(56, 189, 248, 0.28)'
-          );
-          drawGroundWedge(
-            s.x, s.y, maxRange * 0.85,
-            s.angle - 145 * deg, s.angle - 35 * deg,
-            'rgba(56, 189, 248, 0.065)', 'rgba(56, 189, 248, 0.28)'
           );
         }
         // Aft blind-spot / vulnerable rear engine wedge
@@ -3260,7 +3347,7 @@ export class BattleRenderer3D {
           : hbMode === 'selected'
           ? s.selected
           : s.selected || damaged || showAllBars;
-      if (!shouldShowBar && !s.markedTimer && !s.crossingTStatus && s.retreatTimer <= 0 && !s.delegatedAdmiralId) continue;
+      if (!shouldShowBar && !s.markedTimer && s.retreatTimer <= 0 && !s.delegatedAdmiralId) continue;
 
       this.tmpVec.set(s.x, def.shipClass === 'base' ? 92 : def.shipClass === 'capital' ? 54 : 34, s.y);
       this.tmpVec.project(this.camera);
@@ -3300,12 +3387,7 @@ export class BattleRenderer3D {
         ctx.stroke();
       }
       const labelY = by - decalSize - 5;
-      if (s.crossingTStatus === 'crossing' && s.faction === sim.playerFaction) {
-        ctx.fillStyle = '#4ade80';
-        ctx.font = 'bold 9px ui-monospace, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('CROSSING T', sx, labelY);
-      } else if (s.retreatTimer > 0) {
+      if (s.retreatTimer > 0) {
         ctx.fillStyle = '#c4b5fd';
         ctx.font = 'bold 9px ui-monospace, monospace';
         ctx.textAlign = 'center';

@@ -444,38 +444,73 @@ export function paintNewOrCommandShip(
     h.drawThrusters(
       ctx,
       [
-        [-L * 0.88, -W * 0.30, 4.0],
-        [-L * 0.90, W * 0.16, 4.2],
-        [-L * 0.84, W * 0.62, 3.2],
+        [-L * 0.90, -W * 0.44, 3.6],
+        [-L * 0.92, W * 0.12, 4.4],
+        [-L * 0.86, W * 0.56, 3.0],
       ],
       p.engine,
       p.hullDark,
     );
-    // Asymmetrical industrial slab barge hull
+    // Open midship lattice girder spine bridging split twin-barge hull
+    ctx.fillStyle = p.hullDark;
+    ctx.fillRect(0, -W * 0.24, L * 0.58, W * 0.48);
+    ctx.strokeStyle = p.trim;
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(0, -W * 0.24, L * 0.58, W * 0.48);
+    // Aft salvaged ore-barge hull
     ctx.beginPath();
-    ctx.moveTo(L * 0.94, -W * 0.36);
-    ctx.lineTo(L * 0.96, W * 0.18);
-    ctx.lineTo(L * 0.48, W * 0.44);
-    ctx.lineTo(L * 0.34, W * 0.82);
-    ctx.lineTo(-L * 0.82, W * 0.78);
-    ctx.lineTo(-L * 0.92, -W * 0.48);
-    ctx.lineTo(-L * 0.18, -W * 0.62);
-    ctx.lineTo(L * 0.42, -W * 0.46);
+    ctx.moveTo(-L * 0.02, W * 0.82);
+    ctx.lineTo(-L * 0.42, W * 0.92);
+    ctx.lineTo(-L * 0.90, W * 0.72);
+    ctx.lineTo(-L * 0.95, -W * 0.58);
+    ctx.lineTo(-L * 0.46, -W * 0.90);
+    ctx.lineTo(-L * 0.02, -W * 0.84);
     ctx.closePath();
     ctx.fillStyle = h.makeHullGrad(ctx, W, p);
     ctx.fill();
     h.applyMetallicShade(ctx, L, W, p);
-    h.strokeCrispEdge(ctx, p, 1.15);
-    drawHullStripe(ctx, L * 0.82, -W * 0.08, -L * 0.78, -W * 0.08, 3.2, p.trim, false);
-    drawHullStripe(ctx, L * 0.24, W * 0.60, -L * 0.72, W * 0.60, 2.2, p.accent, false);
-    drawFactionRoundel(ctx, L * 0.22, -W * 0.18, Math.min(6.4, W * 0.2), p, 'dronos', false);
-    drawHullStamp(ctx, 'SIG-01', -L * 0.42, -W * 0.18, W * 0.14, p.window);
-    // Offset signal mast & gantry housing
+    h.strokeCrispEdge(ctx, p, 1.1);
+    // Bow port barge + starboard weapon outrigger sponson
+    ctx.beginPath();
+    ctx.moveTo(L * 0.86, W * 0.16);
+    ctx.lineTo(L * 0.05, W * 0.22);
+    ctx.lineTo(L * 0.04, -W * 0.90);
+    ctx.lineTo(L * 0.68, -W * 0.82);
+    ctx.lineTo(L * 0.86, -W * 0.36);
+    ctx.closePath();
+    ctx.fillStyle = h.makeHullGrad(ctx, W, p);
+    ctx.fill();
+    h.strokeCrispEdge(ctx, p, 1.0);
+    // Starboard forward weapon outrigger & sensor boom
     ctx.fillStyle = p.hullDark;
-    ctx.fillRect(-L * 0.34, W * 0.14, L * 0.44, W * 0.34);
+    ctx.fillRect(L * 0.18, W * 0.34, L * 0.38, W * 0.52);
     ctx.strokeStyle = p.trim;
-    ctx.lineWidth = 1.1;
-    ctx.strokeRect(-L * 0.34, W * 0.14, L * 0.44, W * 0.34);
+    ctx.strokeRect(L * 0.18, W * 0.34, L * 0.38, W * 0.52);
+    // Prow hazard bulldozer ram
+    ctx.fillStyle = p.accent;
+    ctx.fillRect(L * 0.84, -W * 0.50, L * 0.11, W * 0.66);
+    // Bolted external coolant tank drums & hazard markings
+    ctx.fillStyle = p.trim;
+    ctx.fillRect(-L * 0.42, -W * 0.98, L * 0.34, W * 0.18);
+    ctx.fillStyle = p.accent;
+    ctx.fillRect(-L * 0.30, -W * 0.99, L * 0.07, W * 0.20);
+    drawHullStripe(ctx, -L * 0.12, -W * 0.12, -L * 0.78, -W * 0.12, 2.6, p.trim, false);
+    drawFactionRoundel(ctx, -L * 0.56, -W * 0.24, Math.min(6.0, W * 0.2), p, 'dronos', false);
+    drawHullStamp(ctx, 'SIG-01', L * 0.34, -W * 0.34, W * 0.13, p.window);
+    // Offset command cab & parabolic deep-space signal dish array
+    ctx.fillStyle = p.hullDark;
+    ctx.fillRect(-L * 0.28, -W * 0.66, L * 0.36, W * 0.44);
+    ctx.fillStyle = p.hullDark;
+    ctx.beginPath();
+    ctx.arc(-L * 0.12, W * 0.44, W * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-L * 0.12, W * 0.44, W * 0.12, 0, Math.PI * 2);
+    ctx.fillStyle = p.window;
+    ctx.fill();
     return true;
   }
 

@@ -509,8 +509,8 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       },
       {
         unitId: 'voran',
-        classification: 'Sovereign Flagship',
-        operationalNote: 'Ultimate Thanarite-armored centerpiece engineered to anchor sector-winning sieges.',
+        classification: 'Sovereign Siege Monster',
+        operationalNote: 'Monstrous horned dreadnought cradling the Extinction Siege Lance and unleashing seismic dread pulses across the frontline.',
         historicalRecord: 'Laid down in the sovereign drydocks of Foinix under House Xeraphen charter.',
       },
       {
@@ -985,8 +985,8 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       },
       {
         unitId: 'meridian',
-        classification: 'Apex Super-Dreadnought',
-        operationalNote: 'Pinnacle Directorate capital combining massive shields with overwhelming broadsides.',
+        classification: 'Battleship-Carrier Hybrid',
+        operationalNote: 'Pinnacle Directorate capital uniting the Meridian Prism Cannon super-accelerator with full fighter and bomber carrier bays.',
         historicalRecord: 'Constructed across three synchronized bays by Jungseol Shipyards.',
       },
       {
@@ -997,7 +997,7 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       },
       {
         unitId: 'defiler',
-        classification: 'Line Battleship',
+        classification: 'Heavy Line Battlecruiser',
         operationalNote: 'Fast, shielded anchor hull escorting Directorate carrier divisions.',
         historicalRecord: 'Proven across dozens of northern lane escort actions.',
       },
@@ -1253,8 +1253,8 @@ export const CODEX_FACTIONS: Record<FactionId, CodexFactionDossier> = {
       },
       {
         unitId: 'drn_30_monolith',
-        classification: 'Apex Siege Dreadnought',
-        operationalNote: 'Towering asymmetrical industrial hulk armed with the Monolith Slag Lance supercannon.',
+        classification: 'Self-Repairing Dreadnought',
+        operationalNote: 'Towering asymmetrical industrial hulk that continuously welds its own armor and hull in battle while charging the Monolith Slag Lance.',
         historicalRecord: 'Built directly over the stripped keel of three captured bulk ore haulers.',
       },
       {
