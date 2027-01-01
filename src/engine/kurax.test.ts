@@ -12,7 +12,7 @@ import { PORTRAITS } from '../data/portraits';
 import { SECTOR_BY_ID, SECTOR_SYSTEM_POSITIONS } from '../data/galaxy';
 import { TECH_TREE, STARTER_UNLOCKED_UNITS } from '../data/techTree';
 import { UNITS } from '../data/units';
-import { createInitialCampaign } from './campaign';
+import { createInitialCampaign, moveFleetToSector } from './campaign';
 import { getCommandShipUnitId } from './admirals';
 
 test('Kurax Horde is secret and gated behind Dev Mode', () => {
@@ -55,13 +55,21 @@ test('Kurax Horde has 50 named identities with zero serial codes in display name
   }
 });
 
-test('Kurax Rift wormhole sits on far edge connected directly to Erebus and Helios', () => {
+test('Kurax Rift wormhole sits on far edge connected exclusively to Helios with 2-minute transit', () => {
   const rift = SECTOR_BY_ID.kurax_wormhole;
   assert.ok(rift, 'kurax_wormhole sector missing');
   assert.equal(rift.isWormhole, true);
   assert.equal(rift.hiddenUnlessDevMode, true);
-  assert.ok(rift.neighbors.includes('erebus_core'), 'Kurax Rift must connect to erebus_core');
-  assert.ok(rift.neighbors.includes('helios_drift'), 'Kurax Rift must connect to helios_drift');
+  assert.deepEqual(rift.neighbors, ['helios_drift'], 'Kurax Rift must connect exclusively to helios_drift');
+  assert.equal(
+    SECTOR_BY_ID.erebus_core.neighbors.includes('kurax_wormhole'),
+    false,
+    'erebus_core must not connect directly to kurax_wormhole'
+  );
+  assert.ok(
+    SECTOR_BY_ID.helios_drift.neighbors.includes('kurax_wormhole'),
+    'helios_drift must link symmetrically back to kurax_wormhole'
+  );
 
   const pos = SECTOR_SYSTEM_POSITIONS.kurax_wormhole;
   assert.ok(pos, 'kurax_wormhole 3D position missing');
@@ -77,6 +85,15 @@ test('Kurax campaign spawns at Kurax Rift with base and fleet; non-Kurax campaig
   const kuraxFleets = kuraxCamp.fleets.filter((f) => f.faction === 'kurax');
   assert.ok(kuraxFleets.length >= 1, 'Kurax should start with at least 1 fleet');
   assert.equal(kuraxFleets[0].sectorId, 'kurax_wormhole');
+
+  const dispatchRes = moveFleetToSector(kuraxCamp, kuraxFleets[0].id, 'helios_drift');
+  assert.equal(dispatchRes, null, `Expected valid dispatch to helios_drift, got ${dispatchRes}`);
+  assert.equal(kuraxFleets[0].travelDuration, 120, 'Wormhole transit to Helios must take 2 minutes (120s) at 1x speed');
+
+  const badCamp = createInitialCampaign('kurax', 'normal');
+  const badFleet = badCamp.fleets.find((f) => f.faction === 'kurax')!;
+  const badDispatch = moveFleetToSector(badCamp, badFleet.id, 'erebus_core');
+  assert.notEqual(badDispatch, null, 'Kurax must not be able to jump straight to erebus_core');
 
   const thanaricCamp = createInitialCampaign('thanaric', 'normal');
   assert.equal(thanaricCamp.sectors.kurax_wormhole.owner, null);

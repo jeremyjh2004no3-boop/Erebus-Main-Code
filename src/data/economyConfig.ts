@@ -248,6 +248,8 @@ export const ECONOMY_CONFIG = {
   travelSecondsPerWorldUnit: 0.068,
   travelMinSeconds: 3.6,
   travelMaxSeconds: 16.5,
+  /** Long-haul extragalactic wormhole breach transit time (2 minutes at 1x speed). */
+  wormholeTravelSeconds: 120.0,
 
   /** Sector Trade Convoys & Hyperlane Blockades. */
   trade: {
@@ -395,5 +397,6 @@ export function getFactionLabelShort(faction: FactionId): string {
   if (faction === 'thanaric') return 'Thanaric';
   if (faction === 'xyntaria') return 'Xyntaria';
   if (faction === 'dronos') return 'Dronos';
+  if (faction === 'kurax') return 'Kurax';
   return 'Vanati';
 }

@@ -1602,7 +1602,9 @@ export function GalaxyView({
                               ? 'border-lime-400/80 bg-lime-950/75 text-lime-200'
                               : pf === 'dronos'
                                 ? 'border-yellow-400/80 bg-yellow-950/75 text-yellow-200'
-                                : 'border-teal-400/80 bg-teal-950/75 text-teal-200'
+                                : pf === 'kurax'
+                                  ? 'border-purple-400/80 bg-purple-950/75 text-purple-200'
+                                  : 'border-teal-400/80 bg-teal-950/75 text-teal-200'
                         }`}
                       >
                         AUTO AI

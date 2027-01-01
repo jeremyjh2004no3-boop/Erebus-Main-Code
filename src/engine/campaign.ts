@@ -1364,11 +1364,17 @@ export function moveFleetToSector(
   const blockaderFaction = blockadedLanes.get(laneKey);
   const isLaneBlockaded = Boolean(blockaderFaction && blockaderFaction !== dispatchFleet.faction);
   const slowMult = isLaneBlockaded ? ECONOMY_CONFIG.trade.blockadeTransitSlowMult : 1.0;
+  const crossesWormhole = Boolean(
+    SECTOR_BY_ID[dispatchFleet.sectorId]?.isWormhole || SECTOR_BY_ID[targetSectorId]?.isWormhole
+  );
+  const baseTravelSec = crossesWormhole
+    ? ECONOMY_CONFIG.wormholeTravelSeconds
+    : computeTravelDurationFromDistance(dist);
 
   dispatchFleet.originSectorId = dispatchFleet.sectorId;
   dispatchFleet.movingToSectorId = targetSectorId;
   dispatchFleet.travelProgress = 0;
-  dispatchFleet.travelDuration = Number((computeTravelDurationFromDistance(dist) * slowMult).toFixed(1));
+  dispatchFleet.travelDuration = Number((baseTravelSec * slowMult).toFixed(1));
   dispatchFleet.patrolMoonId = null;
   dispatchFleet.blockading = false;
 
