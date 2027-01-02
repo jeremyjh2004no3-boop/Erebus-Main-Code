@@ -3179,16 +3179,20 @@ export class BattleRenderer3D {
                 ? 'rgba(52, 211, 153, 0.88)'
                 : displayFaction === 'dronos'
                   ? 'rgba(251, 146, 60, 0.88)'
-                  : displayFaction
-                    ? 'rgba(248, 113, 113, 0.88)'
-                    : 'rgba(148, 163, 184, 0.55)';
+                  : displayFaction === 'kurax'
+                    ? 'rgba(192, 132, 252, 0.90)'
+                    : displayFaction
+                      ? 'rgba(248, 113, 113, 0.88)'
+                      : 'rgba(148, 163, 184, 0.55)';
         const fillColor = z.contested
           ? 'rgba(251, 191, 36, 0.14)'
           : isAlliedOwned || (!z.owner && isAlliedCapping)
             ? 'rgba(56, 189, 248, 0.13)'
-            : isHostileOwned || displayFaction
-              ? 'rgba(248, 113, 113, 0.13)'
-              : 'rgba(148, 163, 184, 0.06)';
+            : displayFaction === 'kurax'
+              ? 'rgba(147, 51, 234, 0.16)'
+              : isHostileOwned || displayFaction
+                ? 'rgba(248, 113, 113, 0.13)'
+                : 'rgba(148, 163, 184, 0.06)';
         drawGroundRing(z.x, z.y, z.radius, ringColor, z.contested ? [10, 6] : [14, 8]);
         drawGroundWedge(
           z.x,

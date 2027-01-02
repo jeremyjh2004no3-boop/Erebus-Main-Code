@@ -194,6 +194,7 @@ function factionTextClass(f: FactionId): string {
   if (f === 'thanaric') return 'text-amber-300';
   if (f === 'xyntaria') return 'text-emerald-300';
   if (f === 'dronos') return 'text-orange-400';
+  if (f === 'kurax') return 'text-purple-300';
   return 'text-sky-300';
 }
 
@@ -201,6 +202,7 @@ function factionBarClass(f: FactionId): string {
   if (f === 'thanaric') return 'bg-amber-400';
   if (f === 'xyntaria') return 'bg-emerald-400';
   if (f === 'dronos') return 'bg-orange-500';
+  if (f === 'kurax') return 'bg-purple-400';
   return 'bg-sky-400';
 }
 
@@ -285,7 +287,9 @@ export function BattleHUD({
         ? 'hud-scan-xyntaria'
         : playerFaction === 'dronos'
           ? 'hud-scan-dronos'
-          : 'hud-scan-vanati';
+          : playerFaction === 'kurax'
+            ? 'hud-scan-kurax'
+            : 'hud-scan-vanati';
   const commsAnim = useAnimatedPresence(commsEnabled ? commsMessage : null, 220);
   const killCamAnim = useAnimatedPresence(killCamActive && snap.killCam ? snap.killCam : null, 240);
   const admiral = getAdmiralProfile(snap.playerAdmiralId);
@@ -330,7 +334,9 @@ export function BattleHUD({
                   ? 'hud-scan-xyntaria'
                   : killCamAnim.rendered.faction === 'dronos'
                     ? 'hud-scan-dronos'
-                    : 'hud-scan-vanati'
+                    : killCamAnim.rendered.faction === 'kurax'
+                      ? 'hud-scan-kurax'
+                      : 'hud-scan-vanati'
             } ${killCamAnim.exiting ? 'anim-exit-bottom' : 'anim-enter-bottom'}`}
           >
             <div
@@ -341,7 +347,9 @@ export function BattleHUD({
                     ? 'bg-emerald-400'
                     : killCamAnim.rendered.faction === 'dronos'
                       ? 'bg-orange-400'
-                      : 'bg-sky-400'
+                      : killCamAnim.rendered.faction === 'kurax'
+                        ? 'bg-purple-400'
+                        : 'bg-sky-400'
               }`}
             />
             <div>
@@ -353,7 +361,9 @@ export function BattleHUD({
                       ? 'text-emerald-300'
                       : killCamAnim.rendered.faction === 'dronos'
                         ? 'text-orange-300'
-                        : 'text-sky-300'
+                        : killCamAnim.rendered.faction === 'kurax'
+                          ? 'text-purple-300'
+                          : 'text-sky-300'
                 }`}
               >
                 {killCamAnim.rendered.label}
@@ -381,7 +391,9 @@ export function BattleHUD({
                       ? 'bg-emerald-400'
                       : killCamAnim.rendered.faction === 'dronos'
                         ? 'bg-orange-400'
-                        : 'bg-sky-400'
+                        : killCamAnim.rendered.faction === 'kurax'
+                          ? 'bg-purple-400'
+                          : 'bg-sky-400'
                 }`}
                 style={{ width: `${Math.round(killCamAnim.rendered.progress * 100)}%` }}
               />
@@ -454,7 +466,9 @@ export function BattleHUD({
                       ? 'text-emerald-300 font-semibold'
                       : playerFaction === 'dronos'
                         ? 'text-orange-300 font-semibold'
-                        : 'text-sky-300 font-semibold'
+                        : playerFaction === 'kurax'
+                          ? 'text-purple-300 font-semibold'
+                          : 'text-sky-300 font-semibold'
                 }
               >
                 {snap.playerShipCount}
@@ -556,7 +570,9 @@ export function BattleHUD({
                             ? 'bg-emerald-400'
                             : entry.faction === 'dronos'
                               ? 'bg-orange-400'
-                              : 'bg-rose-400';
+                              : entry.faction === 'kurax'
+                                ? 'bg-purple-400'
+                                : 'bg-rose-400';
                       const scoreTextColor = entry.isPlayerSide
                         ? 'text-sky-200'
                         : entry.faction === 'thanaric'
@@ -565,7 +581,9 @@ export function BattleHUD({
                             ? 'text-emerald-300'
                             : entry.faction === 'dronos'
                               ? 'text-orange-300'
-                              : 'text-rose-300';
+                              : entry.faction === 'kurax'
+                                ? 'text-purple-300'
+                                : 'text-rose-300';
                       return (
                         <div
                           key={entry.key}
@@ -1615,7 +1633,9 @@ export function BattleHUD({
                           ? 'bg-emerald-400'
                           : playerFaction === 'dronos'
                             ? 'bg-orange-400'
-                            : 'bg-sky-400'
+                            : playerFaction === 'kurax'
+                              ? 'bg-purple-400'
+                              : 'bg-sky-400'
                     }
                   />
                 )}

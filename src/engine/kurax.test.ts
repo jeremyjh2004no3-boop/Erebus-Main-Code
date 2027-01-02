@@ -99,3 +99,35 @@ test('Kurax campaign spawns at Kurax Rift with base and fleet; non-Kurax campaig
   assert.equal(thanaricCamp.sectors.kurax_wormhole.owner, null);
   assert.equal(thanaricCamp.fleets.some((f) => f.faction === 'kurax'), false);
 });
+
+test('Kurax attack abilities (subsystem_disable, shield_disrupt, shield_project, supercannon) fire with violet VFX', async () => {
+  const { BattleSimulation } = await import('./simulation');
+  const { WEAPONS } = await import('../data/weapons');
+
+  const sim = new BattleSimulation({ playerFaction: 'kurax', enemyFaction: 'thanaric', difficulty: 'normal', isDemo: true });
+  sim.ships = [];
+  const gorMaw = sim.spawnShip('gor_maw', 'kurax', 0, 0, 0)!;
+  const thrax = sim.spawnShip('thrax', 'kurax', 0, 60, 0)!;
+  const vorOss = sim.spawnShip('vor_oss', 'kurax', 0, -60, 0)!;
+  const target = sim.spawnShip('mars', 'thanaric', 360, 0, Math.PI)!;
+  assert.ok(gorMaw && thrax && vorOss && target, 'All test ships must spawn');
+  vorOss.shield = vorOss.maxShield * 0.5;
+  gorMaw.shield = gorMaw.maxShield * 0.5;
+
+  // Trigger abilities via step
+  sim.step(0.05);
+  assert.ok(target.slowTimer > 0, 'Gor-Maw Abyssal Pull (subsystem_disable) should slow nearby target');
+  assert.ok(target.subsystemEngine < 100, 'Gor-Maw Abyssal Pull should disrupt enemy engine subsystem');
+  assert.ok(target.shield < target.maxShield, 'Thrax Harmonic Drain (shield_disrupt) should bleed enemy shields');
+  assert.ok(
+    sim.beams.some((b) => b.kind === 'shield_tether' && b.color === '#c084fc'),
+    'Vor-Oss Ossuary Harmonic Veil should emit a violet shield tether (#c084fc)',
+  );
+  assert.ok(
+    sim.rings.some((r) => r.color === '#a855f7'),
+    'Kurax gravity/drain abilities should emit violet rings (#a855f7)',
+  );
+  assert.equal(WEAPONS.kr_ossuary_prism.color, '#c084fc', 'Ossuary Rift Super-Maw weapon color must be violet');
+  assert.ok(thrax.id !== gorMaw.id);
+});
+

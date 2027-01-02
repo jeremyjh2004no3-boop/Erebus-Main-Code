@@ -170,8 +170,8 @@ export const COMMAND_SHIPS: Record<string, UnitDef> = {
     isCommandShip: true,
     hangars: [],
     hardpoints: [
-      { weaponId: 'admiral_pd_turret', x: 14, y: 12, arc: 240, hasTurret: true },
-      { weaponId: 'admiral_pd_turret', x: 10, y: -14, arc: 240, hasTurret: true },
+      { weaponId: 'admiral_pd_turret', x: 8, y: 8.5, arc: 240, hasTurret: true },
+      { weaponId: 'admiral_pd_turret', x: 6, y: -8.5, arc: 240, hasTurret: true },
       { weaponId: 'admiral_flare_gun', x: -18, y: 0, arc: 360, hasTurret: true },
     ],
     abilities: [

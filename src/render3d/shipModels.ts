@@ -32,6 +32,7 @@ import {
 } from './xyntariaExpansionEscorts';
 import { DRONOS_SHIP_BUILDERS, getDronosShipTurretDeckY } from './dronosShipModels';
 import { KURAX_SHIP_BUILDERS, getKuraxShipTurretDeckY } from './kuraxShipModels';
+import { buildKuraxTurretMesh } from './kuraxMaterials';
 import { COMMAND_SHIP_BUILDERS, getCommandShipTurretDeckY } from './commandShipModels';
 import { applyUniqueShipArchitecture } from './shipArchetypeDetail';
 
@@ -99,75 +100,76 @@ function getFactionMaterials(faction: FactionId): FactionMaterialPack {
   const isThanaric = faction === 'thanaric';
   const isXyntaria = faction === 'xyntaria';
   const isDronos = faction === 'dronos';
+  const isKurax = faction === 'kurax';
   const hull = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x626b78 : isXyntaria ? 0x26543a : isDronos ? 0x525a63 : 0xcad3de,
+    color: isThanaric ? 0x626b78 : isXyntaria ? 0x26543a : isDronos ? 0x525a63 : isKurax ? 0xbdb3a4 : 0xcad3de,
     map: hullMaps.albedoMap,
     bumpMap: hullMaps.bumpMap,
     bumpScale: isDronos ? 0.56 : 0.46,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: isThanaric ? 0.90 : isXyntaria ? 0.86 : isDronos ? 0.94 : 0.86,
-    metalness: isThanaric ? 0.48 : isXyntaria ? 0.34 : isDronos ? 0.56 : 0.28,
+    roughness: isThanaric ? 0.90 : isXyntaria ? 0.86 : isDronos ? 0.94 : isKurax ? 0.82 : 0.86,
+    metalness: isThanaric ? 0.48 : isXyntaria ? 0.34 : isDronos ? 0.56 : isKurax ? 0.12 : 0.28,
   });
   hull.userData.shared = true;
 
   const hullDark = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x2b313c : isXyntaria ? 0x162b20 : isDronos ? 0x272c33 : 0x3b4757,
+    color: isThanaric ? 0x2b313c : isXyntaria ? 0x162b20 : isDronos ? 0x272c33 : isKurax ? 0x3b3146 : 0x3b4757,
     map: hullMaps.albedoMap,
     bumpMap: hullMaps.bumpMap,
     bumpScale: isDronos ? 0.44 : 0.36,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: isDronos ? 0.92 : 0.88,
-    metalness: isDronos ? 0.62 : 0.52,
+    roughness: isDronos ? 0.92 : isKurax ? 0.72 : 0.88,
+    metalness: isDronos ? 0.62 : isKurax ? 0.2 : 0.52,
   });
   hullDark.userData.shared = true;
 
   const accent = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x992b24 : isXyntaria ? 0x166534 : isDronos ? 0xea6c24 : 0x244263,
+    color: isThanaric ? 0x992b24 : isXyntaria ? 0x166534 : isDronos ? 0xea6c24 : isKurax ? 0x7e22ce : 0x244263,
     bumpMap: hullMaps.bumpMap,
     bumpScale: 0.28,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: isDronos ? 0.78 : 0.82,
-    metalness: isDronos ? 0.24 : 0.32,
+    roughness: isDronos ? 0.78 : isKurax ? 0.58 : 0.82,
+    metalness: isDronos ? 0.24 : isKurax ? 0.14 : 0.32,
   });
   accent.userData.shared = true;
 
   const trim = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0xd4a84f : isXyntaria ? 0x34d399 : isDronos ? 0x7c858e : 0x72c2e8,
+    color: isThanaric ? 0xd4a84f : isXyntaria ? 0x34d399 : isDronos ? 0x7c858e : isKurax ? 0xc084fc : 0x72c2e8,
     bumpMap: hullMaps.bumpMap,
     bumpScale: 0.16,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: isDronos ? 0.76 : 0.62,
-    metalness: isThanaric ? 0.68 : isXyntaria ? 0.54 : isDronos ? 0.64 : 0.48,
-    emissive: isThanaric ? 0x2a1803 : isXyntaria ? 0x064e3b : isDronos ? 0x291103 : 0x082a3d,
-    emissiveIntensity: 0.18,
+    roughness: isDronos ? 0.76 : isKurax ? 0.5 : 0.62,
+    metalness: isThanaric ? 0.68 : isXyntaria ? 0.54 : isDronos ? 0.64 : isKurax ? 0.2 : 0.48,
+    emissive: isThanaric ? 0x2a1803 : isXyntaria ? 0x064e3b : isDronos ? 0x291103 : isKurax ? 0x3b0764 : 0x082a3d,
+    emissiveIntensity: isKurax ? 0.36 : 0.18,
   });
   trim.userData.shared = true;
 
   const deck = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x171b22 : isXyntaria ? 0x12221a : isDronos ? 0x1d2126 : 0x1c2531,
+    color: isThanaric ? 0x171b22 : isXyntaria ? 0x12221a : isDronos ? 0x1d2126 : isKurax ? 0x261f30 : 0x1c2531,
     bumpMap: hullMaps.bumpMap,
     bumpScale: 0.22,
     roughnessMap: hullMaps.roughnessMap,
     roughness: 0.96,
-    metalness: 0.18,
+    metalness: isKurax ? 0.1 : 0.18,
   });
   deck.userData.shared = true;
 
   // Selective HDR emissives (> 1.05 threshold triggers tight bloom strictly on glows, zero muddy fog)
   const windowGlow = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(isThanaric ? 0xf2be6e : isXyntaria ? 0x86efac : isDronos ? 0xff9a3c : 0x82d4f5).multiplyScalar(1.25),
+    color: new THREE.Color(isThanaric ? 0xf2be6e : isXyntaria ? 0x86efac : isDronos ? 0xff9a3c : isKurax ? 0xd8b4fe : 0x82d4f5).multiplyScalar(1.25),
     toneMapped: false,
   });
   windowGlow.userData.shared = true;
 
   const engineGlow = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(isThanaric ? 0xff822e : isXyntaria ? 0x4ade80 : isDronos ? 0xff7b1c : 0x3eb8ff).multiplyScalar(1.65),
+    color: new THREE.Color(isThanaric ? 0xff822e : isXyntaria ? 0x4ade80 : isDronos ? 0xff7b1c : isKurax ? 0xa855f7 : 0x3eb8ff).multiplyScalar(1.55),
     toneMapped: false,
   });
   engineGlow.userData.shared = true;
 
   const energyAccent = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(isThanaric ? 0xeb9834 : isXyntaria ? 0x34d399 : isDronos ? 0xfb923c : 0x3cb4eb).multiplyScalar(1.38),
+    color: new THREE.Color(isThanaric ? 0xeb9834 : isXyntaria ? 0x34d399 : isDronos ? 0xfb923c : isKurax ? 0xc084fc : 0x3cb4eb).multiplyScalar(1.38),
     toneMapped: false,
   });
   energyAccent.userData.shared = true;
@@ -178,26 +180,26 @@ function getFactionMaterials(faction: FactionId): FactionMaterialPack {
   });
   empGlow.userData.shared = true;
 
-  const shieldColor = isThanaric ? 0xf5a847 : isXyntaria ? 0x6ee7b7 : isDronos ? 0xf59e42 : 0x38bdf8;
+  const shieldColor = isThanaric ? 0xf5a847 : isXyntaria ? 0x6ee7b7 : isDronos ? 0xf59e42 : isKurax ? 0xc084fc : 0x38bdf8;
 
   const cockpit = new THREE.MeshPhysicalMaterial({
-    color: isThanaric ? 0x1d1614 : isXyntaria ? 0x0e2a1f : isDronos ? 0x21140d : 0x10273b,
+    color: isThanaric ? 0x1d1614 : isXyntaria ? 0x0e2a1f : isDronos ? 0x21140d : isKurax ? 0x2d1b3d : 0x10273b,
     roughness: 0.22,
     metalness: 0.28,
     clearcoat: 0.55,
     clearcoatRoughness: 0.24,
-    emissive: isThanaric ? 0x421a06 : isXyntaria ? 0x065f46 : isDronos ? 0x6e2b04 : 0x0a486b,
-    emissiveIntensity: 0.34,
+    emissive: isThanaric ? 0x421a06 : isXyntaria ? 0x065f46 : isDronos ? 0x6e2b04 : isKurax ? 0x6b21a8 : 0x0a486b,
+    emissiveIntensity: isKurax ? 0.52 : 0.34,
   });
   cockpit.userData.shared = true;
 
   const turretMetal = new THREE.MeshStandardMaterial({
-    color: isThanaric ? 0x4e5764 : isXyntaria ? 0x355e48 : isDronos ? 0x3d434a : 0x7a8a9c,
+    color: isThanaric ? 0x4e5764 : isXyntaria ? 0x355e48 : isDronos ? 0x3d434a : isKurax ? 0x6e6270 : 0x7a8a9c,
     bumpMap: hullMaps.bumpMap,
     bumpScale: 0.22,
     roughnessMap: hullMaps.roughnessMap,
-    roughness: isDronos ? 0.84 : 0.78,
-    metalness: isDronos ? 0.62 : 0.54,
+    roughness: isDronos ? 0.84 : isKurax ? 0.76 : 0.78,
+    metalness: isDronos ? 0.62 : isKurax ? 0.16 : 0.54,
   });
   turretMetal.userData.shared = true;
 
@@ -4037,7 +4039,10 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
       hp.weaponId.includes('railgun') ||
       hp.weaponId.includes('dual') ||
       hp.weaponId.includes('twin');
-    const rig = buildTurretMesh(tSize, weaponKind, twin, mats, weaponDef?.color);
+    const rig =
+      faction === 'kurax'
+        ? buildKuraxTurretMesh(tSize, weaponKind, twin, weaponDef?.color)
+        : buildTurretMesh(tSize, weaponKind, twin, mats, weaponDef?.color);
     const tx = hp.x / shipScale;
     const tz = hp.y / shipScale;
     const seatedY = sampleDeckY(tx, tz, tSize * 1.12, baseTurretY);
@@ -4054,7 +4059,7 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
 
   // Clean symmetric port/starboard navigation beacons & unique crisp class decals on non-hero warships
   if (!unit.isStarfighter) {
-    addHullNavLights(body, rawUnit, mats);
+    if (faction !== 'kurax') addHullNavLights(body, rawUnit, mats);
     const heroWithDecals =
       unitId === 'mars' ||
       unitId === 'imperator' ||
@@ -4158,15 +4163,18 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
   }
 
   // Add deterministic verticality, ventral keels/reactor bells, lateral pods, and diverse auxiliary engines
-  applyUniqueShipArchitecture(
-    rawUnit,
-    faction,
-    body,
-    mats,
-    engineGlows,
-    (parent, x, y, z, r, len) => addEngineNozzle(parent, x, y, z, r, len, mats, engineGlows),
-    turrets.map((t) => ({ x: t.pivot.position.x, z: t.pivot.position.z })),
-  );
+  // (Skip on Kurax Horde: their organic bone-and-chitin silhouettes must have zero industrial struts/bells)
+  if (faction !== 'kurax') {
+    applyUniqueShipArchitecture(
+      rawUnit,
+      faction,
+      body,
+      mats,
+      engineGlows,
+      (parent, x, y, z, r, len) => addEngineNozzle(parent, x, y, z, r, len, mats, engineGlows),
+      turrets.map((t) => ({ x: t.pivot.position.x, z: t.pivot.position.z })),
+    );
+  }
 
   // Apply uniform imposing scale factor (2.9x capitals, 2.0x escorts, 1.0x starfighters)
   body.scale.setScalar(shipScale);
@@ -4233,7 +4241,8 @@ export function buildShipModel(unitId: string, overrideFaction?: FactionId): Bui
   );
 
   // 5. Collapse all engine glow throats into 1 single mesh per ship (skip per-core local scale shift)
-  if (engineGlows.length > 1) {
+  //    (Skip on Kurax: their glows include textured swirling vortices, veined spore sacs, and gor_eth amber vents)
+  if (faction !== 'kurax' && engineGlows.length > 1) {
     const mergedGlow = mergeVertexColoredMeshesInGroup(
       body,
       new Set<THREE.Object3D>(),
@@ -4371,7 +4380,11 @@ export function getMergedFighterGeometry(unitId: string): {
       }
     }
     // Bake subtle per-part vertex color so single instanced draw call preserves wing/cockpit/engine contrast!
-    const matColor = (mesh.material as THREE.MeshStandardMaterial)?.color ?? new THREE.Color(0xffffff);
+    const rawMat = mesh.material as THREE.MeshStandardMaterial & { userData?: { bakeTint?: number } };
+    const matColor =
+      rawMat?.userData?.bakeTint !== undefined
+        ? new THREE.Color(rawMat.userData.bakeTint)
+        : rawMat?.color ?? new THREE.Color(0xffffff);
     const count = nonIdx.getAttribute('position').count;
     const colors = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -4628,7 +4641,7 @@ export function buildGalaxyFleetCluster(
   // Subtle faction-colored tactical command base ring under larger fleets (4+ ships)
   if (layout.totalCount >= 4) {
     const ringCol =
-      faction === 'thanaric' ? 0xd9aa4a : faction === 'xyntaria' ? 0x34d399 : faction === 'dronos' ? 0xea6c24 : 0x38bdf8;
+      faction === 'thanaric' ? 0xd9aa4a : faction === 'xyntaria' ? 0x34d399 : faction === 'dronos' ? 0xea6c24 : faction === 'kurax' ? 0xa855f7 : 0x38bdf8;
     const ringOuter = Math.max(3.2, layout.formationRadius * 1.02);
     const ringInner = Math.max(2.9, ringOuter - Math.min(0.45, 0.22 + layout.formationRadius * 0.015));
     const ringGeo = new THREE.RingGeometry(ringInner, ringOuter, 48);

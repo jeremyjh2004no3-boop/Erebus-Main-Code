@@ -757,6 +757,8 @@ export function GalaxyView({
                 ? '#166534'
                 : l.enemyFaction === 'dronos'
                 ? '#ea580c'
+                : l.enemyFaction === 'kurax'
+                ? '#9333ea'
                 : l.enemyFaction === 'vanati'
                 ? '#0284c7'
                 : '#475569';
@@ -767,6 +769,8 @@ export function GalaxyView({
                 ? 'rgba(134,239,172,0.92)'
                 : l.enemyFaction === 'dronos'
                 ? 'rgba(253,186,116,0.92)'
+                : l.enemyFaction === 'kurax'
+                ? 'rgba(216,180,254,0.92)'
                 : l.enemyFaction === 'vanati'
                 ? 'rgba(125,211,252,0.92)'
                 : 'rgba(203,213,225,0.85)';
@@ -975,7 +979,9 @@ export function GalaxyView({
         ? 'hud-scan-xyntaria'
         : pf === 'dronos'
           ? 'hud-scan-dronos'
-          : 'hud-scan-vanati';
+          : pf === 'kurax'
+            ? 'hud-scan-kurax'
+            : 'hud-scan-vanati';
   const commsAnim = useAnimatedPresence(commsEnabled ? commsMessage : null, 220);
   const fleetAnim = useAnimatedPresence(selectedFleet, 220);
   const feedbackAnim = useAnimatedPresence(feedback, 220);
@@ -1184,7 +1190,9 @@ export function GalaxyView({
                           ? 'bg-[#166534]'
                           : pf === 'dronos'
                             ? 'bg-[#ea580c]'
-                            : 'bg-[#0284c7]'
+                            : pf === 'kurax'
+                              ? 'bg-[#9333ea]'
+                              : 'bg-[#0284c7]'
                     }`}
                   />
                   <span
@@ -1216,9 +1224,9 @@ export function GalaxyView({
             {/* Mount & Blade-style floating live AI vs AI battle power bars */}
             {(campaign.activeAiBattles ?? []).map((b) => {
               const colA =
-                b.factionA === 'thanaric' ? '#dc2626' : b.factionA === 'xyntaria' ? '#16a34a' : b.factionA === 'dronos' ? '#ea580c' : '#0284c7';
+                b.factionA === 'thanaric' ? '#dc2626' : b.factionA === 'xyntaria' ? '#16a34a' : b.factionA === 'dronos' ? '#ea580c' : b.factionA === 'kurax' ? '#9333ea' : '#0284c7';
               const colB =
-                b.factionB === 'thanaric' ? '#dc2626' : b.factionB === 'xyntaria' ? '#16a34a' : b.factionB === 'dronos' ? '#ea580c' : '#0284c7';
+                b.factionB === 'thanaric' ? '#dc2626' : b.factionB === 'xyntaria' ? '#16a34a' : b.factionB === 'dronos' ? '#ea580c' : b.factionB === 'kurax' ? '#9333ea' : '#0284c7';
               const tot = Math.max(0.001, b.currentPowerA + b.currentPowerB);
               const pctA = Math.max(0, Math.min(100, Math.round((b.currentPowerA / tot) * 100)));
               const pctB = 100 - pctA;
@@ -1776,7 +1784,9 @@ export function GalaxyView({
                                 ? 'border-lime-400 bg-lime-950/75 hover:bg-lime-900/80 text-lime-100'
                                 : pf === 'dronos'
                                   ? 'border-yellow-400 bg-yellow-950/75 hover:bg-yellow-900/80 text-yellow-100'
-                                  : 'border-teal-400 bg-teal-950/75 hover:bg-teal-900/80 text-teal-100'
+                                  : pf === 'kurax'
+                                    ? 'border-fuchsia-400 bg-fuchsia-950/75 hover:bg-fuchsia-900/80 text-fuchsia-100'
+                                    : 'border-teal-400 bg-teal-950/75 hover:bg-teal-900/80 text-teal-100'
                           }`}
                         >
                           AI Active (Take Manual)
@@ -2172,7 +2182,9 @@ export function GalaxyView({
                                     ? 'bg-emerald-400'
                                     : pf === 'dronos'
                                       ? 'bg-orange-500'
-                                      : 'bg-sky-400'
+                                      : pf === 'kurax'
+                                        ? 'bg-purple-500'
+                                        : 'bg-sky-400'
                             }`}
                             style={{ width: `${pct}%` }}
                           />

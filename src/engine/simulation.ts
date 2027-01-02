@@ -2910,8 +2910,8 @@ export class BattleSimulation {
                 y1: s.y,
                 x2: ally.x,
                 y2: ally.y,
-                color: '#ffd670',
-                width: 2.2,
+                color: s.faction === 'kurax' ? '#c084fc' : '#ffd670',
+                width: s.faction === 'kurax' ? 2.8 : 2.2,
                 life: 0.45,
                 maxLife: 0.45,
                 kind: 'shield_tether',
@@ -2937,7 +2937,16 @@ export class BattleSimulation {
                   y1: s.y,
                   x2: ally.x,
                   y2: ally.y,
-                  color: s.faction === 'thanaric' ? '#ffbe66' : s.faction === 'xyntaria' ? '#4ade80' : s.faction === 'dronos' ? '#fb923c' : '#5eead4',
+                  color:
+                    s.faction === 'thanaric'
+                      ? '#ffbe66'
+                      : s.faction === 'xyntaria'
+                        ? '#4ade80'
+                        : s.faction === 'dronos'
+                          ? '#fb923c'
+                          : s.faction === 'kurax'
+                            ? '#c084fc'
+                            : '#5eead4',
                   width: 2,
                   life: 0.4,
                   maxLife: 0.4,
@@ -2962,7 +2971,7 @@ export class BattleSimulation {
               (Math.random() - 0.5) * 20,
               (Math.random() - 0.5) * 20,
               3.5,
-              s.faction === 'dronos' ? '#fb923c' : '#4ade80',
+              s.faction === 'dronos' ? '#fb923c' : s.faction === 'kurax' ? '#c084fc' : '#4ade80',
               0.42,
             );
           }
@@ -2981,7 +2990,7 @@ export class BattleSimulation {
                   y: s.y,
                   radius: 16,
                   maxRadius: ab.range,
-                  color: '#f59e0b',
+                  color: s.faction === 'kurax' ? '#a855f7' : '#f59e0b',
                   life: 0.65,
                   maxLife: 0.65,
                   width: 3,
@@ -2990,6 +2999,20 @@ export class BattleSimulation {
               e.slowTimer = Math.max(e.slowTimer, 4.2);
               e.subsystemWeapon = Math.max(20, e.subsystemWeapon - 12);
             }
+          }
+          if (s.faction === 'kurax' && ab.range === 0) {
+            // Rift-Lunge Surge: brief forward violet gravity pulse boost
+            this.rings.push({
+              x: s.x,
+              y: s.y,
+              radius: 12,
+              maxRadius: Math.max(68, def.radius * 2.2),
+              color: '#c084fc',
+              life: 0.55,
+              maxLife: 0.55,
+              width: 3.5,
+            });
+            hitAny = true;
           }
           s.abilityCooldowns[ab.id] = hitAny ? ab.cooldown : 0.8;
         } else if (ab.id === 'target_mark') {
@@ -3093,6 +3116,97 @@ export class BattleSimulation {
             s.abilityCooldowns[ab.id] = ab.cooldown;
           } else {
             s.abilityCooldowns[ab.id] = 1.2;
+          }
+        } else if (ab.id === 'subsystem_disable') {
+          // Torsion Rift Well / Abyssal Pull: violet gravity singularity crippling enemy shields & engines
+          let affected = 0;
+          const ringColor = s.faction === 'kurax' ? '#a855f7' : '#38bdf8';
+          const beamColor = s.faction === 'kurax' ? '#e879f9' : '#818cf8';
+          for (const e of this.ships) {
+            if (e.faction === s.faction || e.dyingTimer > 0) continue;
+            const dx = e.x - s.x;
+            const dy = e.y - s.y;
+            if (dx * dx + dy * dy <= rangeSq) {
+              e.slowTimer = Math.max(e.slowTimer, ab.value || 3.5);
+              e.subsystemEngine = Math.max(20, e.subsystemEngine - 18);
+              e.subsystemWeapon = Math.max(25, e.subsystemWeapon - 12);
+              if (s.faction === 'kurax' && e.shield > 0) {
+                e.shield = Math.max(0, e.shield - 45);
+              }
+              this.beams.push({
+                x1: s.x,
+                y1: s.y,
+                x2: e.x,
+                y2: e.y,
+                color: beamColor,
+                width: 3.4,
+                life: 0.58,
+                maxLife: 0.58,
+                kind: 'ion_lance',
+              });
+              affected++;
+              if (affected >= 3) break;
+            }
+          }
+          if (affected > 0) {
+            this.rings.push({
+              x: s.x,
+              y: s.y,
+              radius: 18,
+              maxRadius: Math.min(ab.range * 0.68, 360),
+              color: ringColor,
+              life: 0.78,
+              maxLife: 0.78,
+              width: 4.5,
+            });
+            s.abilityCooldowns[ab.id] = ab.cooldown;
+          } else {
+            s.abilityCooldowns[ab.id] = 1.0;
+          }
+        } else if (ab.id === 'shield_disrupt') {
+          // Harmonic Drain: siphon beam bleeding shields from strongest enemy in range
+          let bestTarget: ShipEntity | null = null;
+          let bestShield = 0;
+          for (const e of this.ships) {
+            if (e.faction === s.faction || e.dyingTimer > 0 || e.shield <= 0) continue;
+            const dx = e.x - s.x;
+            const dy = e.y - s.y;
+            if (dx * dx + dy * dy <= rangeSq && e.shield > bestShield) {
+              bestShield = e.shield;
+              bestTarget = e;
+            }
+          }
+          if (bestTarget) {
+            const drained = Math.min(bestTarget.shield, ab.value || 120);
+            bestTarget.shield = Math.max(0, bestTarget.shield - drained);
+            if (s.maxShield > 0) {
+              s.shield = Math.min(s.maxShield, s.shield + drained * 0.35);
+            }
+            const col = s.faction === 'kurax' ? '#d8b4fe' : '#818cf8';
+            this.beams.push({
+              x1: s.x,
+              y1: s.y,
+              x2: bestTarget.x,
+              y2: bestTarget.y,
+              color: col,
+              width: 3.6,
+              life: 0.55,
+              maxLife: 0.55,
+              kind: 'ion_lance',
+            });
+            this.rings.push({
+              x: bestTarget.x,
+              y: bestTarget.y,
+              radius: 10,
+              maxRadius: Math.max(48, UNITS[bestTarget.unitId].radius * 1.6),
+              color: s.faction === 'kurax' ? '#a855f7' : '#6366f1',
+              life: 0.45,
+              maxLife: 0.45,
+              width: 2.5,
+            });
+            s.abilityCooldowns[ab.id] = ab.cooldown;
+          } else {
+            s.abilityCooldowns[ab.id] = 1.0;
           }
         }
       }
@@ -4401,12 +4515,14 @@ export class BattleSimulation {
     const color = weapon.color ?? FACTIONS[source.faction].weaponColor;
 
     if (weapon.kind === 'supercannon') {
+      const superColor = weapon.color ?? (source.faction === 'kurax' ? '#c084fc' : '#ffbe42');
+      const superRingColor = source.faction === 'kurax' ? '#a855f7' : '#ffae34';
       this.beams.push({
         x1: wx,
         y1: wy,
         x2: ex,
         y2: ey,
-        color: '#ffbe42',
+        color: superColor,
         width: 18,
         life: 0.72,
         maxLife: 0.72,
@@ -4417,7 +4533,7 @@ export class BattleSimulation {
         y: ey,
         radius: 12,
         maxRadius: weapon.splashRadius * 1.25,
-        color: '#ffae34',
+        color: superRingColor,
         life: 0.65,
         maxLife: 0.65,
         width: 5,
@@ -5180,7 +5296,7 @@ export class BattleSimulation {
             y1: c.y,
             x2: target.x,
             y2: target.y,
-            color: '#5eead4',
+            color: c.faction === 'kurax' ? '#c084fc' : '#5eead4',
             width: 1.5,
             life: 0.12,
             maxLife: 0.12,
@@ -5196,7 +5312,7 @@ export class BattleSimulation {
             y: target.y,
             radius: 10,
             maxRadius: 42,
-            color: '#fb923c',
+            color: c.faction === 'kurax' ? '#a855f7' : '#fb923c',
             life: 0.45,
             maxLife: 0.45,
             width: 2,
