@@ -343,6 +343,7 @@ const FLAGSHIP_IDS = new Set([
   'meridian',
   'flux_leviathan',
   'drn_30_monolith',
+  'kel_oss',
 ]);
 
 const DREADNOUGHT_IDS = new Set([
@@ -351,6 +352,9 @@ const DREADNOUGHT_IDS = new Set([
   'nexus_sovereign',
   'drn_27_swarm',
   'drn_29_colossus',
+  'gor_maw',
+  'mal_oss',
+  'vex_vec',
 ]);
 
 const CARRIER_IDS = new Set([
@@ -364,6 +368,8 @@ const CARRIER_IDS = new Set([
   'swarm_hive',
   'car_28_forge',
   'alpha',
+  'gor_trax',
+  'thrax_vec',
 ]);
 
 const MONITOR_SIEGE_IDS = new Set([
@@ -400,6 +406,9 @@ const BATTLECRUISER_IDS = new Set([
   'bcr_23_sniper',
   'bcr_24_blaster',
   'bcr_25_launcher',
+  'vor_oss',
+  'kel_rax',
+  'sil_rax',
 ]);
 
 const BATTLESHIP_IDS = new Set([

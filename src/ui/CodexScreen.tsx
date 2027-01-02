@@ -305,11 +305,13 @@ function DoctrineRadarBars({ dossier }: { dossier: CodexFactionDossier }) {
 function FactionDossierView({
   dossier,
   activeDoctrineId,
+  devModeEnabled = false,
   onSelectDoctrine,
   onOpenGallery,
 }: {
   dossier: CodexFactionDossier;
   activeDoctrineId: string;
+  devModeEnabled?: boolean;
   onSelectDoctrine: (id: string) => void;
   onOpenGallery: (faction?: FactionId, unitId?: string) => void;
 }) {
@@ -511,36 +513,45 @@ function FactionDossierView({
           <p className="text-sm text-slate-400 max-w-[68ch]">{dossier.governanceNote}</p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {dossier.figures.map((fig) => (
-            <article
-              key={fig.id}
-              className="border border-slate-800/90 bg-[#0a101b] flex flex-col overflow-hidden"
-            >
-              <div className="aspect-[4/3] w-full overflow-hidden bg-[#070b14] border-b border-slate-800/80">
-                <img
-                  src={fig.portraitSrc}
-                  alt={fig.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover object-top block"
-                />
-              </div>
-              <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                <div className="space-y-2">
-                  <div className="text-xs font-mono-hud text-slate-400">
-                    <span className={style.text}>{fig.station}</span>
-                  </div>
-                  <h4 className="text-lg font-bold text-slate-50 leading-tight">{fig.name}</h4>
-                  <div className="text-xs text-slate-400">{fig.title}</div>
-                  <p className="text-xs text-slate-300 leading-relaxed pt-1">{fig.bio}</p>
+        {dossier.id === 'kurax' && !devModeEnabled ? (
+          <div
+            data-testid="codex-kurax-figures-redacted"
+            className="border border-purple-500/35 bg-[#120a1c]/80 p-5 text-xs text-purple-200/90"
+          >
+            Kuraxian caste admirals are restricted while Dev Mode is offline. Enable Dev Mode in Settings to inspect Kuraxian commander profiles.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {dossier.figures.map((fig) => (
+              <article
+                key={fig.id}
+                className="border border-slate-800/90 bg-[#0a101b] flex flex-col overflow-hidden"
+              >
+                <div className="aspect-[4/3] w-full overflow-hidden bg-[#070b14] border-b border-slate-800/80">
+                  <img
+                    src={fig.portraitSrc}
+                    alt={fig.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover object-top block"
+                  />
                 </div>
-                <p className="text-xs italic text-slate-400 border-t border-slate-800/80 pt-3">
-                  “{fig.quote}”
-                </p>
-              </div>
-            </article>
-          ))}
-        </div>
+                <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className="text-xs font-mono-hud text-slate-400">
+                      <span className={style.text}>{fig.station}</span>
+                    </div>
+                    <h4 className="text-lg font-bold text-slate-50 leading-tight">{fig.name}</h4>
+                    <div className="text-xs text-slate-400">{fig.title}</div>
+                    <p className="text-xs text-slate-300 leading-relaxed pt-1">{fig.bio}</p>
+                  </div>
+                  <p className="text-xs italic text-slate-400 border-t border-slate-800/80 pt-3">
+                    “{fig.quote}”
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Chapter 05 — Signature Vessels */}
@@ -631,14 +642,11 @@ function FactionDossierView({
 
 function OverviewArchiveView({
   onSelectFaction,
-  devModeEnabled = false,
 }: {
   onSelectFaction: (f: FactionId) => void;
   devModeEnabled?: boolean;
 }) {
-  const visibleFactions = devModeEnabled
-    ? CODEX_FACTION_ORDER
-    : CODEX_FACTION_ORDER.filter((fid) => fid !== 'kurax');
+  const visibleFactions = CODEX_FACTION_ORDER;
   return (
     <div className="space-y-14 pb-16">
       {/* Chapter 01 — Survey */}
@@ -831,8 +839,7 @@ export function CodexScreen({
   onOpenGallery,
   onBack,
 }: CodexScreenProps) {
-  const safeInitialTab: CodexTabId = !devModeEnabled && initialTab === 'kurax' ? 'overview' : initialTab;
-  const [activeTab, setActiveTab] = useState<CodexTabId>(safeInitialTab);
+  const [activeTab, setActiveTab] = useState<CodexTabId>(initialTab);
   const [activeChapter, setActiveChapter] = useState<CodexChapterId>('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [readProgress, setReadProgress] = useState(0);
@@ -847,10 +854,7 @@ export function CodexScreen({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const searchResults = useMemo(() => {
-    const raw = searchCodexEntries(searchQuery);
-    return devModeEnabled ? raw : raw.filter((r) => r.tab !== 'kurax');
-  }, [searchQuery, devModeEnabled]);
+  const searchResults = useMemo(() => searchCodexEntries(searchQuery), [searchQuery]);
 
   const chapters: { id: CodexChapterId; index: string; label: string }[] =
     activeTab === 'overview'
@@ -912,7 +916,7 @@ export function CodexScreen({
       if (e.key === '3') switchTab('xyntaria');
       if (e.key === '4') switchTab('vanati');
       if (e.key === '5') switchTab('dronos');
-      if (e.key === '6' && devModeEnabled) switchTab('kurax');
+      if (e.key === '6') switchTab('kurax');
       if (e.key === '/') {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -920,7 +924,7 @@ export function CodexScreen({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onBack, searchQuery, devModeEnabled]);
+  }, [onBack, searchQuery]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -980,7 +984,7 @@ export function CodexScreen({
               { id: 'xyntaria', label: 'Xyntaria Federation' },
               { id: 'vanati', label: 'Vanati Directorate' },
               { id: 'dronos', label: 'Dronos Crusaders' },
-              ...(devModeEnabled ? [{ id: 'kurax' as CodexTabId, label: 'Kurax Horde' }] : []),
+              { id: 'kurax', label: 'Kurax Horde' },
             ] as { id: CodexTabId; label: string }[]
           ).map((item) => {
             const isActive = activeTab === item.id;
@@ -1042,7 +1046,7 @@ export function CodexScreen({
             { id: 'xyntaria', label: 'Xyntaria' },
             { id: 'vanati', label: 'Vanati' },
             { id: 'dronos', label: 'Dronos' },
-            ...(devModeEnabled ? [{ id: 'kurax' as CodexTabId, label: 'Kurax' }] : []),
+            { id: 'kurax', label: 'Kurax' },
           ] as { id: CodexTabId; label: string }[]
         ).map((item) => (
           <button
@@ -1187,6 +1191,7 @@ export function CodexScreen({
               <FactionDossierView
                 dossier={CODEX_FACTIONS[activeTab]}
                 activeDoctrineId={selectedDoctrineByFaction[activeTab]}
+                devModeEnabled={devModeEnabled}
                 onSelectDoctrine={(id) =>
                   setSelectedDoctrineByFaction((prev) => ({
                     ...prev,

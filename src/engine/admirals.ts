@@ -1,4 +1,5 @@
 import type { CampaignState, FactionId, StrategicFleet } from '../data/types';
+import { ALL_FACTION_IDS, FACTION_IDS } from '../data/factions';
 import { PORTRAITS, type PortraitEntry, type PortraitRole } from '../data/portraits';
 import { TECH_TREE } from '../data/techTree';
 
@@ -252,6 +253,15 @@ export function getFactionAdmirals(faction: FactionId): AdmiralProfile[] {
   return ADMIRALS
     .filter((a) => a.faction === faction)
     .sort((a, b) => a.rankTier - b.rankTier || a.name.localeCompare(b.name));
+}
+
+export function getVisibleFactionsForDirectory(devModeEnabled: boolean): FactionId[] {
+  return devModeEnabled ? [...ALL_FACTION_IDS] : [...FACTION_IDS];
+}
+
+export function getVisibleAdmiralsForDirectory(devModeEnabled: boolean): AdmiralProfile[] {
+  if (devModeEnabled) return ADMIRALS;
+  return ADMIRALS.filter((a) => a.faction !== 'kurax');
 }
 
 /**

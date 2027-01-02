@@ -56,6 +56,7 @@ import {
   type CampaignSlotSummary,
 } from './engine/campaign';
 import { SaveSlotsModal } from './ui/SaveSlotsModal';
+import { AdmiralsMenu } from './ui/AdmiralsMenu';
 import { calculateFactionStorageCaps } from './engine/rules';
 import { BattleSimulation, MAX_ACTIVE_WARSHIPS_PER_SIDE, WORLD_H, WORLD_W } from './engine/simulation';
 import { groupBattleRosterUnits } from './engine/battleFleetHud';
@@ -666,7 +667,7 @@ export default function App() {
       enemyFaction: getDefaultOpponentFaction(f),
       difficulty: 'normal',
       isDemo: true,
-      planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 30 : 202,
+      planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 30 : f === 'kurax' ? 278 : 202,
       nebulaTint:
         f === 'thanaric'
           ? 'rgba(182, 56, 38, 0.16)'
@@ -674,7 +675,9 @@ export default function App() {
             ? 'rgba(22, 163, 74, 0.16)'
             : f === 'dronos'
               ? 'rgba(249, 115, 22, 0.18)'
-              : 'rgba(56, 152, 212, 0.16)',
+              : f === 'kurax'
+                ? 'rgba(168, 85, 247, 0.18)'
+                : 'rgba(56, 152, 212, 0.16)',
     });
     sim.setupSkirmish();
     // Bring ships closer so live title skirmish looks cinematic immediately
@@ -793,7 +796,7 @@ export default function App() {
           isDeepSpace: false,
           playerAdmiralIds: cfg.allies.filter((a) => a.faction === f).map((a) => a.avatarId),
           enemyAdmiralIds: cfg.enemies.filter((e) => e.faction === enemyFaction).map((e) => e.avatarId),
-          planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 30 : 204,
+          planetHue: f === 'thanaric' ? 18 : f === 'xyntaria' ? 145 : f === 'dronos' ? 30 : f === 'kurax' ? 278 : 204,
           nebulaTint:
             f === 'thanaric'
               ? 'rgba(182, 56, 38, 0.16)'
@@ -801,7 +804,9 @@ export default function App() {
                 ? 'rgba(22, 163, 74, 0.16)'
                 : f === 'dronos'
                   ? 'rgba(249, 115, 22, 0.18)'
-                  : 'rgba(56, 138, 198, 0.16)',
+                  : f === 'kurax'
+                    ? 'rgba(168, 85, 247, 0.18)'
+                    : 'rgba(56, 138, 198, 0.16)',
           maxActiveWarshipsPerSide: gameSettingsRef.current.battleSize,
         });
         sim.setupMultiSkirmish(cfg);
@@ -2141,6 +2146,10 @@ export default function App() {
             setCodexInitialTab('overview');
             runSceneTransition('Galactic Codex', 'codex', () => {});
           }}
+          onOpenAdmirals={() => {
+            setPrevScreenBeforeCodex('title');
+            runSceneTransition('Admirals Directory', 'admirals', () => {});
+          }}
           onOpenSettings={() => {
             setPauseMenuTab('settings');
             setPauseMenuOpen(true);
@@ -2543,6 +2552,18 @@ export default function App() {
                 );
               },
             )
+          }
+        />
+      )}
+
+      {/* Main Menu Admirals Directory */}
+      {screen === 'admirals' && (
+        <AdmiralsMenu
+          devModeEnabled={devModeEnabled}
+          onBack={() =>
+            runSceneTransition('Main Menu', 'title', () => {
+              syncBodyState('title', false, false);
+            })
           }
         />
       )}

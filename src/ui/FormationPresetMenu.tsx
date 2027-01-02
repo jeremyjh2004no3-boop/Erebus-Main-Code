@@ -194,10 +194,10 @@ export function FormationPresetMenu({
       role="dialog"
       aria-label="Formation Presets"
       data-testid="formation-preset-menu"
-      className={`hud-panel hud-scan-panel ${scanClass} anim-enter-bottom pointer-events-auto w-[668px] max-w-[calc(100vw-24px)] border border-slate-700/90 bg-[#070d18]/95 text-slate-100 shadow-2xl`}
+      className={`hud-panel hud-scan-panel ${scanClass} anim-enter-bottom pointer-events-auto flex flex-col max-h-[58dvh] md:max-h-none w-[668px] max-w-[calc(100vw-16px)] border border-slate-700/90 bg-[#070d18]/95 text-slate-100 shadow-2xl`}
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-4 px-4 py-2.5 border-b border-slate-800/90">
+      <div className="shrink-0 flex items-center justify-between gap-4 px-4 py-2.5 border-b border-slate-800/90">
         <div>
           <h2 className="text-sm font-semibold tracking-wide text-slate-50">
             Formation Presets
@@ -218,7 +218,7 @@ export function FormationPresetMenu({
       </div>
 
       {/* Body */}
-      <div className="grid grid-cols-1 md:grid-cols-[260px_1fr] divide-y md:divide-y-0 md:divide-x divide-slate-800/90">
+      <div className="flex-1 min-h-0 overflow-y-auto hud-scroll md:overflow-visible grid grid-cols-1 md:grid-cols-[260px_1fr] divide-y md:divide-y-0 md:divide-x divide-slate-800/90">
         {/* Left: Saved & built-in presets */}
         <div className="p-3 flex flex-col gap-2.5 min-h-0">
           <div className="text-[11px] font-medium text-slate-400">Saved Maneuvers</div>

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { KURAX_SHIPS } from '../data/kuraxShips';
 import { buildShipModel } from './shipModels';
 import {
   createStudioEnvironment,
@@ -7,13 +6,6 @@ import {
   disposeObject3D,
   releaseWebGLContext,
 } from './threeCore';
-
-function getStaticShipThumbnail(unitId: string): string | null {
-  if (Object.prototype.hasOwnProperty.call(KURAX_SHIPS, unitId)) {
-    return `/assets/ships/kurax/${unitId}.jpg`;
-  }
-  return null;
-}
 
 type ReadyListener = (dataUrl: string) => void;
 
@@ -212,7 +204,7 @@ function schedulePump(): void {
 }
 
 export function getCachedShipThumbnail(unitId: string, _faction?: string): string | null {
-  return getStaticShipThumbnail(unitId) ?? thumbCache.get(unitId) ?? null;
+  return thumbCache.get(unitId) ?? null;
 }
 
 export function requestShipThumbnail(
@@ -220,8 +212,6 @@ export function requestShipThumbnail(
   _faction?: string,
   priority = false
 ): Promise<string | null> {
-  const staticThumb = getStaticShipThumbnail(unitId);
-  if (staticThumb) return Promise.resolve(staticThumb);
   const cached = thumbCache.get(unitId);
   if (cached) return Promise.resolve(cached);
   return new Promise((resolve) => {
@@ -251,11 +241,6 @@ export function subscribeShipThumbnail(
   onReady: ReadyListener,
   priority = false
 ): () => void {
-  const staticThumb = getStaticShipThumbnail(unitId);
-  if (staticThumb) {
-    onReady(staticThumb);
-    return () => {};
-  }
   const cached = thumbCache.get(unitId);
   if (cached) {
     onReady(cached);

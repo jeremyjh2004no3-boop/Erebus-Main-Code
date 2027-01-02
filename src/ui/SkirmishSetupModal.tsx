@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, RotateCcw, Scale, Shuffle, Swords } from 'lucide-react';
 import type { Difficulty, FactionId, ShipClass, UnitDef } from '../data/types';
-import { FACTIONS, getPlayableFactionIds } from '../data/factions';
+import { FACTIONS, getAiFactionIds, getPlayableFactionIds } from '../data/factions';
 import { PORTRAITS, type PortraitEntry } from '../data/portraits';
 import {
   buildSkirmishPreset,
@@ -216,7 +216,8 @@ export function SkirmishSetupView({
   onLaunch,
   onBack,
 }: SkirmishSetupProps) {
-  const playableFactions = useMemo(() => getPlayableFactionIds(devModeEnabled), [devModeEnabled]);
+  const playerSelectableFactions = useMemo(() => getPlayableFactionIds(devModeEnabled || true), [devModeEnabled]);
+  const aiSelectableFactions = useMemo(() => getAiFactionIds(), []);
   const [classFilter, setClassFilter] = useState<Record<SlotKey, 'all' | ShipClass>>({
     ally0: 'all',
     ally1: 'all',
@@ -260,21 +261,27 @@ export function SkirmishSetupView({
   const isFourWay = mode === '1v1v1v1';
 
   const enemy0Faction: FactionId =
-    config.enemies[0]?.faction && config.enemies[0].faction !== playerFaction
+    config.enemies[0]?.faction &&
+    config.enemies[0].faction !== playerFaction &&
+    config.enemies[0].faction !== 'kurax'
       ? config.enemies[0].faction
       : getDefaultOpponentFaction(playerFaction);
   const ally1Faction: FactionId =
-    isTwoVTwo && config.allies[1]?.faction
+    isTwoVTwo && config.allies[1]?.faction && config.allies[1].faction !== 'kurax'
       ? config.allies[1].faction
       : getRemainingFactions([playerFaction, enemy0Faction])[0] ?? 'xyntaria';
   const enemy1Faction: FactionId =
-    isTwoVTwo && config.enemies[1]?.faction
+    isTwoVTwo && config.enemies[1]?.faction && config.enemies[1].faction !== 'kurax'
       ? config.enemies[1].faction
       : getRemainingFactions([playerFaction, enemy0Faction, ally1Faction])[0] ?? 'dronos';
   const thirdFaction: FactionId =
-    config.thirdFactionSlot?.faction ?? getThirdFaction(playerFaction, enemy0Faction);
+    config.thirdFactionSlot?.faction && config.thirdFactionSlot.faction !== 'kurax'
+      ? config.thirdFactionSlot.faction
+      : getThirdFaction(playerFaction, enemy0Faction);
   const fourthFaction: FactionId =
-    config.fourthFactionSlot?.faction ?? getFourthFaction(playerFaction, enemy0Faction, thirdFaction);
+    config.fourthFactionSlot?.faction && config.fourthFactionSlot.faction !== 'kurax'
+      ? config.fourthFactionSlot.faction
+      : getFourthFaction(playerFaction, enemy0Faction, thirdFaction);
 
   const activeSlots: Array<{ key: SlotKey; title: string; faction: FactionId; teamTag?: string }> = useMemo(() => {
     if (isTwoVTwo) {
@@ -504,8 +511,10 @@ export function SkirmishSetupView({
 
   const handleRandomize = () => {
     audio.playUiClick(680);
-    const shuffled = [...playableFactions].sort(() => Math.random() - 0.5);
-    const [f0, f1, f2, f3] = shuffled;
+    const shuffledPlayer = [...playerSelectableFactions].sort(() => Math.random() - 0.5);
+    const f0 = shuffledPlayer[0];
+    const shuffledAi = [...aiSelectableFactions].filter((f) => f !== f0).sort(() => Math.random() - 0.5);
+    const [f1, f2, f3] = shuffledAi;
     const pickPreset = () => RANDOM_PRESETS[Math.floor(Math.random() * RANDOM_PRESETS.length)];
 
     onPlayerFactionChange(f0);
@@ -663,7 +672,7 @@ export function SkirmishSetupView({
               onChange={(e) => handleFactionChange(key, e.target.value as FactionId)}
               className="w-full px-1.5 py-1 text-[11.5px] bg-[#080f1d] border border-slate-700 text-slate-100 focus:outline-none focus:border-sky-400 cursor-pointer"
             >
-              {playableFactions.map((fid) => (
+              {(key === 'ally0' ? playerSelectableFactions : aiSelectableFactions).map((fid) => (
                 <option key={fid} value={fid} disabled={takenByOthers.has(fid)}>
                   {FACTIONS[fid].name}{takenByOthers.has(fid) ? ' (In Use)' : ''}
                 </option>

@@ -31,6 +31,12 @@ export function SystemMinimap({ campaign, targetingFleetId, onFocusSector }: Sys
     ? new Set(SECTOR_BY_ID[targetFleet.sectorId]?.neighbors ?? [])
     : new Set<string>();
 
+  const showSecretWormhole = pf === 'kurax' || Boolean(campaign.sectors?.kurax_wormhole?.owner);
+  const visibleSectors = GALAXY_SECTORS.filter(
+    (sec) => !sec.hiddenUnlessDevMode || showSecretWormhole
+  );
+  const visibleIdSet = new Set(visibleSectors.map((s) => s.id));
+
   return (
     <div className="border border-slate-700/80 bg-[#060b14]/90 p-1.5 select-none">
       <svg
@@ -55,10 +61,11 @@ export function SystemMinimap({ campaign, targetingFleetId, onFocusSector }: Sys
         ))}
 
         {/* Hyperlane edges (dimmed in fog-of-war) */}
-        {GALAXY_SECTORS.map((sec) => {
+        {visibleSectors.map((sec) => {
           const p1 = getSectorSystemPos(sec.id);
           const a = mapCoord(p1.x, p1.z);
           return sec.neighbors.map((nid) => {
+            if (!visibleIdSet.has(nid)) return null;
             const key = sec.id < nid ? `${sec.id}_${nid}` : `${nid}_${sec.id}`;
             if (drawnEdges.has(key)) return null;
             drawnEdges.add(key);
@@ -96,7 +103,7 @@ export function SystemMinimap({ campaign, targetingFleetId, onFocusSector }: Sys
         <circle cx={SIZE / 2} cy={SIZE / 2} r={7.5} fill="rgba(255,196,90,0.2)" />
 
         {/* Sector Nodes */}
-        {GALAXY_SECTORS.map((sec) => {
+        {visibleSectors.map((sec) => {
           const pos = getSectorSystemPos(sec.id);
           const { cx, cy } = mapCoord(pos.x, pos.z);
           const state = campaign.sectors[sec.id];

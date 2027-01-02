@@ -132,6 +132,17 @@ export const ECONOMY_CONFIG = {
     car_28_forge: 235,
     drn_29_colossus: 255,
     drn_30_monolith: 275,
+    // Kurax Horde capitals & heavy battlecruisers/carriers
+    vor_oss: 165,
+    gor_trax: 155,
+    kel_rax: 180,
+    thrax_vec: 170,
+    mor_oss: 190,
+    sil_rax: 195,
+    vex_vec: 295,
+    mal_oss: 305,
+    gor_maw: 325,
+    kel_oss: 350,
   } as Record<string, number>,
 
   /** Per-second credit upkeep by ship class. */
@@ -152,12 +163,13 @@ export const ECONOMY_CONFIG = {
   capitalBuildTimeMax: 150,
   maxConcurrentCapitalsPerFacility: 1,
 
-  /** Unit IDs subject to +25% escalating cost per extra unit owned/queued (the 16 true capital warships). */
+  /** Unit IDs subject to +25% escalating cost per extra unit owned/queued (the 20 true capital warships across 5 factions). */
   escalatingUnitIds: [
     'voran', 'imperator', 'skaar', 'aurelius',
     'flux_leviathan', 'nexus_sovereign', 'sovereign', 'resolute',
     'meridian', 'zanshin', 'zephyr', 'alpha',
     'drn_30_monolith', 'drn_29_colossus', 'car_28_forge', 'drn_27_swarm',
+    'kel_oss', 'gor_maw', 'mal_oss', 'vex_vec',
   ] as readonly string[],
   escalatingStepMultiplier: 0.25,
 
@@ -208,6 +220,17 @@ export const ECONOMY_CONFIG = {
     car_28_forge: 10,
     drn_29_colossus: 11,
     drn_30_monolith: 12,
+    // Kurax Horde capitals & heavy battlecruisers/carriers
+    vor_oss: 7,
+    gor_trax: 7,
+    kel_rax: 8,
+    thrax_vec: 7,
+    mor_oss: 8,
+    sil_rax: 8,
+    vex_vec: 11,
+    mal_oss: 11,
+    gor_maw: 12,
+    kel_oss: 14,
   } as Record<string, number>,
 
   /** Capturable Moon rules (Mount & Blade village-fief model). */
@@ -286,7 +309,14 @@ export function getUnitFleetSupply(unit: UnitDef): number {
 export function getUnitUpkeep(unit: UnitDef): number {
   const base = ECONOMY_CONFIG.upkeepPerSecond[unit.shipClass] ?? 0;
   if (base <= 0) return 0;
-  const flagshipMult = unit.id === 'imperator' || unit.id === 'alpha' || unit.id === 'voran' || unit.id === 'meridian' ? 1.25 : 1;
+  const flagshipMult =
+    unit.id === 'imperator' ||
+    unit.id === 'alpha' ||
+    unit.id === 'voran' ||
+    unit.id === 'meridian' ||
+    unit.id === 'kel_oss'
+      ? 1.25
+      : 1;
   return Number((base * flagshipMult * FACTION_BALANCE[unit.faction].upkeepMult).toFixed(2));
 }
 

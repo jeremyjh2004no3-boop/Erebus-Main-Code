@@ -157,7 +157,16 @@ function getFactionIconTexture(faction: FactionId, isCapital: boolean): THREE.Ca
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const ctx = c.getContext('2d')!;
-  const col = faction === 'thanaric' ? '#f59e0b' : faction === 'xyntaria' ? '#34d399' : faction === 'dronos' ? '#f97316' : '#38bdf8';
+  const col =
+    faction === 'thanaric'
+      ? '#f59e0b'
+      : faction === 'xyntaria'
+      ? '#34d399'
+      : faction === 'dronos'
+      ? '#f97316'
+      : faction === 'kurax'
+      ? '#c084fc'
+      : '#38bdf8';
   ctx.strokeStyle = col;
   ctx.fillStyle =
     faction === 'thanaric'
@@ -166,6 +175,8 @@ function getFactionIconTexture(faction: FactionId, isCapital: boolean): THREE.Ca
       ? 'rgba(22,101,52,0.88)'
       : faction === 'dronos'
       ? 'rgba(82,90,99,0.9)'
+      : faction === 'kurax'
+      ? 'rgba(126,34,206,0.88)'
       : 'rgba(12,115,175,0.88)';
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -394,7 +405,7 @@ export class BattleRenderer3D {
     this.scene.environment = this.envTex;
     this.scene.environmentIntensity = 0.24;
 
-    this.camera = new THREE.PerspectiveCamera(this.gameSettings.battleFov, this.width / Math.max(1, this.height), 8, 120000);
+    this.camera = new THREE.PerspectiveCamera(this.getEffectiveFov(this.gameSettings.battleFov), this.width / Math.max(1, this.height), 8, 120000);
     this.updateCameraTransform(0, 0);
 
     // Space lighting rig — scaled dynamically by preset LOD lighting tier
@@ -630,7 +641,7 @@ export class BattleRenderer3D {
       const prev = this.gameSettings;
       this.gameSettings = next;
       if (prev.battleFov !== next.battleFov) {
-        this.camera.fov = next.battleFov;
+        this.camera.fov = this.getEffectiveFov(next.battleFov);
         this.camera.updateProjectionMatrix();
       }
       if (prev.tacticalGridVisible !== next.tacticalGridVisible) {
@@ -652,11 +663,22 @@ export class BattleRenderer3D {
       this.width = Math.max(1, Math.floor(entry.contentRect.width));
       this.height = Math.max(1, Math.floor(entry.contentRect.height));
       this.camera.aspect = this.width / this.height;
+      if (!this.directorEnabled) {
+        this.camera.fov = this.getEffectiveFov(this.gameSettings.battleFov);
+      }
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(this.width, this.height, false);
       if (this.postPipeline) this.postPipeline.setSize(this.width, this.height);
     });
     this.resizeObserver.observe(container);
+  }
+
+  private getEffectiveFov(baseFov: number): number {
+    const aspect = this.width / Math.max(1, this.height);
+    if (aspect < 1) {
+      return Math.min(76, baseFov / Math.pow(Math.max(0.42, aspect), 0.52));
+    }
+    return baseFov;
   }
 
   private applyRendererQualityPrefs(): void {
@@ -894,8 +916,9 @@ export class BattleRenderer3D {
     } else {
       this.directorHud = null;
       this.directorForceNext = false;
-      if (Math.abs(this.camera.fov - this.gameSettings.battleFov) > 0.05) {
-        this.camera.fov = this.gameSettings.battleFov;
+      const targetFov = this.getEffectiveFov(this.gameSettings.battleFov);
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = targetFov;
         this.camera.updateProjectionMatrix();
       }
     }
@@ -1527,8 +1550,9 @@ export class BattleRenderer3D {
     this.directorState = createDirectorState(this.targetX, this.targetZ, this.directorMode);
     this.directorHud = null;
     this.directorForceNext = false;
-    if (Math.abs(this.camera.fov - this.gameSettings.battleFov) > 0.05) {
-      this.camera.fov = this.gameSettings.battleFov;
+    const targetFov = this.getEffectiveFov(this.gameSettings.battleFov);
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
     }
   }

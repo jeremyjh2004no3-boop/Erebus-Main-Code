@@ -224,7 +224,9 @@ export function GalaxyView({
   onCampaignChange,
   onMapShadersReady,
 }: GalaxyViewProps) {
-  const isDesktopViewport = typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
+  const [isDesktopViewport, setIsDesktopViewport] = useState(
+    () => (typeof window !== 'undefined' ? window.innerWidth >= 768 : true)
+  );
   const [buildTab, setBuildTab] = useState<'ships' | 'structures' | 'moons'>('ships');
   const [unlockFilter, setUnlockFilter] = useState<BuildUnlockFilter>('available');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
@@ -232,6 +234,22 @@ export function GalaxyView({
   const [planetPanelOpen, setPlanetPanelOpen] = useState(isDesktopViewport);
   const [queueOpen, setQueueOpen] = useState(isDesktopViewport);
   const [minimapOpen, setMinimapOpen] = useState(isDesktopViewport);
+
+  useEffect(() => {
+    const onResize = () => {
+      const desktop = window.innerWidth >= 768;
+      setIsDesktopViewport(desktop);
+      if (!desktop) {
+        setMinimapOpen(false);
+        setQueueOpen(false);
+        setPlanetPanelOpen(false);
+      } else {
+        setPlanetPanelOpen(true);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
   const [mountAttempt, setMountAttempt] = useState(0);
@@ -285,7 +303,9 @@ export function GalaxyView({
         ? 'xyntaria_prime'
         : pf === 'dronos'
           ? 'dronos_prime'
-          : 'vanati_prime';
+          : pf === 'kurax'
+            ? 'kurax_wormhole'
+            : 'vanati_prime';
   const selectedSecDef =
     (campaign.selectedSectorId ? SECTOR_BY_ID[campaign.selectedSectorId] : null) ??
     SECTOR_BY_ID[fallbackSectorId];
@@ -1394,12 +1414,16 @@ export function GalaxyView({
           )}
 
           {/* Top-left Reset View + Hints */}
-          <div className="absolute top-2 left-2 md:top-3 md:left-3 flex items-center gap-1.5 md:gap-2 flex-wrap max-w-[calc(100%-140px)] md:max-w-none">
+          <div className="absolute top-2 left-2 md:top-3 md:left-3 flex items-center gap-1 sm:gap-1.5 md:gap-2 flex-nowrap z-10">
             {!planetPanelOpen && (
               <button
                 type="button"
                 onClick={() => {
                   audio.playUiClick();
+                  if (!isDesktopViewport) {
+                    setMinimapOpen(false);
+                    setQueueOpen(false);
+                  }
                   setPlanetPanelOpen(true);
                 }}
                 className="hud-btn px-2 sm:px-2.5 py-1.5 text-[10.5px] sm:text-[11px] uppercase tracking-wider cursor-pointer"
@@ -1422,7 +1446,14 @@ export function GalaxyView({
               type="button"
               onClick={() => {
                 audio.playUiClick();
-                setMinimapOpen((v) => !v);
+                setMinimapOpen((v) => {
+                  const next = !v;
+                  if (next && !isDesktopViewport) {
+                    setPlanetPanelOpen(false);
+                    setQueueOpen(false);
+                  }
+                  return next;
+                });
               }}
               className={`md:hidden px-2 py-1.5 text-[10.5px] uppercase tracking-wider flex items-center gap-1 border cursor-pointer ${
                 minimapOpen ? 'bg-sky-700/60 border-sky-400 text-white' : 'hud-btn'
@@ -1442,7 +1473,7 @@ export function GalaxyView({
 
           {/* Alerts Banner (top-right inside map) */}
           {(activeAlerts.length > 0 || campaign.constructionPaused?.[pf]) && (
-            <div className="absolute top-12 right-2 md:top-3 md:right-3 flex flex-col gap-1.5 max-w-[calc(100%-16px)] sm:max-w-xs pointer-events-none">
+            <div className="absolute top-12 right-2 left-2 md:left-auto md:top-3 md:right-3 flex flex-col gap-1.5 max-w-[calc(100%-16px)] sm:max-w-xs pointer-events-none z-10">
               {campaign.constructionPaused?.[pf] && (
                 <div className="flex items-center gap-2 px-3 py-1.5 border border-red-500/70 bg-red-950/85 text-[11px] text-red-100">
                   <AlertTriangle className="w-3.5 h-3.5 text-red-300 shrink-0" />
@@ -1579,7 +1610,7 @@ export function GalaxyView({
 
             return (
             <div
-              className={`absolute bottom-2 md:bottom-3 left-1/2 -translate-x-1/2 md:left-[206px] md:right-[286px] md:translate-x-0 md:mx-auto w-[calc(100%-16px)] md:w-auto max-w-[680px] max-h-[52dvh] md:max-h-none overflow-y-auto md:overflow-visible hud-scroll border border-slate-600/90 bg-[#080e19]/95 p-2.5 shadow-2xl z-10 hud-scan-panel ${scanClass} ${
+              className={`${!isDesktopViewport && planetPanelOpen ? 'hidden' : ''} absolute bottom-2 md:bottom-3 left-1/2 -translate-x-1/2 md:left-[206px] md:right-[286px] md:translate-x-0 md:mx-auto w-[calc(100%-16px)] md:w-auto max-w-[680px] max-h-[52dvh] md:max-h-none overflow-y-auto md:overflow-visible hud-scroll border border-slate-600/90 bg-[#080e19]/95 p-2.5 shadow-2xl z-10 hud-scan-panel ${scanClass} ${
                 fleetAnim.exiting ? 'anim-exit-bottom' : 'anim-enter-bottom'
               }`}
             >
@@ -2111,7 +2142,7 @@ export function GalaxyView({
             );
           })()}
           {/* Separate Collapsible Right-Side Stack: Create Fleet + Production Queue */}
-          <div className="absolute top-2 right-2 md:top-auto md:bottom-3 md:right-3 z-10 flex flex-col gap-1.5 items-end">
+          <div className="absolute top-2 right-2 md:top-auto md:bottom-3 md:right-3 z-20 flex flex-row md:flex-col gap-1.5 items-start md:items-end">
             <button
               type="button"
               data-testid="create-fleet-btn"
@@ -2133,24 +2164,32 @@ export function GalaxyView({
                 setCfName('');
                 setShowCreateFleetModal(true);
               }}
-              className="w-[min(264px,calc(100vw-16px))] md:w-[264px] px-3 py-2 flex items-center justify-center gap-2 text-[10.5px] font-bold font-mono-hud uppercase tracking-[0.14em] border border-amber-400/75 bg-amber-950/85 hover:bg-amber-900/90 text-amber-100 shadow-lg cursor-pointer"
+              className="w-auto md:w-[264px] px-2 sm:px-3 py-1.5 md:py-2 flex items-center justify-center gap-1.5 md:gap-2 text-[10px] sm:text-[10.5px] font-bold font-mono-hud uppercase tracking-[0.12em] md:tracking-[0.14em] border border-amber-400/75 bg-amber-950/85 hover:bg-amber-900/90 text-amber-100 shadow-lg cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5 text-amber-300" />
-              Create Fleet
+              <Plus className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="sm:hidden">Fleet</span>
+              <span className="hidden sm:inline">Create Fleet</span>
             </button>
             <div
               data-testid="production-queue-panel"
-              className={`${
-                queueOpen ? 'w-[min(264px,calc(100vw-16px))]' : 'w-auto'
-              } md:w-[264px] border border-slate-700/85 bg-[#090f1a]/95 shadow-2xl overflow-hidden`}
+              className="relative w-auto md:w-[264px] border border-slate-700/85 bg-[#090f1a]/95 shadow-2xl md:overflow-hidden"
             >
             <button
               type="button"
-              onClick={() => setQueueOpen((v) => !v)}
-              className="w-full px-2.5 sm:px-3 py-2 flex items-center justify-between gap-2 text-[10px] font-mono-hud uppercase tracking-[0.14em] sm:tracking-[0.16em] text-slate-200 bg-[#0d1526] hover:bg-[#131e36] cursor-pointer"
+              onClick={() => {
+                setQueueOpen((v) => {
+                  const next = !v;
+                  if (next && !isDesktopViewport) {
+                    setPlanetPanelOpen(false);
+                    setMinimapOpen(false);
+                  }
+                  return next;
+                });
+              }}
+              className="w-full px-2 sm:px-3 py-1.5 md:py-2 flex items-center justify-between gap-1.5 sm:gap-2 text-[10px] font-mono-hud uppercase tracking-[0.12em] sm:tracking-[0.16em] text-slate-200 bg-[#0d1526] hover:bg-[#131e36] cursor-pointer whitespace-nowrap"
             >
               <span className="flex items-center gap-1.5 sm:gap-2">
-                <span className="sm:hidden">Queue ({campaign.buildQueues[pf].length})</span>
+                <span className="sm:hidden">Q ({campaign.buildQueues[pf].length})</span>
                 <span className="hidden sm:inline">Production Queue ({campaign.buildQueues[pf].length})</span>
                 {campaign.constructionPaused?.[pf] && (
                   <span className="text-red-400 font-bold">PAUSED</span>
@@ -2159,7 +2198,7 @@ export function GalaxyView({
               {queueOpen ? <ChevronDown className="w-3.5 h-3.5 text-slate-400" /> : <ChevronUp className="w-3.5 h-3.5 text-slate-400" />}
             </button>
             {queueOpen && (
-              <div className="p-2.5 max-h-48 overflow-y-auto hud-scroll space-y-2 border-t border-slate-800">
+              <div className="absolute right-0 top-full mt-1 w-[min(272px,calc(100vw-16px))] md:static md:mt-0 md:w-full bg-[#090f1a]/98 border border-slate-700/90 md:border-0 md:border-t md:border-slate-800 shadow-2xl md:shadow-none p-2.5 max-h-48 overflow-y-auto hud-scroll space-y-2 z-30">
                 {campaign.buildQueues[pf].length === 0 ? (
                   <div className="text-[11px] text-slate-500 py-1">No active construction orders.</div>
                 ) : (

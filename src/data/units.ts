@@ -1495,6 +1495,12 @@ const BATTLECRUISER_ESCORT_CARRIER_IDS = new Set([
   'bcr_24_blaster',
   'bcr_25_launcher',
   'bcr_26_foundry',
+  'vor_oss',
+  'gor_trax',
+  'kel_rax',
+  'thrax_vec',
+  'mor_oss',
+  'sil_rax',
 ]);
 
 const OVERSIZED_RAW_BATTLECRUISERS = new Set([

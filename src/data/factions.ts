@@ -291,6 +291,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
 };
 
 export const FACTION_IDS: FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos'];
+export const AI_FACTION_IDS: readonly FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos'];
 export const ALL_FACTION_IDS: FactionId[] = ['thanaric', 'xyntaria', 'vanati', 'dronos', 'kurax'];
 export const SECRET_FACTION_IDS: readonly FactionId[] = ['kurax'];
 
@@ -298,7 +299,11 @@ export function isSecretFaction(faction: FactionId): boolean {
   return faction === 'kurax';
 }
 
-export function getPlayableFactionIds(devModeEnabled: boolean): FactionId[] {
-  return devModeEnabled ? [...ALL_FACTION_IDS] : [...FACTION_IDS];
+export function getAiFactionIds(): FactionId[] {
+  return [...FACTION_IDS];
+}
+
+export function getPlayableFactionIds(_devModeEnabled = true): FactionId[] {
+  return [...ALL_FACTION_IDS];
 }
 

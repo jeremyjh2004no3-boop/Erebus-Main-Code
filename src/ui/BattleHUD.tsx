@@ -245,12 +245,48 @@ export function BattleHUD({
   onCycleDirectorNext,
   onFocusPoint,
 }: BattleHUDProps) {
-  const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 768;
-  const [feedExpanded, setFeedExpanded] = useState(!isCompactViewport);
-  const [reinforceExpanded, setReinforceExpanded] = useState(!isCompactViewport);
+  const [isCompactViewport, setIsCompactViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+  const [feedExpanded, setFeedExpanded] = useState(
+    () => !(typeof window !== 'undefined' && window.innerWidth < 768)
+  );
+  const [reinforceExpanded, setReinforceExpanded] = useState(
+    () => !(typeof window !== 'undefined' && window.innerWidth < 768)
+  );
   const [reinforceFilter, setReinforceFilter] = useState<ReinforcementFilterMode>('all');
   const [mobileMinimapOpen, setMobileMinimapOpen] = useState(false);
   const [mobileUnitPanelOpen, setMobileUnitPanelOpen] = useState(false);
+  const [mobileFleetOpen, setMobileFleetOpen] = useState(false);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const compact = window.innerWidth < 768;
+      setIsCompactViewport(compact);
+      if (compact) {
+        setFeedExpanded(false);
+        setReinforceExpanded(false);
+      } else {
+        setMobileMinimapOpen(false);
+        setMobileUnitPanelOpen(false);
+        setMobileFleetOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const closeOtherMobilePanels = (
+    keep?: 'feed' | 'reinforce' | 'minimap' | 'unit' | 'fleet' | 'formation'
+  ) => {
+    if (!isCompactViewport) return;
+    if (keep !== 'feed') setFeedExpanded(false);
+    if (keep !== 'reinforce') setReinforceExpanded(false);
+    if (keep !== 'minimap') setMobileMinimapOpen(false);
+    if (keep !== 'unit') setMobileUnitPanelOpen(false);
+    if (keep !== 'fleet') setMobileFleetOpen(false);
+    if (keep !== 'formation' && formationMenuOpen) onCloseFormationMenu();
+  };
   const primary = snap.primarySelected;
   const primaryDef = primary ? UNITS[primary.unitId] : null;
   const hasCountdown = Boolean(snap.isCampaignBattle && snap.battleTimeLimitSec && snap.battleTimeLimitSec > 0);
@@ -301,12 +337,14 @@ export function BattleHUD({
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2 sm:p-3">
-      {/* Contextual Portrait Comms Transmission — anchored top-left below fleet bar so it never collides with Bottom-Center Fleet Dock */}
+      {/* Contextual Portrait Comms Transmission — anchored above mobile touch bar on portrait (< md) and below fleet bar on desktop */}
       {commsAnim.rendered && (
         <div
-          className={`fixed top-[66px] sm:top-[68px] left-2 sm:left-3 max-w-[calc(100vw-16px)] z-30 pointer-events-none ${
-            commsAnim.exiting ? 'anim-exit-left' : ''
-          }`}
+          className={`fixed bottom-[70px] left-2 right-2 md:bottom-auto md:top-[68px] md:left-3 md:right-auto max-w-[calc(100vw-16px)] z-30 pointer-events-none ${
+            mobileFleetOpen || formationMenuOpen || mobileMinimapOpen || mobileUnitPanelOpen
+              ? 'hidden md:block'
+              : ''
+          } ${commsAnim.exiting ? 'anim-exit-left' : ''}`}
         >
           <CommsBanner message={commsAnim.rendered} onDismiss={onDismissComms} />
         </div>
@@ -911,7 +949,11 @@ export function BattleHUD({
                 aria-label="Toggle kill feed"
                 onClick={() => {
                   audio.playUiClick();
-                  setFeedExpanded((v) => !v);
+                  setFeedExpanded((v) => {
+                    const next = !v;
+                    if (next) closeOtherMobilePanels('feed');
+                    return next;
+                  });
                 }}
                 className="text-slate-400 hover:text-slate-100 cursor-pointer p-0.5 flex items-center gap-1 text-[10px] uppercase tracking-wider"
               >
@@ -977,7 +1019,11 @@ export function BattleHUD({
                     onClick={(e) => {
                       e.currentTarget.blur();
                       audio.playUiClick();
-                      setReinforceExpanded((v) => !v);
+                      setReinforceExpanded((v) => {
+                        const next = !v;
+                        if (next) closeOtherMobilePanels('reinforce');
+                        return next;
+                      });
                     }}
                     className="flex items-center gap-1.5 min-w-0 text-[10px] font-mono-hud uppercase tracking-wider text-slate-200 hover:text-white cursor-pointer"
                   >
@@ -999,6 +1045,7 @@ export function BattleHUD({
                     onChange={(e) => {
                       audio.playUiClick(620);
                       setReinforceFilter(e.target.value as ReinforcementFilterMode);
+                      closeOtherMobilePanels('reinforce');
                       setReinforceExpanded(true);
                     }}
                     className="bg-[#070d18] border border-slate-700/85 hover:border-sky-400/80 text-[9.5px] font-mono-hud uppercase tracking-wider text-slate-200 px-1.5 py-0.5 focus:outline-none focus:border-sky-400 cursor-pointer shrink-0"
@@ -1063,8 +1110,201 @@ export function BattleHUD({
         {/* Mobile Quick Touch Tactical Bar (hidden on md+ desktop) */}
         <div
           data-testid="mobile-battle-touch-bar"
-          className="md:hidden flex flex-col gap-1.5 pointer-events-auto w-full"
+          className="md:hidden flex flex-col gap-1.5 pointer-events-auto w-full relative"
         >
+          {formationMenuOpen && (
+            <div className="mb-1 flex justify-center">
+              <FormationPresetMenu
+                open={formationMenuOpen}
+                playerFaction={playerFaction}
+                activeParams={snap.activeFormationParams}
+                selectedCount={snap.selectedCount}
+                onApply={(params) => {
+                  onSetFormationPreset(params);
+                  onCloseFormationMenu();
+                }}
+                onClose={onCloseFormationMenu}
+              />
+            </div>
+          )}
+
+          {mobileFleetOpen && (() => {
+            const orderedAdmirals = orderBattleAdmirals(snap.battleAdmirals ?? []);
+            const mainAdmiralEntry = orderedAdmirals[0] ?? null;
+            const secondaryAdmiralEntries = orderedAdmirals.slice(1);
+            const mainAdmiralProfile = mainAdmiralEntry
+              ? getAdmiralProfile(mainAdmiralEntry.admiralId)
+              : getAdmiralProfile(snap.playerAdmiralId);
+            const selectedAdmSet = new Set(snap.selectedAdmiralIds ?? []);
+            const hasSelection = snap.selectedCount > 0;
+            const rosterGroups = hasSelection ? (snap.selectedUnitGroups ?? []) : (snap.activeUnitGroups ?? []);
+            const targetPriorityCycle: SubsystemTargetPriority[] = ['balanced', 'engines', 'weapons', 'shields'];
+            const nextPriority =
+              targetPriorityCycle[(targetPriorityCycle.indexOf(snap.targetPriority) + 1) % targetPriorityCycle.length];
+            const cmdUsed = orderedAdmirals.reduce((sum, a) => sum + a.usedPoints, 0);
+            const cmdCap = orderedAdmirals.reduce((sum, a) => sum + (a.alive ? a.commandCap : 0), 0);
+
+            return (
+              <div
+                data-testid="mobile-fleet-drawer"
+                className={`hud-panel hud-scan-panel ${scanClass} border border-slate-600/90 bg-[#080e19]/96 p-2 shadow-2xl space-y-2 max-h-[42dvh] overflow-y-auto hud-scroll`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[10px] font-mono-hud uppercase tracking-wider text-amber-300 flex items-center gap-2 flex-wrap">
+                    <span>
+                      {hasSelection ? `Fleet · ${snap.selectedCount} Selected` : `Active Fleet · ${snap.playerShipCount} Ships`}
+                    </span>
+                    {cmdCap > 0 && <span className="text-sky-300 tabular-nums">Cmd {cmdUsed}/{cmdCap}</span>}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {hasSelection && onDeselectAll && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audio.playUiClick();
+                          onDeselectAll();
+                        }}
+                        className="hud-btn px-2 py-0.5 text-[9.5px] font-mono-hud uppercase cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Close mobile fleet drawer"
+                      onClick={() => setMobileFleetOpen(false)}
+                      className="p-1 text-slate-400 hover:text-white border border-slate-700 bg-slate-900/90 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-end gap-2 overflow-x-auto hud-scroll pb-0.5">
+                  {mainAdmiralProfile && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        audio.playUiClick(600);
+                        if (mainAdmiralEntry && onSelectAdmiralForce) {
+                          onSelectAdmiralForce(mainAdmiralEntry.admiralId, e.shiftKey, false);
+                        }
+                      }}
+                      className={`relative w-[58px] h-[72px] shrink-0 border-2 bg-slate-950 overflow-hidden cursor-pointer ${
+                        mainAdmiralEntry && !mainAdmiralEntry.alive ? 'opacity-50 grayscale' : ''
+                      } ${
+                        mainAdmiralEntry && selectedAdmSet.has(mainAdmiralEntry.admiralId)
+                          ? 'shadow-[0_0_0_1px_rgba(56,189,248,0.65)] brightness-110'
+                          : ''
+                      }`}
+                      style={{
+                        borderColor:
+                          mainAdmiralEntry && !mainAdmiralEntry.alive ? '#64748b' : mainAdmiralProfile.accentColor,
+                      }}
+                    >
+                      <img
+                        src={mainAdmiralProfile.src}
+                        alt={mainAdmiralProfile.name}
+                        draggable={false}
+                        className="w-full h-full object-cover object-top"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/85 to-transparent px-0.5 pt-2 pb-0.5 text-center">
+                        <div className="text-[7px] font-mono-hud font-bold uppercase" style={{ color: mainAdmiralProfile.accentColor }}>
+                          {mainAdmiralEntry && !mainAdmiralEntry.alive ? 'Fallen' : 'Flagship'}
+                        </div>
+                        <div className="text-[8px] font-semibold text-slate-100 truncate">
+                          {mainAdmiralProfile.name.split(' ').slice(-1)[0]}
+                        </div>
+                      </div>
+                    </button>
+                  )}
+
+                  {secondaryAdmiralEntries.map((adm) => {
+                    const prof = getAdmiralProfile(adm.admiralId);
+                    if (!prof) return null;
+                    const isAdmSelected = selectedAdmSet.has(adm.admiralId);
+                    return (
+                      <button
+                        key={adm.admiralId}
+                        type="button"
+                        onClick={(e) => {
+                          audio.playUiClick(600);
+                          onSelectAdmiralForce?.(adm.admiralId, e.shiftKey, false);
+                        }}
+                        className={`relative w-[46px] h-[58px] shrink-0 border bg-slate-950 overflow-hidden cursor-pointer ${
+                          !adm.alive ? 'opacity-45 grayscale' : ''
+                        } ${isAdmSelected ? 'shadow-[0_0_0_1px_rgba(56,189,248,0.65)] brightness-110' : ''}`}
+                        style={{ borderColor: adm.alive ? prof.accentColor : '#64748b' }}
+                      >
+                        <img src={prof.src} alt={prof.name} draggable={false} className="w-full h-full object-cover object-top" />
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/85 to-transparent px-0.5 pt-1.5 pb-0.5 text-center">
+                          <div className="text-[7px] font-mono-hud text-slate-200 truncate">
+                            {prof.name.split(' ').slice(-1)[0]}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                  <div className="self-stretch w-px bg-slate-700/80 my-1 shrink-0" />
+
+                  <div className="flex items-end gap-1.5 min-w-0">
+                    {rosterGroups.length > 0 ? (
+                      rosterGroups.map((grp) => (
+                        <ShipThumbnailCard
+                          key={grp.unitId}
+                          unitId={grp.unitId}
+                          name={grp.name}
+                          classLabel={grp.shipClass}
+                          count={grp.count}
+                          avgHullPct={grp.avgHullPct}
+                          accentColor={factionAccent}
+                          active={hasSelection}
+                          muted={!hasSelection}
+                          onClick={(e) => {
+                            audio.playUiClick(640);
+                            onSelectUnitType?.(grp.unitId, e.shiftKey);
+                          }}
+                        />
+                      ))
+                    ) : (
+                      <div className="h-[58px] flex items-center px-2 text-[10px] font-mono-hud text-slate-500">
+                        No active warships
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {hasSelection && (
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playUiClick();
+                        closeOtherMobilePanels('formation');
+                        onToggleFormationMenu();
+                      }}
+                      className="hud-btn px-2 py-1 text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                    >
+                      <SlidersHorizontal className="w-3 h-3" />
+                      <span className="capitalize">{snap.activeFormation.replace(/_/g, ' ')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.playUiClick(620);
+                        onSetTargetPriority(nextPriority);
+                      }}
+                      className="hud-btn px-2 py-1 text-[10px] font-mono-hud uppercase tracking-wider cursor-pointer"
+                    >
+                      Focus: <span className="text-amber-300 font-semibold">{snap.targetPriority}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {snap.activeOrderMode && (
             <div className="hud-panel px-2.5 py-1.5 flex items-center justify-between gap-2 border border-sky-400/70 bg-sky-950/80 text-[11px] font-mono-hud text-sky-100">
               <span>Tap space or enemy to {snap.activeOrderMode.toUpperCase()}</span>
@@ -1096,6 +1336,24 @@ export function BattleHUD({
                 {touchDragMode === 'select' ? 'Box Sel' : 'Pan Map'}
               </button>
             )}
+            <button
+              type="button"
+              data-testid="mobile-fleet-btn"
+              onClick={() => {
+                audio.playUiClick();
+                setMobileFleetOpen((v) => {
+                  const next = !v;
+                  if (next) closeOtherMobilePanels('fleet');
+                  return next;
+                });
+              }}
+              className={`min-h-[38px] px-2.5 py-1.5 text-[10px] font-mono-hud uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ${
+                mobileFleetOpen ? 'bg-amber-600/35 border-amber-400 text-amber-100 font-bold' : 'hud-btn'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              Fleet
+            </button>
             {onSelectOnScreen && (
               <button
                 type="button"
@@ -1172,8 +1430,10 @@ export function BattleHUD({
                 </button>
                 <button
                   type="button"
+                  data-testid="mobile-form-btn"
                   onClick={() => {
                     audio.playUiClick();
+                    if (!formationMenuOpen) closeOtherMobilePanels('formation');
                     onToggleFormationMenu();
                   }}
                   className={`min-h-[38px] px-2.5 py-1.5 text-[10px] uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ${
@@ -1189,7 +1449,11 @@ export function BattleHUD({
               type="button"
               onClick={() => {
                 audio.playUiClick();
-                setMobileMinimapOpen((v) => !v);
+                setMobileMinimapOpen((v) => {
+                  const next = !v;
+                  if (next) closeOtherMobilePanels('minimap');
+                  return next;
+                });
               }}
               className={`min-h-[38px] px-2.5 py-1.5 text-[10px] font-mono-hud uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ml-auto ${
                 mobileMinimapOpen ? 'bg-sky-700/50 border-sky-400 text-white' : 'hud-btn'
@@ -1202,7 +1466,11 @@ export function BattleHUD({
               type="button"
               onClick={() => {
                 audio.playUiClick();
-                setMobileUnitPanelOpen((v) => !v);
+                setMobileUnitPanelOpen((v) => {
+                  const next = !v;
+                  if (next) closeOtherMobilePanels('unit');
+                  return next;
+                });
               }}
               className={`min-h-[38px] px-2.5 py-1.5 text-[10px] font-mono-hud uppercase tracking-wider border flex items-center gap-1 shrink-0 cursor-pointer ${
                 mobileUnitPanelOpen ? 'bg-amber-700/50 border-amber-400 text-white' : 'hud-btn'

@@ -562,7 +562,8 @@ export class GalaxyMap3D {
     this.scene.environment = this.envTex;
     this.scene.environmentIntensity = 0.22;
 
-    this.camera = new THREE.PerspectiveCamera(42, width / Math.max(1, height), 1.5, 6800);
+    const initAspect = width / Math.max(1, height);
+    this.camera = new THREE.PerspectiveCamera(this.getEffectiveFov(initAspect), initAspect, 1.5, 6800);
     this.camera.position.copy(DEFAULT_CAM_POS);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -712,7 +713,9 @@ export class GalaxyMap3D {
       const nw = Math.floor(entry.contentRect.width);
       const nh = Math.floor(entry.contentRect.height);
       if (nw <= 0 || nh <= 0) return;
-      this.camera.aspect = nw / nh;
+      const aspect = nw / nh;
+      this.camera.aspect = aspect;
+      this.camera.fov = this.getEffectiveFov(aspect);
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(nw, nh, false);
       if (this.postPipeline) {
@@ -729,6 +732,10 @@ export class GalaxyMap3D {
     this.renderFrame();
     this.projectLabels();
     this.raf = requestAnimationFrame(this.loop);
+  }
+
+  private getEffectiveFov(aspect: number): number {
+    return aspect < 1 ? Math.min(72, 42 / Math.pow(Math.max(0.42, aspect), 0.48)) : 42;
   }
 
   private buildCentralStarAndDust(): void {

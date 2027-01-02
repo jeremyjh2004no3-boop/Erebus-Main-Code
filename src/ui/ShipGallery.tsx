@@ -92,25 +92,22 @@ export function ShipGallery({
   initialFilter = 'all',
   initialClassFilter = 'all',
   initialUnitId,
-  devModeEnabled = false,
+  devModeEnabled: _devModeEnabled = false,
 }: ShipGalleryProps) {
-  const safeInitialFilter: GalleryFactionFilter =
-    !devModeEnabled && initialFilter === 'kurax' ? 'all' : initialFilter;
-  const [filter, setFilter] = useState<GalleryFactionFilter>(safeInitialFilter);
+  const [filter, setFilter] = useState<GalleryFactionFilter>(initialFilter);
   const [classFilter, setClassFilter] = useState<GalleryClassTier>(initialClassFilter);
   const [shipSearch, setShipSearch] = useState<string>('');
   const [zoom, setZoom] = useState<number>(1.0);
 
   const visibleFactions = useMemo<FactionId[]>(
-    () => (devModeEnabled ? [...GALLERY_FACTION_ORDER, 'kurax'] : GALLERY_FACTION_ORDER),
-    [devModeEnabled],
+    () => [...GALLERY_FACTION_ORDER, 'kurax'],
+    [],
   );
 
   const playableUnits = useMemo(
     () =>
-      PLAYABLE_UNIT_IDS.map((id) => UNITS[id])
-        .filter((u): u is UnitDef => Boolean(u) && (devModeEnabled || u.faction !== 'kurax')),
-    [devModeEnabled],
+      PLAYABLE_UNIT_IDS.map((id) => UNITS[id]).filter((u): u is UnitDef => Boolean(u)),
+    [],
   );
 
   const sections = useMemo(

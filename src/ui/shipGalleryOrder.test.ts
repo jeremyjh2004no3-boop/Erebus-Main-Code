@@ -22,6 +22,7 @@ test('all playable ships resolve to a valid gallery class tier and preserve all 
     counts.strike;
   assert.equal(sumTiers, counts.all);
   assert.equal(counts.command, 10); // 5 command ships + 5 home starbases
+  assert.equal(counts.capital, 20); // Strictly 4 Capitals per faction across all 5 factions
   const defaultCounts = getGalleryClassCounts(
     allPlayable.filter((u) => u.faction !== 'kurax'),
     'all',
@@ -57,9 +58,9 @@ test('gallery ordering organizes ships strictly by class tier and faction rather
     ],
   );
 
-  // Strictly 4 Capital ships per faction; Voran & Imperator anchor Thanaric; Zanshin Battleship anchors Vanati Capital
+  // Strictly 4 Capital ships per faction across all 5 factions
   const capitalSection = sections.find((s) => s.meta.id === 'capital')!;
-  for (const fac of ['thanaric', 'xyntaria', 'vanati', 'dronos'] as const) {
+  for (const fac of ['thanaric', 'xyntaria', 'vanati', 'dronos', 'kurax'] as const) {
     assert.equal(
       capitalSection.units.filter((u) => u.faction === fac).length,
       4,
@@ -76,6 +77,12 @@ test('gallery ordering organizes ships strictly by class tier and faction rather
   assert.deepEqual(
     vanatiCapitals.map((u) => u.id),
     ['meridian', 'zanshin', 'zephyr', 'alpha'],
+  );
+
+  const kuraxCapitals = capitalSection.units.filter((u) => u.faction === 'kurax');
+  assert.deepEqual(
+    kuraxCapitals.map((u) => u.id),
+    ['kel_oss', 'gor_maw', 'mal_oss', 'vex_vec'],
   );
 
   // Mars Destroyer and Zanshin Carrier reside cleanly in the Cruiser / Battlecruiser / Escort Carrier tier

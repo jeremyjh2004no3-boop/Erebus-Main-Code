@@ -13,6 +13,7 @@ import {
   Play,
   Settings,
   Shield,
+  Users,
 } from 'lucide-react';
 import type { Difficulty, FactionId } from '../data/types';
 import { FACTIONS } from '../data/factions';
@@ -54,6 +55,7 @@ interface TitleScreenProps {
   onDeleteCampaignSlot: (slot: CampaignSlotIndex) => void;
   onOpenGallery?: () => void;
   onOpenCodex: () => void;
+  onOpenAdmirals?: () => void;
   onOpenSettings: () => void;
 }
 
@@ -147,7 +149,7 @@ const POSTER_CAST: Record<
   },
 };
 
-const ALL_PORTRAIT_SRCS: string[] = (['thanaric', 'xyntaria', 'vanati', 'dronos'] as FactionId[]).flatMap(
+const ALL_PORTRAIT_SRCS: string[] = (['thanaric', 'xyntaria', 'vanati', 'dronos', 'kurax'] as FactionId[]).flatMap(
   (fid) => [
     POSTER_CAST[fid].primary.src,
     POSTER_CAST[fid].leftFlank.src,
@@ -184,6 +186,7 @@ export function TitleScreen({
   onDeleteCampaignSlot,
   onOpenGallery,
   onOpenCodex,
+  onOpenAdmirals,
   onOpenSettings,
 }: TitleScreenProps) {
   const [stage, setStage] = useState<MenuStage>('home');
@@ -729,7 +732,7 @@ export function TitleScreen({
               handleEnterConquestFaction(side);
             }
           }}
-          className={`group relative shrink-0 md:shrink md:flex-1 md:basis-0 md:h-full min-h-[500px] md:min-h-0 min-w-0 overflow-hidden cursor-pointer select-none focus:outline-none ${meta.focusRing}`}
+          className={`group relative shrink-0 md:shrink md:flex-1 md:basis-0 md:h-full min-h-[380px] md:min-h-0 min-w-0 overflow-hidden cursor-pointer select-none focus:outline-none ${meta.focusRing}`}
         >
           {/* Base Atmospheric Column Gradient */}
           <div className="absolute inset-0" style={{ background: meta.baseBg }} />
@@ -920,12 +923,12 @@ export function TitleScreen({
 
     return (
       <div className="fixed inset-0 z-30 flex flex-col bg-[#04070d] overflow-hidden">
-        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden hud-scroll pt-14 pb-20 md:pt-0 md:pb-0">
+        <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden hud-scroll pt-14 pb-28 md:pt-0 md:pb-0">
           {renderPosterSide('thanaric', 0)}
           {renderPosterSide('xyntaria', 1)}
           {renderPosterSide('vanati', 2)}
           {renderPosterSide('dronos', 3)}
-          {devModeEnabled && renderPosterSide('kurax', 4)}
+          {renderPosterSide('kurax', 4)}
         </div>
 
         {/* Top Overlay Header */}
@@ -992,6 +995,8 @@ export function TitleScreen({
               ? 'bg-emerald-400'
               : sl.playerFaction === 'vanati'
               ? 'bg-sky-400'
+              : sl.playerFaction === 'kurax'
+              ? 'bg-purple-400'
               : 'bg-orange-400';
             return (
               <button
@@ -1233,6 +1238,30 @@ export function TitleScreen({
               <ChevronRight className="w-4 h-4 text-sky-300/80 transition-transform group-hover:translate-x-0.5 shrink-0" />
             </button>
           </div>
+
+          <button
+            type="button"
+            data-testid="menu-admirals-btn"
+            onClick={() => {
+              audio.unlock();
+              audio.playUiClick();
+              onOpenAdmirals?.();
+            }}
+            className="group w-full px-3.5 py-2.5 bg-[#0a1220]/86 border border-slate-700/75 hover:border-purple-400/75 text-slate-200 hover:text-purple-100 flex items-center justify-between gap-2 cursor-pointer transition-colors duration-150 text-left"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Users className="w-4 h-4 text-purple-300 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.12em] truncate">
+                  Admirals
+                </div>
+                <div className="text-[9.5px] text-slate-400 font-mono-hud uppercase tracking-wider truncate">
+                  Officer Directory · All 5 Ranks
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-purple-300/80 transition-transform group-hover:translate-x-0.5 shrink-0" />
+          </button>
 
           <div className="grid grid-cols-2 gap-2.5">
             <button

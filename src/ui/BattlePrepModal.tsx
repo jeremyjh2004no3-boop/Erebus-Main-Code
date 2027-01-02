@@ -330,7 +330,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onAutoResol
   return (
     <div
       data-testid="battle-prep-modal"
-      className="fixed inset-0 z-40 flex flex-col justify-between overflow-hidden bg-[#050811]"
+      className="fixed inset-0 z-40 flex flex-col justify-between overflow-y-auto lg:overflow-hidden bg-[#050811]"
     >
       {/* Dramatic orbital horizon backdrop */}
       <div
@@ -386,7 +386,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onAutoResol
       </div>
 
       {/* Central Battlefield Flanking Admiral Portraits (Total War style) */}
-      <div className="relative z-10 flex-1 flex items-center justify-between px-4 sm:px-14 min-h-0">
+      <div className="relative z-10 flex-1 flex items-center justify-between px-4 sm:px-14 py-3 lg:py-0 min-h-0 shrink-0 lg:shrink">
         {/* Player Admiral Medallion */}
         <div className="flex flex-col items-center gap-2">
           <div className={`w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 overflow-hidden bg-slate-900 ${pTheme.ring}`}>
@@ -484,7 +484,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onAutoResol
       </div>
 
       {/* Bottom Total War Deployment Deck: Your Forces | Center Actions | Enemy Forces */}
-      <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[1fr_280px_1fr] gap-2.5 px-3 sm:px-6 pb-3 sm:pb-5 max-h-[44dvh]">
+      <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[1fr_280px_1fr] gap-2.5 px-3 sm:px-6 pb-4 sm:pb-5 lg:max-h-[44dvh]">
         {/* Your Forces Card Grid */}
         <div className={`flex flex-col border ${pTheme.border} bg-[#060b16]/95 overflow-hidden`}>
           <div className={`flex items-center justify-between px-3 py-1.5 border-b ${pTheme.banner}`}>
@@ -509,7 +509,7 @@ export function BattlePrepModal({ campaign, sectorId, onEnterBattle, onAutoResol
         </div>
 
         {/* Center Command Box */}
-        <div className="flex flex-col justify-between gap-2.5 border border-amber-400/60 bg-[#080e1a]/95 p-3">
+        <div className="order-first lg:order-none flex flex-col justify-between gap-2.5 border border-amber-400/60 bg-[#080e1a]/95 p-3">
           <div className="space-y-2 text-center">
             <div className="text-[10px] font-mono-hud uppercase tracking-[0.2em] text-amber-300">
               Battle Deployment

@@ -47,6 +47,8 @@ export interface FactionBalanceProfile {
  *             rapid-rebuilding strike-craft swarms and agile mobility.
  * - Dronos:   Pure quantity — cheapest, fastest to build, quick-moving ships with low per-ship
  *             durability and modest individual firepower, winning through massed numbers.
+ * - Kurax:    Extragalactic bio-horror — calcified basalt-bone armor and massive living hulls
+ *             with lower shields, rapid growth/rebuild times, and devastating corrosive/rift weapons.
  */
 export const FACTION_BALANCE: Record<FactionId, FactionBalanceProfile> = {
   thanaric: {
@@ -131,21 +133,21 @@ export const FACTION_BALANCE: Record<FactionId, FactionBalanceProfile> = {
   },
   kurax: {
     id: 'kurax',
-    costMult: 1.04,
+    costMult: 1.06,
     alloyMult: 0.96,
     upkeepMult: 0.98,
     supplyMult: 1.0,
-    buildTimeMult: 0.90,
+    buildTimeMult: 0.88,
     speedMult: 0.96,
-    turnRateMult: 1.02,
-    shieldMult: 1.02,
-    armorMult: 1.18,
-    hullMult: 1.16,
+    turnRateMult: 1.04,
+    shieldMult: 0.94,
+    armorMult: 1.24,
+    hullMult: 1.22,
     sizeMult: 1.04,
-    warshipDamageMult: 1.14,
-    starfighterDamageMult: 1.12,
-    hangarRebuildTimeMult: 0.78,
-    hangarRebuildCostMult: 0.82,
+    warshipDamageMult: 1.18,
+    starfighterDamageMult: 1.18,
+    hangarRebuildTimeMult: 0.74,
+    hangarRebuildCostMult: 0.78,
     hangarSquadronBonus: 0,
     carrierExtraSquadron: false,
   },
